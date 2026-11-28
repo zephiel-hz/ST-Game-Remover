@@ -171,20 +171,27 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private void SetRequestSourceActionsEnabled(bool isBusy)
+        {
+            bool isAdmin = _currentAdminProfile?.IsAdmin == true;
+            RefreshRequestCredentialsButton.IsEnabled = !isBusy;
+            SaveRequestCredentialsButton.IsEnabled = !isBusy && isAdmin;
+            HubcapApiKey1ActionButton.IsEnabled = !isBusy && isAdmin;
+            HubcapApiKey2ActionButton.IsEnabled = !isBusy && isAdmin;
+            LuaToolsCookieActionButton.IsEnabled = !isBusy && isAdmin;
+        }
+
         private async Task LoadRequestSourceCredentialsAsync()
         {
             if (_currentAdminProfile?.IsAdmin != true)
             {
                 RequestCredentialsStatusText.Text = "Only an administrator can read request source credentials.";
-                SaveRequestCredentialsButton.IsEnabled = false;
+                SetRequestSourceActionsEnabled(isBusy: false);
                 return;
             }
 
             _requestCredentialsLoaded = false;
-            RefreshRequestCredentialsButton.IsEnabled = false;
-            SaveRequestCredentialsButton.IsEnabled = false;
-            HubcapApiKey1ActionButton.IsEnabled = false;
-            HubcapApiKey2ActionButton.IsEnabled = false;
+            SetRequestSourceActionsEnabled(isBusy: true);
             RequestCredentialsStatusText.Text = "Loading credentials...";
             try
             {
@@ -193,7 +200,7 @@ namespace SteamPluginManager.Views
                 HubcapApiKey2TextBox.Text = credentials.HubcapApiKey2;
                 LuaToolsCookieTextBox.Text = credentials.LuaToolsCookie;
                 _requestCredentialsLoaded = true;
-                UpdateHubcapApiKeyStatuses();
+                UpdateRequestCredentialStatuses();
                 bool hasPrimaryKey = !string.IsNullOrWhiteSpace(credentials.HubcapApiKey1);
                 bool hasFallbackKey = !string.IsNullOrWhiteSpace(credentials.HubcapApiKey2);
                 RequestCredentialsStatusText.Text = hasPrimaryKey && hasFallbackKey
@@ -214,10 +221,7 @@ namespace SteamPluginManager.Views
             }
             finally
             {
-                RefreshRequestCredentialsButton.IsEnabled = true;
-                SaveRequestCredentialsButton.IsEnabled = _currentAdminProfile?.IsAdmin == true;
-                HubcapApiKey1ActionButton.IsEnabled = _currentAdminProfile?.IsAdmin == true;
-                HubcapApiKey2ActionButton.IsEnabled = _currentAdminProfile?.IsAdmin == true;
+                SetRequestSourceActionsEnabled(isBusy: false);
             }
         }
 
@@ -234,10 +238,7 @@ namespace SteamPluginManager.Views
                 return;
             }
 
-            RefreshRequestCredentialsButton.IsEnabled = false;
-            SaveRequestCredentialsButton.IsEnabled = false;
-            HubcapApiKey1ActionButton.IsEnabled = false;
-            HubcapApiKey2ActionButton.IsEnabled = false;
+            SetRequestSourceActionsEnabled(isBusy: true);
             RequestCredentialsStatusText.Text = "Saving credentials...";
             try
             {
@@ -247,7 +248,7 @@ namespace SteamPluginManager.Views
                     HubcapApiKey2TextBox.Text.Trim(),
                     LuaToolsCookieTextBox.Text.Trim());
                 _requestCredentialsLoaded = true;
-                UpdateHubcapApiKeyStatuses();
+                UpdateRequestCredentialStatuses();
                 RequestCredentialsStatusText.Text = "Credentials saved to private Supabase storage.";
                 LogConsole("[Request Sources] Credentials saved.");
             }
@@ -258,21 +259,21 @@ namespace SteamPluginManager.Views
             }
             finally
             {
-                RefreshRequestCredentialsButton.IsEnabled = true;
-                SaveRequestCredentialsButton.IsEnabled = _currentAdminProfile?.IsAdmin == true;
-                HubcapApiKey1ActionButton.IsEnabled = _currentAdminProfile?.IsAdmin == true;
-                HubcapApiKey2ActionButton.IsEnabled = _currentAdminProfile?.IsAdmin == true;
+                SetRequestSourceActionsEnabled(isBusy: false);
             }
         }
 
-        private void UpdateHubcapApiKeyStatuses()
+        private void UpdateRequestCredentialStatuses()
         {
             bool account1HasKey = !string.IsNullOrWhiteSpace(HubcapApiKey1TextBox.Text);
             bool account2HasKey = !string.IsNullOrWhiteSpace(HubcapApiKey2TextBox.Text);
+            bool hasLuaToolsCookie = !string.IsNullOrWhiteSpace(LuaToolsCookieTextBox.Text);
             HubcapApiKey1ActionButton.Content = account1HasKey ? "Regenerate API key" : "Generate API key";
             HubcapApiKey2ActionButton.Content = account2HasKey ? "Regenerate API key" : "Generate API key";
             HubcapApiKey1StatusText.Text = account1HasKey ? "API key configured." : "No API key configured.";
             HubcapApiKey2StatusText.Text = account2HasKey ? "API key configured." : "No API key configured.";
+            LuaToolsCookieActionButton.Content = hasLuaToolsCookie ? "Refresh cookie" : "Retrieve cookie";
+            LuaToolsCookieStatusText.Text = hasLuaToolsCookie ? "Cookie configured." : "No cookie configured.";
         }
 
         private async void GenerateHubcapApiKey1_Click(object sender, RoutedEventArgs e)
@@ -298,16 +299,11 @@ namespace SteamPluginManager.Views
                 return;
             }
 
-            var actionButton = accountNumber == 1 ? HubcapApiKey1ActionButton : HubcapApiKey2ActionButton;
             var accountStatus = accountNumber == 1 ? HubcapApiKey1StatusText : HubcapApiKey2StatusText;
             var keyTextBox = accountNumber == 1 ? HubcapApiKey1TextBox : HubcapApiKey2TextBox;
             string accountLabel = $"Discord account {accountNumber}";
 
-            actionButton.IsEnabled = false;
-            HubcapApiKey1ActionButton.IsEnabled = false;
-            HubcapApiKey2ActionButton.IsEnabled = false;
-            RefreshRequestCredentialsButton.IsEnabled = false;
-            SaveRequestCredentialsButton.IsEnabled = false;
+            SetRequestSourceActionsEnabled(isBusy: true);
             accountStatus.Text = "Opening the isolated Discord session...";
             RequestCredentialsStatusText.Text = $"Generating a Hubcap key for {accountLabel}...";
 
@@ -339,7 +335,7 @@ namespace SteamPluginManager.Views
                     HubcapApiKey2TextBox.Text.Trim(),
                     LuaToolsCookieTextBox.Text.Trim());
 
-                UpdateHubcapApiKeyStatuses();
+                UpdateRequestCredentialStatuses();
                 accountStatus.Text = "New API key generated and saved.";
                 RequestCredentialsStatusText.Text = $"{accountLabel} key saved to private Supabase storage.";
                 LogConsole($"[Request Sources] Hubcap key generated and saved for account {accountNumber}.");
@@ -352,11 +348,68 @@ namespace SteamPluginManager.Views
             }
             finally
             {
-                bool isAdmin = _currentAdminProfile?.IsAdmin == true;
-                HubcapApiKey1ActionButton.IsEnabled = isAdmin;
-                HubcapApiKey2ActionButton.IsEnabled = isAdmin;
-                RefreshRequestCredentialsButton.IsEnabled = true;
-                SaveRequestCredentialsButton.IsEnabled = isAdmin;
+                SetRequestSourceActionsEnabled(isBusy: false);
+            }
+        }
+
+        private async void RetrieveLuaToolsCookie_Click(object sender, RoutedEventArgs e)
+        {
+            await RetrieveLuaToolsCookieAsync();
+        }
+
+        private async Task RetrieveLuaToolsCookieAsync()
+        {
+            if (_currentAdminProfile?.IsAdmin != true)
+            {
+                RequestCredentialsStatusText.Text = "Only an administrator can retrieve the lua.tools cookie.";
+                return;
+            }
+            if (!_requestCredentialsLoaded)
+            {
+                RequestCredentialsStatusText.Text = "Reload credentials successfully before retrieving the cookie.";
+                return;
+            }
+
+            SetRequestSourceActionsEnabled(isBusy: true);
+            LuaToolsCookieStatusText.Text = "Opening isolated lua.tools Discord session...";
+            RequestCredentialsStatusText.Text = "Retrieving lua.tools session cookie...";
+
+            try
+            {
+                var dialog = new LuaToolsLoginDialog
+                {
+                    Owner = Window.GetWindow(this)
+                };
+
+                bool? result = dialog.ShowDialog();
+                if (result != true || string.IsNullOrWhiteSpace(dialog.ExtractedCookie))
+                {
+                    LuaToolsCookieStatusText.Text = "Cookie retrieval was canceled or no cookie was returned.";
+                    RequestCredentialsStatusText.Text = "lua.tools cookie was not changed.";
+                    return;
+                }
+
+                LuaToolsCookieTextBox.Text = dialog.ExtractedCookie;
+                await RequestSourceCredentialsService.SaveAsync(
+                    DeviceIdentifier.GetDeviceId(),
+                    HubcapApiKey1TextBox.Text.Trim(),
+                    HubcapApiKey2TextBox.Text.Trim(),
+                    LuaToolsCookieTextBox.Text.Trim());
+
+                UpdateRequestCredentialStatuses();
+                LuaToolsCookieStatusText.Text = "New cookie retrieved and saved.";
+                RequestCredentialsStatusText.Text = "lua.tools cookie saved to private Supabase storage.";
+                LogConsole("[Request Sources] lua.tools cookie retrieved and saved.");
+            }
+            catch (Exception ex)
+            {
+                LuaToolsCookieStatusText.Text = $"Unable to retrieve or save cookie: {ex.Message}";
+                RequestCredentialsStatusText.Text = "lua.tools cookie retrieval failed.";
+                LogConsole($"[Request Sources] lua.tools cookie retrieval failed: {ex.Message}");
+            }
+            finally
+            {
+                SetRequestSourceActionsEnabled(isBusy: false);
             }
         }
 
@@ -721,14 +774,14 @@ namespace SteamPluginManager.Views
                             var storageBucket = SupabaseConfig.StorageBucketName;
                             var listUrl = $"{SupabaseConfig.SupabaseUrl}/storage/v1/object/list/{storageBucket}";
                             var listPayload = JsonSerializer.Serialize(new { prefix = $"{appId}/", limit = 100 });
-                            
+
                             using var listReq = new HttpRequestMessage(HttpMethod.Post, listUrl)
                             {
                                 Content = new StringContent(listPayload, Encoding.UTF8, "application/json")
                             };
                             listReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
                             listReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                            
+
                             var listResp = await http.SendAsync(listReq);
                             if (listResp.IsSuccessStatusCode)
                             {
@@ -898,7 +951,7 @@ namespace SteamPluginManager.Views
                             for (int i = 0; i < devIds.Count; i++)
                             {
                                 string devId = devIds[i];
-                                string userDisplayName = profileByDev.TryGetValue(devId, out var p) ? p.DisplayName : $"Device #{i+1}";
+                                string userDisplayName = profileByDev.TryGetValue(devId, out var p) ? p.DisplayName : $"Device #{i + 1}";
                                 if (!string.IsNullOrWhiteSpace(userDisplayName))
                                 {
                                     nameList.Add(userDisplayName);
@@ -910,14 +963,14 @@ namespace SteamPluginManager.Views
                                     DeviceId = devId,
                                     DisplayName = userDisplayName,
                                     Token = token,
-                                    SlotName = $"Slot #{i+1}",
+                                    SlotName = $"Slot #{i + 1}",
                                     SlotIndex = i,
                                     BoundDeviceIds = devIds
                                 });
                             }
 
-                            string combinedDisplayNames = nameList.Count > 0 
-                                ? string.Join(", ", nameList) 
+                            string combinedDisplayNames = nameList.Count > 0
+                                ? string.Join(", ", nameList)
                                 : "Unregistered / Disconnected";
 
                             // Populate Token Item for Tab 2 (Token Revoke)
@@ -1336,7 +1389,8 @@ namespace SteamPluginManager.Views
                     });
                 }
 
-                _allUsers.Sort((a, b) => {
+                _allUsers.Sort((a, b) =>
+                {
                     int rankCmp = a.RoleRank.CompareTo(b.RoleRank);
                     if (rankCmp != 0) return rankCmp;
                     return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);

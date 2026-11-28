@@ -260,6 +260,8 @@ namespace SteamPluginManager.Views
                     b.ClearValue(BackgroundProperty);
                     b.ClearValue(BorderBrushProperty);
                     b.ClearValue(BorderThicknessProperty);
+                    b.ClearValue(ForegroundProperty);
+                    b.ClearValue(FontWeightProperty);
                 }
 
                 Clear(DashboardButton);

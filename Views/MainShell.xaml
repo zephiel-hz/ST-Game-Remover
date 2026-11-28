@@ -127,7 +127,7 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Ultra-Modern Command Deck & Omnibar Header -->
+            <!-- Top-Bar Navigation Header (Reference Layout) -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="{DynamicResource HeaderBackgroundBrush}"
@@ -139,21 +139,21 @@
                 <Grid Margin="16,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/> <!-- App Brand -->
-                        <ColumnDefinition Width="*"/>    <!-- Omnibar Universal Search -->
-                        <ColumnDefinition Width="Auto"/> <!-- System Health & Window Controls -->
+                        <ColumnDefinition Width="*"/>    <!-- Centered Top Navigation Tabs -->
+                        <ColumnDefinition Width="Auto"/> <!-- Quick Status & Window Controls -->
                     </Grid.ColumnDefinitions>
 
                     <!-- App Brand Section -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True">
-                            <Image x:Name="MainShellLogoImage" Source="/Config/SGR.ico" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border Width="26" Height="26" CornerRadius="6" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True">
+                            <Image x:Name="MainShellLogoImage" Source="/Config/SGR.ico" Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Margin="10,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Margin="9,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="TitleText" Text="HZ Lua Manager" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
                             <Border Background="{DynamicResource ButtonBackgroundBrush}" 
                                     BorderBrush="{DynamicResource BorderBrush}" 
                                     BorderThickness="1" 
-                                    CornerRadius="6" 
+                                    CornerRadius="5" 
                                     Padding="5,1" 
                                     Margin="8,0,0,0" 
                                     VerticalAlignment="Center">
@@ -162,7 +162,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Center: Clean Drag Region (Search removed) -->
+                    <!-- Center: Clean Drag Region -->
                     <Grid Grid.Column="1" Background="Transparent"/>
 
                     <!-- Right: Quick Status Deck & Controls -->
@@ -318,12 +318,12 @@
                     <ColumnDefinition Width="*" x:Name="MainViewColumn"/>
                     <ColumnDefinition Width="Auto" x:Name="InspectorColumn"/>
                 </Grid.ColumnDefinitions>
-                
+
                 <!-- Left Navigation Activity Rail -->
                 <views:Sidebar x:Name="GlobalSidebar" Grid.Column="0" />
 
                 <!-- Main View Canvas -->
-                <Border x:Name="ContentBorder" Grid.Column="1" Background="Transparent" Padding="6">
+                <Border x:Name="ContentBorder" Grid.Column="1" Background="Transparent" Padding="0">
                     <ContentControl x:Name="ContentArea">
                         <ContentControl.RenderTransform>
                             <TranslateTransform/>
@@ -388,11 +388,11 @@
             <!-- Community Chat drawer, toggled from the fixed header shortcut -->
             <views:CommunityChatWidget x:Name="GlobalChatWidget"
                                        Grid.Row="2"
-                                       Width="340"
-                                       Height="480"
+                                       Width="380"
+                                       Height="540"
                                        HorizontalAlignment="Right"
                                        VerticalAlignment="Bottom"
-                                       Margin="0,0,24,72"
+                                       Margin="0,0,24,24"
                                        Panel.ZIndex="100"
                                        Visibility="Collapsed"/>
 

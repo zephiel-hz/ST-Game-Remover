@@ -110,6 +110,7 @@ namespace SteamPluginManager.Views
         private bool _isImageAActive = true;
 
         private List<ManifestFile> _newestManifests = new();
+        private List<ManifestFile> _recentlyUpdatedManifests = new();
 
         private readonly List<Border> _cachedNewestManifestCards = new();
 
@@ -702,29 +703,18 @@ namespace SteamPluginManager.Views
 
 
         private int CalculateNewestManifestColumns(double width)
-
         {
-
             if (width <= 0)
+                return 6;
 
-                return _newestManifestColumns > 0 ? _newestManifestColumns : 3;
-
-
-
-            const double minCardWidth = 240;
-
-            const double cardMargin = 20; // right + bottom spacing accounted separately
-
-            const double panelMargin = 48; // some padding inside panel
-
-
+            const double minCardWidth = 170;
+            const double cardMargin = 12;
+            const double panelMargin = 24;
 
             double availableWidth = Math.Max(0, width - panelMargin);
-
             int maxColumns = Math.Max(1, (int)Math.Floor(availableWidth / (minCardWidth + cardMargin)));
 
             return Math.Min(maxColumns, 6);
-
         }
 
 
@@ -1726,66 +1716,88 @@ namespace SteamPluginManager.Views
 
 
                 if (File.Exists(heroLocalPath) && new FileInfo(heroLocalPath).Length > 0)
-
                     return heroLocalPath;
 
-                if (File.Exists(headerLocalPath) && new FileInfo(headerLocalPath).Length > 0)
-
-                    return headerLocalPath;
-
-
-
                 bool success = await SharedHttpClient.RunThrottledThumbnailFetchAsync($"hero_{appId}", async () =>
-
                 {
-
                     if (File.Exists(heroLocalPath) && new FileInfo(heroLocalPath).Length > 0)
-
                         return true;
 
-
-
-                    // A. Try fetching library_hero.jpg
-
-                    string heroCdnUrl = $"https://steamcdn-a.akamaihd.net/steam/apps/{appId}/library_hero.jpg";
-
-                    try
-
+                    // A. Try fetching high-res library_hero_2x.jpg / library_hero.jpg
+                    string[] heroUrls = new[]
                     {
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero_2x.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_hero_2x.jpg",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero.jpg",
+                        $"https://steamcdn-a.akamaihd.net/steam/apps/{appId}/library_hero.jpg"
+                    };
 
-                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-
-                        using var response = await SharedHttpClient.Instance.GetAsync(heroCdnUrl, cts.Token);
-
-                        if (response.IsSuccessStatusCode)
-
+                    foreach (var heroCdnUrl in heroUrls)
+                    {
+                        try
                         {
-
-                            var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
-
-                            if (bytes != null && bytes.Length > 0)
-
+                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            using var response = await SharedHttpClient.Instance.GetAsync(heroCdnUrl, cts.Token);
+                            if (response.IsSuccessStatusCode)
                             {
-
-                                await File.WriteAllBytesAsync(heroLocalPath, bytes);
-
-                                Logger.Log($"[DashboardView] Downloaded & cached hero artwork for '{title ?? appId.ToString()}' ({appId})");
-
-                                return true;
-
+                                var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
+                                if (bytes != null && bytes.Length > 0)
+                                {
+                                    await File.WriteAllBytesAsync(heroLocalPath, bytes);
+                                    Logger.Log($"[DashboardView] Downloaded & cached hero artwork for '{title ?? appId.ToString()}' ({appId})");
+                                    return true;
+                                }
                             }
-
                         }
-
+                        catch { }
                     }
 
-                    catch
-
+                    // A2. Try hashed store_item_assets via IStoreBrowseService
+                    try
                     {
-
-                        // Fallback to header.jpg
-
+                        string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                        using var apiCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        using var apiResp = await SharedHttpClient.Instance.GetAsync(apiUrl, apiCts.Token);
+                        if (apiResp.IsSuccessStatusCode)
+                        {
+                            string json = await apiResp.Content.ReadAsStringAsync(apiCts.Token);
+                            using var doc = System.Text.Json.JsonDocument.Parse(json);
+                            if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                itemsEl.GetArrayLength() > 0 &&
+                                itemsEl[0].TryGetProperty("assets", out var assetsEl))
+                            {
+                                string? format = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
+                                if (!string.IsNullOrWhiteSpace(format))
+                                {
+                                    string[] heroKeys = { "library_hero_2x", "library_hero", "raw_page_background", "header_2x" };
+                                    foreach (var key in heroKeys)
+                                    {
+                                        if (assetsEl.TryGetProperty(key, out var valEl))
+                                        {
+                                            string? file = valEl.GetString();
+                                            if (!string.IsNullOrWhiteSpace(file))
+                                            {
+                                                string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", file);
+                                                using var imgCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                                                using var imgResp = await SharedHttpClient.Instance.GetAsync(resolvedUrl, imgCts.Token);
+                                                if (imgResp.IsSuccessStatusCode)
+                                                {
+                                                    var bytes = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token);
+                                                    if (bytes != null && bytes.Length > 0)
+                                                    {
+                                                        await File.WriteAllBytesAsync(heroLocalPath, bytes);
+                                                        return true;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+                    catch { }
 
 
 
@@ -2074,11 +2086,98 @@ namespace SteamPluginManager.Views
 
 
         private void FeaturedSliderCard_Click(object sender, RoutedEventArgs e)
-
         {
-
             NavigateToCurrentSlideManifest();
+        }
 
+        private Border CreatePortraitCoverCard(string titleText, int? appId, string? thumbnailPath, Action onClick, Action<string>? onThumbnailCached = null, double height = 245)
+        {
+            var card = new Border
+            {
+                Height = height,
+                Margin = new Thickness(0, 0, 12, 12),
+                CornerRadius = new CornerRadius(12),
+                Background = Application.Current.Resources["CardBackgroundBrush"] as System.Windows.Media.Brush,
+                BorderBrush = Application.Current.Resources["BorderBrush"] as System.Windows.Media.Brush,
+                BorderThickness = new Thickness(1),
+                ClipToBounds = true,
+                Cursor = Cursors.Hand,
+                SnapsToDevicePixels = true,
+                ToolTip = titleText
+            };
+
+            card.MouseEnter += (s, e) => card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            card.MouseLeave += (s, e) => card.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+            card.MouseLeftButtonUp += (s, e) => onClick();
+
+            var grid = new Grid();
+            grid.SizeChanged += (s, e) =>
+            {
+                if (e.NewSize.Width > 0 && e.NewSize.Height > 0)
+                {
+                    var clip = new System.Windows.Media.RectangleGeometry(
+                        new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 11, 11);
+                    clip.Freeze();
+                    grid.Clip = clip;
+                }
+            };
+            var fallback = new TextBlock
+            {
+                Text = "\uE7FC",
+                FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+                FontSize = 36,
+                Opacity = 0.2,
+                Foreground = Application.Current.Resources["MutedForegroundBrush"] as System.Windows.Media.Brush,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var img = new Image
+            {
+                Stretch = System.Windows.Media.Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            System.Windows.Media.RenderOptions.SetBitmapScalingMode(img, System.Windows.Media.BitmapScalingMode.Linear);
+
+            var scrim = new Border
+            {
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Height = 64,
+                IsHitTestVisible = false,
+                Background = new System.Windows.Media.LinearGradientBrush(
+                    System.Windows.Media.Color.FromArgb(0, 7, 8, 12),
+                    System.Windows.Media.Color.FromArgb(230, 7, 8, 12),
+                    90)
+            };
+
+            var title = new TextBlock
+            {
+                Text = titleText,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = System.Windows.Media.Brushes.White,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(10, 0, 10, 10),
+                IsHitTestVisible = false
+            };
+
+            grid.Children.Add(fallback);
+            grid.Children.Add(img);
+            grid.Children.Add(scrim);
+            grid.Children.Add(title);
+            card.Child = grid;
+
+            if (appId.HasValue && appId.Value > 0)
+            {
+                _ = FetchAndCachePortraitCoverAsync(appId.Value, img, thumbnailPath);
+            }
+            else if (!string.IsNullOrWhiteSpace(thumbnailPath))
+            {
+                _ = LoadCardThumbnailPathAsync(thumbnailPath, img);
+            }
+
+            return card;
         }
 
 
@@ -2720,21 +2819,20 @@ namespace SteamPluginManager.Views
 
 
                     if (appId.HasValue && appId.Value > 0)
-
                     {
-
-                        string cacheFileName = $"{appId.Value}_header.jpg";
-
-                        string cachedPath = Path.Combine(thumbnailFolder, cacheFileName);
-
-                        if (File.Exists(cachedPath))
-
+                            string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbnailFolder);
+                        if (!string.IsNullOrEmpty(portraitUri))
                         {
-
-                            bypassFile.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
+                            bypassFile.ThumbnailPath = portraitUri;
                         }
-
+                        else
+                        {
+                            string cachedPath = Path.Combine(thumbnailFolder, $"{appId.Value}_header.jpg");
+                            if (File.Exists(cachedPath))
+                            {
+                                bypassFile.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
+                            }
+                        }
                     }
 
 
@@ -2926,21 +3024,20 @@ namespace SteamPluginManager.Views
 
 
                     if (appId.HasValue && appId.Value > 0)
-
                     {
-
-                        string cacheFileName = $"{appId.Value}_header.jpg";
-
-                        string cachedPath = Path.Combine(thumbnailFolder, cacheFileName);
-
-                        if (File.Exists(cachedPath))
-
+                            string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbnailFolder);
+                        if (!string.IsNullOrEmpty(portraitUri))
                         {
-
-                            fixFile.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
+                            fixFile.ThumbnailPath = portraitUri;
                         }
-
+                        else
+                        {
+                            string cachedPath = Path.Combine(thumbnailFolder, $"{appId.Value}_header.jpg");
+                            if (File.Exists(cachedPath))
+                            {
+                                fixFile.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
+                            }
+                        }
                     }
 
 
@@ -2979,7 +3076,11 @@ namespace SteamPluginManager.Views
 
                 Logger.Log($"[DashboardView] LoadNewestManifestCardsAsync started (gen {gen})");
 
-                var manifests = await FetchNewestManifestsAsync(18);
+                var newestTask = FetchNewestManifestsAsync(60);
+                var updatedTask = SupabaseConfig.GetRecentlyUpdatedManifestFilesAsync(24);
+                await Task.WhenAll(newestTask, updatedTask);
+                var manifests = newestTask.Result;
+                var updatedManifests = updatedTask.Result;
 
 
 
@@ -2998,8 +3099,10 @@ namespace SteamPluginManager.Views
 
 
                 var filteredManifests = FilterNewestManifests(manifests);
+                var filteredUpdated = FilterNewestManifests(updatedManifests);
 
-                _newestManifests = filteredManifests.Take(12).ToList();
+                _newestManifests = filteredManifests.Take(18).ToList();
+                _recentlyUpdatedManifests = (filteredUpdated.Count > 0 ? filteredUpdated : filteredManifests).Take(18).ToList();
 
                 Logger.Log($"[DashboardView] LoadNewestManifestCardsAsync got {_newestManifests.Count} manifests after filtering");
 
@@ -3485,7 +3588,7 @@ namespace SteamPluginManager.Views
 
                 targetCachedCards = _cachedNewestManifestCards;
 
-                totalItems = _newestManifests.Count;
+                totalItems = _recentlyUpdatedManifests.Count;
 
             }
 
@@ -3549,13 +3652,13 @@ namespace SteamPluginManager.Views
 
             {
 
-                while (_cachedNewestManifestCards.Count < shownCount && _cachedNewestManifestCards.Count < _newestManifests.Count)
+                while (_cachedNewestManifestCards.Count < shownCount && _cachedNewestManifestCards.Count < _recentlyUpdatedManifests.Count)
 
                 {
 
                     int index = _cachedNewestManifestCards.Count;
 
-                    _cachedNewestManifestCards.Add(CreateNewestManifestCard(_newestManifests[index]));
+                    _cachedNewestManifestCards.Add(CreateNewestManifestCard(_recentlyUpdatedManifests[index]));
 
                 }
 
@@ -3738,85 +3841,36 @@ namespace SteamPluginManager.Views
 
 
         private Border CreateNewestManifestCard(ManifestFile manifest)
-
         {
-
-            return CreateDashboardCard(
-
-                title: manifest.Name ?? "Unknown manifest",
-
-                tag1: !string.IsNullOrEmpty(manifest.Genre) ? manifest.Genre : "Uncategorized",
-
-                tag2: manifest.AppId.HasValue ? $"App ID: {manifest.AppId}" : string.Empty,
-
-                date: manifest.CreatedAt.HasValue ? manifest.CreatedAt.Value.ToString("MMM dd, yyyy") : "Unknown date",
-
-                thumbnailPath: manifest.ThumbnailPath,
-
+            return CreatePortraitCoverCard(
+                titleText: manifest.Name ?? "Unknown manifest",
                 appId: manifest.AppId,
-
+                thumbnailPath: manifest.ThumbnailPath,
                 onClick: () => NewestManifestCard_Click(manifest),
-
-                onThumbnailCached: path => manifest.ThumbnailPath = path
-
-            );
-
+        onThumbnailCached: path => manifest.ThumbnailPath = path,
+                height: 245);
         }
-
-
 
         private Border CreateBypassCard(BypassFile bypass)
-
         {
-
-            return CreateDashboardCard(
-
-                title: bypass.Name ?? "Unknown bypass",
-
-                tag1: !string.IsNullOrEmpty(bypass.Category) && bypass.Category != "OTHERS" ? bypass.Category : (!string.IsNullOrEmpty(bypass.Genre) ? bypass.Genre : "Game Bypass"),
-
-                tag2: bypass.AppId.HasValue ? $"App ID: {bypass.AppId}" : string.Empty,
-
-                date: bypass.CreatedAt.HasValue ? bypass.CreatedAt.Value.ToString("MMM dd, yyyy") : "Recently added",
-
-                thumbnailPath: bypass.ThumbnailPath,
-
+            return CreatePortraitCoverCard(
+                titleText: bypass.Name ?? "Unknown bypass",
                 appId: bypass.AppId,
-
+                thumbnailPath: bypass.ThumbnailPath,
                 onClick: () => WindowNavigator.NavigateToGameBypassDetail(bypass),
-
-                onThumbnailCached: path => bypass.ThumbnailPath = path
-
-            );
-
+        onThumbnailCached: path => bypass.ThumbnailPath = path,
+                height: 245);
         }
 
-
-
         private Border CreateOnlineFixCard(OnlineFixFile onlineFix)
-
         {
-
-            return CreateDashboardCard(
-
-                title: onlineFix.Name ?? "Unknown fix",
-
-                tag1: !string.IsNullOrEmpty(onlineFix.Genre) ? onlineFix.Genre : "Online Fix",
-
-                tag2: onlineFix.AppId.HasValue ? $"App ID: {onlineFix.AppId}" + (!string.IsNullOrEmpty(onlineFix.FileSize) ? $" • {onlineFix.FileSize}" : "") : (!string.IsNullOrEmpty(onlineFix.FileSize) ? onlineFix.FileSize : string.Empty),
-
-                date: onlineFix.CreatedAt.HasValue ? onlineFix.CreatedAt.Value.ToString("MMM dd, yyyy") : "Recently added",
-
-                thumbnailPath: onlineFix.ThumbnailPath,
-
+            return CreatePortraitCoverCard(
+                titleText: onlineFix.Name ?? "Unknown fix",
                 appId: onlineFix.AppId,
-
+                thumbnailPath: onlineFix.ThumbnailPath,
                 onClick: () => WindowNavigator.NavigateToOnlineFixDetail(onlineFix),
-
-                onThumbnailCached: path => onlineFix.ThumbnailPath = path
-
-            );
-
+        onThumbnailCached: path => onlineFix.ThumbnailPath = path,
+                height: 245);
         }
 
 
@@ -4686,6 +4740,35 @@ namespace SteamPluginManager.Views
             manifest.AppId.HasValue ? FetchAndCacheAppIdThumbnailAsync(manifest.AppId.Value, image, path => manifest.ThumbnailPath = path) : Task.FromResult(false);
 
 
+
+        private async Task<bool> FetchAndCachePortraitCoverAsync(int appId, Image image, string? fallbackThumbnailPath)
+        {
+            try
+            {
+                if (appId <= 0) return false;
+
+                string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId, _thumbnailCacheFolder)
+                    ?? await SharedHttpClient.EnsurePortraitCoverCachedAsync(appId, _thumbnailCacheFolder);
+
+                    if (!string.IsNullOrEmpty(portraitUri))
+                    {
+                        await LoadCardThumbnailPathAsync(portraitUri, image);
+                        return true;
+                    }
+
+                if (!string.IsNullOrWhiteSpace(fallbackThumbnailPath))
+                {
+                    await LoadCardThumbnailPathAsync(fallbackThumbnailPath, image);
+                    return true;
+                }
+
+                return await FetchAndCacheAppIdThumbnailAsync(appId, image);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         private async Task<bool> FetchAndCacheAppIdThumbnailAsync(int appId, Image image, Action<string>? onCached = null)
 

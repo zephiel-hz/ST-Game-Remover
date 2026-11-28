@@ -1,449 +1,774 @@
 <Window x:Class="SteamPluginManager.UI.Dialogs.DevReplaceLuaManifestDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Replace Lua &amp; Manifest Files"
-        Width="660"
-        MinHeight="620"
-        MaxHeight="820"
+        Title="Upload Lua &amp; Manifest Files"
+        Width="920"
+        Height="610"
+        MinWidth="780"
+        MinHeight="540"
         WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize"
+        ResizeMode="CanResizeWithGrip"
         WindowStyle="None"
         Background="Transparent"
         AllowsTransparency="True"
-        ShowInTaskbar="False">
+        ShowInTaskbar="False"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
     <Window.Resources>
-        <SolidColorBrush x:Key="DialogBackgroundBrush" Color="#111622"/>
-        <SolidColorBrush x:Key="DialogCardBrush" Color="#182030"/>
-        <SolidColorBrush x:Key="DialogBorderBrush" Color="#253248"/>
-        <SolidColorBrush x:Key="AccentPinkBrush" Color="#EC4899"/>
-        <SolidColorBrush x:Key="AccentPinkHoverBrush" Color="#DB2777"/>
         <SolidColorBrush x:Key="AccentCyanBrush" Color="#38BDF8"/>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
-        <!-- Primary Action Button -->
-        <Style x:Key="DialogPrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="#BE185D"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="Padding" Value="18,0"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#9D174D"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.8"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="bd" Property="BorderBrush" Value="#F8FAFC"/>
-                                <Setter TargetName="bd" Property="BorderThickness" Value="2"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.35"/>
-                                <Setter Property="Cursor" Value="No"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Danger/Execute Button -->
-        <Style x:Key="DialogDangerExecuteBtn" TargetType="Button">
-            <Setter Property="Background" Value="#DC2626"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="Padding" Value="20,0"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#B91C1C"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.8"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="bd" Property="BorderBrush" Value="#F8FAFC"/>
-                                <Setter TargetName="bd" Property="BorderThickness" Value="2"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.35"/>
-                                <Setter Property="Cursor" Value="No"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Secondary Button -->
-        <Style x:Key="DialogSecondaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="#1C2537"/>
-            <Setter Property="Foreground" Value="#CBD5E1"/>
+        <!-- Consistent Modal Button Hierarchy -->
+        <Style x:Key="DialogButtonBase" TargetType="Button">
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="MinHeight" Value="38"/>
+            <Setter Property="Padding" Value="16,0"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#2D3B54"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#27344D"/>
-                                <Setter Property="Foreground" Value="White"/>
+                                <Setter TargetName="bd" Property="Opacity" Value="0.88"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.8"/>
+                                <Setter TargetName="bd" Property="Opacity" Value="0.74"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="bd" Property="BorderBrush" Value="#F8FAFC"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
                                 <Setter TargetName="bd" Property="BorderThickness" Value="2"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.35"/>
+                                <Setter TargetName="bd" Property="Opacity" Value="0.4"/>
                                 <Setter Property="Cursor" Value="No"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Primary CTA (referenced by code-behind as DialogPrimaryBtn) -->
+        <Style x:Key="DialogPrimaryBtn" TargetType="Button" BasedOn="{StaticResource DialogButtonBase}">
+            <Setter Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <!-- Danger/Execute CTA (referenced by code-behind as DialogDangerExecuteBtn) -->
+        <Style x:Key="DialogDangerExecuteBtn" TargetType="Button" BasedOn="{StaticResource DialogButtonBase}">
+            <Setter Property="Background" Value="{DynamicResource DangerButtonBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+
+        <!-- Secondary Action Button -->
+        <Style x:Key="DialogSecondaryBtn" TargetType="Button" BasedOn="{StaticResource DialogButtonBase}">
+            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+        </Style>
+
+        <!-- Non-Clipping Input TextBox Style -->
+        <Style x:Key="DialogInputTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="tbBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="11,0"
+                                          VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="tbBorder" Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="tbBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="tbBorder" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Selectable Option Card RadioButton -->
+        <Style x:Key="DialogOptionCardRadioStyle" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="cardBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="12,10"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="radioOuter"
+                                        Width="16" Height="16"
+                                        CornerRadius="8"
+                                        BorderBrush="{DynamicResource MutedForegroundBrush}"
+                                        BorderThickness="1.5"
+                                        VerticalAlignment="Top"
+                                        Margin="0,2,10,0">
+                                    <Ellipse x:Name="radioDot"
+                                             Width="8" Height="8"
+                                             Fill="{DynamicResource AccentBrush}"
+                                             Visibility="Collapsed"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Center"/>
+                                </Border>
+                                <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="cardBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter TargetName="cardBorder" Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="cardBorder" Property="Background" Value="{DynamicResource SelectedBrush}"/>
+                                <Setter TargetName="cardBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="radioOuter" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="radioDot" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="cardBorder" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
+                                <Setter TargetName="cardBorder" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="No"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Segmented Tab RadioButton for Source / Filter Choices -->
+        <Style x:Key="DialogSegmentRadioStyle" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="segBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="12,6"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="segBd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="segBd" Property="Background" Value="{DynamicResource SelectedBrush}"/>
+                                <Setter TargetName="segBd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="segBd" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
+                                <Setter TargetName="segBd" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="No"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark-Themed DataGrid Styles (Eliminates bright white Aero headers) -->
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource HeaderBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
     </Window.Resources>
 
-    <!-- Main Outer Window Border -->
-    <Border Background="{StaticResource DialogBackgroundBrush}"
-            BorderBrush="{StaticResource DialogBorderBrush}"
-            BorderThickness="1.5"
-            CornerRadius="14">
+    <!-- Main Outer Window Shell -->
+    <Border Background="{DynamicResource BackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.6"/>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.6"/>
         </Border.Effect>
 
-        <Grid Margin="20,18,20,18">
+        <Grid>
             <Grid.RowDefinitions>
-                <!-- 0: Header -->
+                <!-- Header -->
                 <RowDefinition Height="Auto"/>
-                <!-- 1: Target AppID Card -->
-                <RowDefinition Height="Auto"/>
-                <!-- 2: Source Type Selection -->
-                <RowDefinition Height="Auto"/>
-                <!-- 3: Staging Preview DataGrid -->
+                <!-- Two-Column Workspace -->
                 <RowDefinition Height="*"/>
-                <!-- 4: Warning Alert -->
-                <RowDefinition Height="Auto"/>
-                <!-- 5: Progress Bar (collapsible) -->
-                <RowDefinition Height="Auto"/>
-                <!-- 6: Action Footer -->
+                <!-- Progress & Action Footer -->
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 0: Header with Draggable Area -->
-            <Grid Grid.Row="0" Margin="0,0,0,16" MouseLeftButtonDown="Header_MouseLeftButtonDown" Background="Transparent">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9" Background="#261022" BorderBrush="{StaticResource AccentPinkBrush}" BorderThickness="1" Margin="0,0,12,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="HeaderIcon" Text="🔄" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="HeaderTitleText" Text="Replace Lua &amp; Manifest Files" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC"/>
-                <TextBlock x:Name="HeaderSubtitleText" Text="Clean-wipe cloud folder {appId}/ on Supabase Storage and upload new files" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
-                </StackPanel>
-
-                <Button Grid.Column="2" Width="30" Height="30" Click="CloseButton_Click" Background="Transparent" BorderThickness="0" Cursor="Hand" VerticalAlignment="Center">
-                    <TextBlock Text="✕" FontSize="13" Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Button>
-            </Grid>
-
-            <!-- 1: Target AppID Card -->
-            <Border Grid.Row="1" Background="{StaticResource DialogCardBrush}" BorderBrush="{StaticResource DialogBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
-                <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Grid.Column="0" Text="TARGET APPID:" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,12,0"/>
-
-                        <TextBox Grid.Column="1" x:Name="AppIdTextBox"
-                                 Background="#0F141F"
-                                 Foreground="#F8FAFC"
-                                 BorderBrush="{StaticResource DialogBorderBrush}"
-                                 BorderThickness="1"
-                                 Padding="10,6"
-                                 FontSize="12.5"
-                                 FontWeight="Bold"
-                                 Height="34"
-                                 VerticalContentAlignment="Center"
-                                 TextChanged="AppIdTextBox_TextChanged"/>
-
-                        <Button Grid.Column="2" x:Name="CheckCloudBtn" Content="Check Cloud" Style="{StaticResource DialogSecondaryBtn}" Height="34" Margin="8,0,0,0" Click="CheckCloudBtn_Click"/>
-                    </Grid>
-
-                    <!-- Game Match & Cloud Status Card -->
-                    <Border x:Name="GameMatchBanner" Background="#0C1A2E" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,10,0,0" Visibility="Collapsed">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock x:Name="MatchedGameTitleText" Text="Grand Theft Auto V" FontWeight="Bold" FontSize="12" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="MatchedGameSubtitleText" Text="AppID: 271590 • Action / Adventure" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
-                            </StackPanel>
-
-                            <Border Grid.Column="1" x:Name="CloudStatusBadge" Background="#1E293B" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
-                                <TextBlock x:Name="CloudStatusText" Text="Checking cloud..." FontSize="10.5" FontWeight="SemiBold" Foreground="#E2E8F0"/>
-                            </Border>
-                        </Grid>
-                    </Border>
-                </StackPanel>
-            </Border>
-
-            <!-- 2: Source Type Selection & File Picker -->
-            <Border Grid.Row="2" Background="{StaticResource DialogCardBrush}" BorderBrush="{StaticResource DialogBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
-                <StackPanel>
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="CLOUD ACTION:" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <RadioButton x:Name="OperationUploadRadio"
-                                         Content="Upload only (keep existing files)"
-                                         GroupName="CloudOperationMode"
-                                         IsChecked="True"
-                                         Checked="OperationModeRadio_Checked"
-                                         Cursor="Hand"
-                                         FontSize="11.5"
-                                         FontWeight="SemiBold"
-                                         Foreground="#F8FAFC"
-                                         Margin="0,0,18,0"/>
-                            <RadioButton x:Name="OperationReplaceRadio"
-                                         Content="Replace all (delete folder first)"
-                                         GroupName="CloudOperationMode"
-                                         Checked="OperationModeRadio_Checked"
-                                         Cursor="Hand"
-                                         FontSize="11.5"
-                                         FontWeight="SemiBold"
-                                         Foreground="#F8FAFC"/>
-                        </StackPanel>
-                    </Grid>
-                    <TextBlock x:Name="SourceSectionTitleText" Text="REPLACEMENT SOURCE:" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,8"/>
-
-                    <!-- Radio Buttons -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <RadioButton x:Name="SourceZipRadio" Content="📦 Zip Archive (.zip)" GroupName="ReplacementSource" IsChecked="True" Checked="SourceRadio_Checked" Cursor="Hand" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC" Margin="0,0,18,0"/>
-                        <RadioButton x:Name="SourceFilesRadio" Content="📄 Direct Files / Folder" GroupName="ReplacementSource" Checked="SourceRadio_Checked" Cursor="Hand" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC"/>
-                    </StackPanel>
-
-                    <!-- Panel for Zip Archive -->
-                    <StackPanel x:Name="ZipSourcePanel">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <TextBox Grid.Column="0" x:Name="ZipPathTextBox"
-                                     Background="#0F141F"
-                                     Foreground="#F8FAFC"
-                                     BorderBrush="{StaticResource DialogBorderBrush}"
-                                     BorderThickness="1"
-                                     Padding="10,6"
-                                     FontSize="11.5"
-                                     Height="34"
-                                     IsReadOnly="True"
-                                     VerticalContentAlignment="Center"
-                                     Text="Select a .zip archive containing .lua and .manifest files..."/>
-
-                            <Button Grid.Column="1" x:Name="BrowseZipBtn" Content="Browse Zip..." Style="{StaticResource DialogPrimaryBtn}" Height="34" Margin="8,0,0,0" Click="BrowseZipBtn_Click"/>
-                        </Grid>
-
-                        <!-- Filter Options: Include Manifest vs Lua only -->
-                        <Border Margin="0,10,0,0" Padding="12,8" Background="#0C1320" BorderBrush="#1E2A3E" BorderThickness="1" CornerRadius="8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-
-                                <TextBlock Grid.Column="0" Text="ZIP UPLOAD OPTIONS:" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,14,0"/>
-
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <RadioButton x:Name="ZipFilterAllRadio"
-                                                 Content="Include .manifest (.lua + .manifest)"
-                                                 GroupName="ZipFilterGroup"
-                                                 IsChecked="True"
-                                                 Checked="ZipFilterRadio_Checked"
-                                                 Cursor="Hand"
-                                                 FontSize="11.5"
-                                                 FontWeight="SemiBold"
-                                                 Foreground="#F8FAFC"
-                                                 Margin="0,0,18,0"/>
-
-                                    <RadioButton x:Name="ZipFilterLuaOnlyRadio"
-                                                 Content="Lua only (.lua only)"
-                                                 GroupName="ZipFilterGroup"
-                                                 Checked="ZipFilterRadio_Checked"
-                                                 Cursor="Hand"
-                                                 FontSize="11.5"
-                                                 FontWeight="SemiBold"
-                                                 Foreground="#F8FAFC"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </StackPanel>
-
-                    <!-- Panel for Direct Files / Folder -->
-                    <Grid x:Name="DirectFilesSourcePanel" Visibility="Collapsed">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Grid.Column="0" x:Name="DirectFilesCountLabel" Text="No direct files selected yet." FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
-
-                        <Button Grid.Column="1" x:Name="BrowseFilesBtn" Content="Browse Files..." Style="{StaticResource DialogSecondaryBtn}" Height="34" Margin="6,0,0,0" Click="BrowseFilesBtn_Click"/>
-                        <Button Grid.Column="2" x:Name="BrowseFolderBtn" Content="Browse Folder..." Style="{StaticResource DialogPrimaryBtn}" Height="34" Margin="6,0,0,0" Click="BrowseFolderBtn_Click"/>
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- 3: Staging Preview DataGrid -->
-            <Border Grid.Row="3" Background="{StaticResource DialogCardBrush}" BorderBrush="{StaticResource DialogBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="8" Margin="0,0,0,10">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="4,2,4,8">
-                        <TextBlock Text="FILES STAGED FOR UPLOAD:" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="StagedFilesCounterText" Text="(0 files)" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource AccentPinkBrush}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-
-                    <DataGrid Grid.Row="1" x:Name="StagedFilesDataGrid"
-                              AutoGenerateColumns="False"
-                              CanUserAddRows="False"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              GridLinesVisibility="None"
-                              HeadersVisibility="Column"
-                              CanUserResizeRows="False"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Auto"
-                              MaxHeight="170"
-                              RowHeaderWidth="0">
-                        <DataGrid.RowStyle>
-                            <Style TargetType="DataGridRow">
-                                <Setter Property="Background" Value="Transparent"/>
-                                <Setter Property="Foreground" Value="#F8FAFC"/>
-                                <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                                <Setter Property="BorderBrush" Value="#222B3D"/>
-                            </Style>
-                        </DataGrid.RowStyle>
-                        <DataGrid.Columns>
-                            <!-- File Icon + Name -->
-                            <DataGridTemplateColumn Header="File Name" Width="*">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Icon}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" FontSize="11.5" Foreground="#F8FAFC" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <!-- Type -->
-                            <DataGridTextColumn Header="Type" Binding="{Binding FileType}" Width="120" FontSize="11" Foreground="#94A3B8" IsReadOnly="True"/>
-
-                            <!-- Formatted Size -->
-                            <DataGridTextColumn Header="Size" Binding="{Binding FormattedSize}" Width="90" FontSize="11" FontWeight="SemiBold" Foreground="#38BDF8" IsReadOnly="True"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-
-                    <Border Grid.Row="2" Margin="4,6,4,0" Padding="0,4,0,0">
-                        <TextBlock x:Name="TotalStagedSizeText" Text="Total upload payload: 0 B" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right"/>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <!-- 4: Danger Warning Alert -->
-            <Border Grid.Row="4" x:Name="OperationNoticePanel" Background="#260D12" BorderBrush="#DC2626" BorderThickness="1.2" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+            <!-- 0: Draggable Header Bar -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource HeaderBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="8,8,0,0"
+                    Padding="20,14"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" x:Name="OperationNoticeIcon" Text="⚠️" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+
+                    <Border Grid.Column="0"
+                            Width="36" Height="36"
+                            CornerRadius="6"
+                            Background="{DynamicResource SelectedBrush}"
+                            BorderBrush="{DynamicResource AccentBrush}"
+                            BorderThickness="1"
+                            Margin="0,0,12,0"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderIcon"
+                                   Text="&#xE898;"
+                                   FontFamily="Segoe MDL2 Assets"
+                                   FontSize="15"
+                                   Foreground="{DynamicResource AccentBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="OperationNoticeTitleText" Text="WARNING: PERMANENT CLOUD REPLACEMENT" FontWeight="Bold" FontSize="11" Foreground="#F87171"/>
-                        <TextBlock x:Name="WarningDetailText" Text="Executing this will wipe all existing files in Supabase Storage folder '{appId}/' before uploading the staged replacement files." FontSize="10.5" Foreground="#FCA5A5" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="HeaderTitleText" Text="Upload Lua &amp; Manifest Files" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                        <TextBlock x:Name="HeaderSubtitleText" Text="Upload files to the AppID folder without deleting existing cloud files" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
                     </StackPanel>
+
+                    <Button Grid.Column="2"
+                            Width="34" Height="34" MinHeight="34"
+                            Padding="0"
+                            Style="{StaticResource DialogButtonBase}"
+                            Background="{DynamicResource CardBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            Click="CloseButton_Click"
+                            ToolTip="Close dialog (Esc)"
+                            AutomationProperties.Name="Close dialog"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Button>
                 </Grid>
             </Border>
 
-            <!-- 5: Progress Bar & Status (Collapsed by default) -->
-            <Border Grid.Row="5" x:Name="ProgressPanel" Background="#0F141F" BorderBrush="{StaticResource DialogBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12" Visibility="Collapsed">
-                <StackPanel>
-                    <Grid Margin="0,0,0,6">
-                        <TextBlock x:Name="ProgressStatusLabel" Text="Preparing replace..." FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="ProgressPercentText" Text="0%" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentPinkBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-                    <ProgressBar x:Name="ExecutionProgressBar" Height="8" Minimum="0" Maximum="100" Value="0" Background="#1E273A" Foreground="{StaticResource AccentPinkBrush}" BorderThickness="0"/>
-                </StackPanel>
-            </Border>
-
-            <!-- 6: Action Footer -->
-            <Grid Grid.Row="6">
+            <!-- 1: Spacious Two-Column Workflow Body -->
+            <Grid Grid.Row="1" Margin="20,16">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="430" MinWidth="360"/>
+                    <ColumnDefinition Width="16"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="NoticeText" Text="" FontSize="11" Foreground="#F87171" VerticalAlignment="Center"/>
+                <!-- LEFT PANE: AppID, Cloud Mode & File Source -->
+                <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <!-- Section 1: Target AppID -->
+                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Target AppID" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8"/>
 
-                <Button Grid.Column="1" x:Name="CancelButton" Content="Cancel" Style="{StaticResource DialogSecondaryBtn}" Margin="0,0,8,0" Click="CancelButton_Click"/>
-                <Button Grid.Column="2" x:Name="ExecuteReplaceButton" Content="EXECUTE REPLACE (DELETE &amp; UPLOAD)" Style="{StaticResource DialogDangerExecuteBtn}" IsEnabled="False" Click="ExecuteReplaceButton_Click"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0">
+                                        <TextBox x:Name="AppIdTextBox"
+                                                 Style="{StaticResource DialogInputTextBoxStyle}"
+                                                 FontWeight="SemiBold"
+                                                 AutomationProperties.Name="Target Steam AppID"
+                                                 TextChanged="AppIdTextBox_TextChanged"/>
+                                        <TextBlock Text="Enter Steam AppID (e.g. 271590)"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                                   Margin="12,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"
+                                                   Visibility="{Binding Text.IsEmpty, ElementName=AppIdTextBox, Converter={StaticResource BoolToVis}}"/>
+                                    </Grid>
+
+                                    <Button Grid.Column="1"
+                                            x:Name="CheckCloudBtn"
+                                            Content="Check Cloud"
+                                            Style="{StaticResource DialogSecondaryBtn}"
+                                            Margin="8,0,0,0"
+                                            Click="CheckCloudBtn_Click"/>
+                                </Grid>
+
+                                <!-- Game Match & Live Cloud Status -->
+                                <Border x:Name="GameMatchBanner"
+                                        Background="#0C1A2E"
+                                        BorderBrush="#1E3A5F"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="11,9"
+                                        Margin="0,10,0,0"
+                                        Visibility="Collapsed">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="MatchedGameTitleText" Text="" FontWeight="Bold" FontSize="12" Foreground="#BAE6FD" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="MatchedGameSubtitleText" Text="" FontSize="11" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" x:Name="CloudStatusBadge" Background="#162A45" BorderBrush="#264B78" BorderThickness="1" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
+                                            <TextBlock x:Name="CloudStatusText" Text="Checking cloud..." FontSize="10.5" FontWeight="SemiBold" Foreground="#BAE6FD"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Section 2: Cloud Mode -->
+                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Cloud Mode" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8"/>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <RadioButton x:Name="OperationUploadRadio"
+                                                 Grid.Column="0"
+                                                 Style="{StaticResource DialogOptionCardRadioStyle}"
+                                                 GroupName="CloudOperationMode"
+                                                 IsChecked="True"
+                                                 Checked="OperationModeRadio_Checked">
+                                        <StackPanel>
+                                            <TextBlock Text="Upload Only" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock Text="Keep existing files" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </RadioButton>
+
+                                    <RadioButton x:Name="OperationReplaceRadio"
+                                                 Grid.Column="2"
+                                                 Style="{StaticResource DialogOptionCardRadioStyle}"
+                                                 GroupName="CloudOperationMode"
+                                                 Checked="OperationModeRadio_Checked">
+                                        <StackPanel>
+                                            <TextBlock Text="Replace All" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock Text="Clear folder first" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Section 3: File Source Picker -->
+                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14">
+                            <StackPanel>
+                                <TextBlock x:Name="SourceSectionTitleText" Text="File Source" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="SourceZipRadio"
+                                                 Grid.Column="0"
+                                                 Style="{StaticResource DialogSegmentRadioStyle}"
+                                                 GroupName="ReplacementSource"
+                                                 IsChecked="True"
+                                                 Checked="SourceRadio_Checked">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xF012;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Zip Archive (.zip)" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="SourceFilesRadio"
+                                                 Grid.Column="2"
+                                                 Style="{StaticResource DialogSegmentRadioStyle}"
+                                                 GroupName="ReplacementSource"
+                                                 Checked="SourceRadio_Checked">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Files / Folder" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Grid>
+
+                                <!-- Zip Source Controls -->
+                                <StackPanel x:Name="ZipSourcePanel">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Grid Grid.Column="0">
+                                            <TextBox x:Name="ZipPathTextBox"
+                                                     Style="{StaticResource DialogInputTextBoxStyle}"
+                                                     FontSize="11.5"
+                                                     IsReadOnly="True"
+                                                     AutomationProperties.Name="Selected zip archive path"
+                                                     Text=""/>
+                                            <TextBlock Text="Select a .zip archive containing .lua / .manifest..."
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                                       Margin="12,0,8,0"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       IsHitTestVisible="False"
+                                                       Visibility="{Binding Text.IsEmpty, ElementName=ZipPathTextBox, Converter={StaticResource BoolToVis}}"/>
+                                        </Grid>
+
+                                        <Button Grid.Column="1"
+                                                x:Name="BrowseZipBtn"
+                                                Content="Browse Zip..."
+                                                Style="{StaticResource DialogPrimaryBtn}"
+                                                Margin="8,0,0,0"
+                                                Click="BrowseZipBtn_Click"/>
+                                    </Grid>
+
+                                    <StackPanel Margin="0,10,0,0">
+                                        <TextBlock Text="Zip File Filter" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,6"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <RadioButton x:Name="ZipFilterAllRadio"
+                                                         Grid.Column="0"
+                                                         Content="Include .manifest"
+                                                         Style="{StaticResource DialogSegmentRadioStyle}"
+                                                         GroupName="ZipFilterGroup"
+                                                         IsChecked="True"
+                                                         FontSize="11.5"
+                                                         Checked="ZipFilterRadio_Checked"/>
+                                            <RadioButton x:Name="ZipFilterLuaOnlyRadio"
+                                                         Grid.Column="2"
+                                                         Content="Lua only"
+                                                         Style="{StaticResource DialogSegmentRadioStyle}"
+                                                         GroupName="ZipFilterGroup"
+                                                         FontSize="11.5"
+                                                         Checked="ZipFilterRadio_Checked"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Direct Files / Folder Controls -->
+                                <StackPanel x:Name="DirectFilesSourcePanel" Visibility="Collapsed">
+                                    <TextBlock x:Name="DirectFilesCountLabel"
+                                               Text="No direct files selected yet."
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource MutedForegroundBrush}"
+                                               Margin="0,0,0,8"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0"
+                                                x:Name="BrowseFilesBtn"
+                                                Content="Browse Files..."
+                                                Style="{StaticResource DialogSecondaryBtn}"
+                                                Click="BrowseFilesBtn_Click"/>
+                                        <Button Grid.Column="2"
+                                                x:Name="BrowseFolderBtn"
+                                                Content="Browse Folder..."
+                                                Style="{StaticResource DialogPrimaryBtn}"
+                                                Click="BrowseFolderBtn_Click"/>
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- RIGHT PANE: Full-Height Staged Files Preview + Contextual Callout -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Staged Files Table Card -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource CardBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12"
+                            Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Header + Live Counters -->
+                            <Grid Grid.Row="0" Margin="2,0,2,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Staged Files" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                                    <Border Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StagedFilesCounterText" Text="0 files" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" x:Name="TotalStagedSizeText" Text="Total payload: 0 B" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <!-- DataGrid + Honest Empty State -->
+                            <Border Grid.Row="1"
+                                    Background="{DynamicResource BackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    ClipToBounds="True">
+                                <Grid>
+                                    <DataGrid x:Name="StagedFilesDataGrid"
+                                              AutoGenerateColumns="False"
+                                              CanUserAddRows="False"
+                                              Background="Transparent"
+                                              BorderThickness="0"
+                                              GridLinesVisibility="None"
+                                              HeadersVisibility="Column"
+                                              CanUserResizeRows="False"
+                                              HorizontalScrollBarVisibility="Auto"
+                                              VerticalScrollBarVisibility="Auto"
+                                              RowHeaderWidth="0">
+                                        <DataGrid.RowStyle>
+                                            <Style TargetType="DataGridRow">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                                                <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                                <Setter Property="MinHeight" Value="36"/>
+                                            </Style>
+                                        </DataGrid.RowStyle>
+                                        <DataGrid.Columns>
+                                            <DataGridTemplateColumn Header="File Name" Width="*" MinWidth="170">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource ForegroundBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}" VerticalAlignment="Center"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTextColumn Header="Type" Binding="{Binding FileType}" Width="110" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" IsReadOnly="True"/>
+                                            <DataGridTextColumn Header="Size" Binding="{Binding FormattedSize}" Width="88" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" IsReadOnly="True"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+
+                                    <!-- Honest Empty State when no files staged -->
+                                    <StackPanel HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Margin="24,40,24,24"
+                                                IsHitTestVisible="False">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Items.Count, ElementName=StagedFilesDataGrid}" Value="0">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="&#xE8E5;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                                        <TextBlock Text="No files staged yet" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Pick a .zip archive or select .lua / .manifest files on the left." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Operation Callout Notice -->
+                    <Border Grid.Row="1"
+                            x:Name="OperationNoticePanel"
+                            Background="#0C1A2E"
+                            BorderBrush="#38BDF8"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,11">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       x:Name="OperationNoticeIcon"
+                                       Text="&#xE946;"
+                                       FontFamily="Segoe MDL2 Assets"
+                                       FontSize="15"
+                                       Foreground="#38BDF8"
+                                       Margin="0,1,10,0"
+                                       VerticalAlignment="Top"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="OperationNoticeTitleText" Text="Upload Without Deleting Existing Files" FontWeight="Bold" FontSize="12" Foreground="#38BDF8"/>
+                                <TextBlock x:Name="WarningDetailText" Text="Selected files will be uploaded to the AppID folder and the game catalog will be updated. Existing cloud files will not be deleted." FontSize="11.5" Foreground="#BAE6FD" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
+
+            <!-- 2: Progress + Footer Bar -->
+            <Border Grid.Row="2"
+                    Background="{DynamicResource HeaderBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,8,8"
+                    Padding="20,12">
+                <StackPanel>
+                    <Border x:Name="ProgressPanel"
+                            Background="{DynamicResource CardBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,10"
+                            Margin="0,0,0,10"
+                            Visibility="Collapsed">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,6">
+                                <TextBlock x:Name="ProgressStatusLabel" Text="Preparing upload..." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="ProgressPercentText" Text="0%" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                            <ProgressBar x:Name="ExecutionProgressBar"
+                                         Height="6"
+                                         Minimum="0"
+                                         Maximum="100"
+                                         Value="0"
+                                         Background="{DynamicResource InputBackgroundBrush}"
+                                         Foreground="{DynamicResource AccentBrush}"
+                                         BorderThickness="0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" x:Name="NoticeText" Text="" FontSize="11.5" Foreground="#F87171" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+
+                        <Button Grid.Column="1"
+                                x:Name="CancelButton"
+                                Content="Cancel"
+                                Style="{StaticResource DialogSecondaryBtn}"
+                                Margin="0,0,10,0"
+                                Click="CancelButton_Click"/>
+                        <Button Grid.Column="2"
+                                x:Name="ExecuteReplaceButton"
+                                Content="Upload Files"
+                                Style="{StaticResource DialogPrimaryBtn}"
+                                IsEnabled="False"
+                                Click="ExecuteReplaceButton_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
         </Grid>
     </Border>
 </Window>

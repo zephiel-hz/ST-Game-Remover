@@ -1,13 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Management;
 using System.Net.Http;
-using System.Net.NetworkInformation;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
@@ -36,12 +33,29 @@ namespace SteamPluginManager.Views
         private static readonly SolidColorBrush StageWhiteBrush = new(Colors.White);
         private static readonly SolidColorBrush StageFailedBrush = new((Color)ColorConverter.ConvertFromString("#EF4444"));
 
+        private sealed record RequestErrorGuideItem(string Code, string Title, string Description);
+
+        private static readonly RequestErrorGuideItem[] RequestErrorCatalog =
+        {
+            new("REQ-001", "Empty Input", "No Steam AppID or URL was entered. Enter a numeric AppID or a valid Steam Store / SteamDB link."),
+            new("REQ-002", "Invalid AppID or URL Format", "The input could not be parsed as a valid AppID or Steam Store / SteamDB URL (e.g. 730310)."),
+            new("REQ-003", "Already Available In-App", "This game is already in the app catalog. Search for it directly instead of submitting a request."),
+            new("REQ-004", "Display Name Missing", "Your profile display name is not set. Set a display name on the Dashboard before requesting."),
+            new("REQ-005", "AppID Not Found on Steam", "The AppID could not be verified on Steam Store or SteamDB. Double-check the AppID and try again."),
+            new("REQ-006", "Source Credential Rejected", "The upstream Hubcap API key or lua.tools cookie expired or was rejected; admin notification is triggered automatically."),
+            new("REQ-007", "Source Download / Format Error", "The upstream game asset service returned an unexpected HTTP error or malformed response."),
+            new("REQ-008", "Discord Notification Failed", "The Discord webhook is missing or failed to deliver the fallback request to admin."),
+            new("REQ-009", "Unexpected Request Error", "An unexpected network or runtime exception occurred while processing the request.")
+        };
+
         public bool IsOpen { get; private set; }
 
         public RequestGameModalView()
         {
             InitializeComponent();
             _httpClient = SharedHttpClient.Instance;
+            if (ErrorGuideItems != null)
+                ErrorGuideItems.ItemsSource = RequestErrorCatalog;
         }
 
         public void ShowModal(Func<int, bool>? isGameAvailableInApp = null, Action? onGameAddedOrRequested = null)
@@ -156,7 +170,7 @@ namespace SteamPluginManager.Views
                 {
                     SubmitRequestButton.IsEnabled = true;
                     CancelRequestButton.IsEnabled = true;
-                    ShowRequestValidation("Please enter a Steam AppID or URL.");
+                    ShowRequestError("REQ-001", "Please enter a Steam AppID or URL.");
                     return;
                 }
 
@@ -182,7 +196,7 @@ namespace SteamPluginManager.Views
                     {
                         SubmitRequestButton.IsEnabled = true;
                         CancelRequestButton.IsEnabled = true;
-                        ShowRequestValidation("Invalid input. Please enter a numeric Steam AppID (e.g. 730310) or a valid Steam Store / SteamDB URL.");
+                        ShowRequestError("REQ-002", "Invalid input. Please enter a numeric Steam AppID (e.g. 730310) or a valid Steam Store / SteamDB URL.");
                         return;
                     }
                 }
@@ -192,26 +206,17 @@ namespace SteamPluginManager.Views
                 {
                     SubmitRequestButton.IsEnabled = true;
                     CancelRequestButton.IsEnabled = true;
-                    ShowRequestValidation("Game already available in-app.");
+                    ShowRequestError("REQ-003", "Game already available in-app.");
                     return;
                 }
 
-                SetRequestStage(1, "Checking for an existing request...");
-                var duplicateRequest = await GetPendingRequestFromSupabaseAsync(appId);
-                if (duplicateRequest != null)
-                {
-                    var requesterLabel = string.IsNullOrWhiteSpace(duplicateRequest.Requester)
-                        ? "another user"
-                        : duplicateRequest.Requester;
-                    ShowRequestValidation($"This game has already been requested by {requesterLabel}.");
-                    return;
-                }
-
+                SetRequestStage(1, "Validating profile...");
                 var displayName = await DashboardView.GetCurrentDisplayNameAsync();
                 Logger.Log($"[RequestGameModalView] Display name check: '{displayName}'");
                 if (string.IsNullOrWhiteSpace(displayName))
                 {
-                    ShowRequestValidation("Display name must be set before requesting a game. Please set your display name in the Dashboard.");
+                    HideRequestProgress();
+                    ShowRequestError("REQ-004", "Display name must be set before requesting a game. Please set your display name in the Dashboard.");
                     return;
                 }
 
@@ -229,7 +234,7 @@ namespace SteamPluginManager.Views
                 if (!isValidApp)
                 {
                     HideRequestProgress();
-                    ShowRequestValidation($"AppID {appId} was not found on Steam Store or SteamDB. Please verify the AppID and try again.");
+                    ShowRequestError("REQ-005", $"AppID {appId} was not found on Steam Store or SteamDB. Please verify the AppID and try again.");
                     return;
                 }
 
@@ -252,9 +257,16 @@ namespace SteamPluginManager.Views
                         displayName,
                         ex.SourceName);
                     HideRequestProgress();
-                    ShowRequestValidation(alertSent
+                    ShowRequestError("REQ-006", alertSent
                         ? $"{ex.Message} The admin has been notified."
                         : $"{ex.Message} The admin notification could not be sent.");
+                    return;
+                }
+                catch (Exception ex) when (ex is HttpRequestException || ex is InvalidDataException)
+                {
+                    Logger.Log($"[RequestGameModalView] Source download error for AppID {appId}: {ex.Message}");
+                    HideRequestProgress();
+                    ShowRequestError("REQ-007", ex.Message);
                     return;
                 }
 
@@ -380,12 +392,12 @@ namespace SteamPluginManager.Views
                 if (string.IsNullOrWhiteSpace(webhookUrl))
                 {
                     HideRequestProgress();
-                    ShowRequestValidation("Discord webhook is not available in the application.");
+                    ShowRequestError("REQ-008", "Discord webhook is not available in the application.");
                     return;
                 }
 
                 SetRequestStage(4, "Sending request to Discord Admin...");
-                var (success, messageId) = await SendDiscordRequestAsync(
+                var (success, _) = await SendDiscordRequestAsync(
                     steamUrl,
                     appId,
                     webhookUrl,
@@ -398,13 +410,13 @@ namespace SteamPluginManager.Views
                 }
                 else
                 {
-                    ShowRequestValidation("Failed to send request. Please try again later or check the webhook URL.");
+                    ShowRequestError("REQ-008", "Failed to send request. Please try again later or check the webhook URL.");
                 }
             }
             catch (Exception ex)
             {
                 HideRequestProgress();
-                ShowRequestValidation($"Request failed: {ex.Message}");
+                ShowRequestError("REQ-009", $"Request failed: {ex.Message}");
             }
             finally
             {
@@ -588,6 +600,9 @@ namespace SteamPluginManager.Views
                 Logger.Log($"[RequestGameModalView] SetRequestStage error: {ex.Message}");
             }
         }
+
+        private void ShowRequestError(string errorCode, string message)
+            => ShowRequestValidation($"[{errorCode}] {message}");
 
         private void ShowRequestValidation(string message)
         {
@@ -935,12 +950,6 @@ namespace SteamPluginManager.Views
                     }
                 }
 
-                var saveSuccess = await SavePendingRequestToSupabaseAsync(appId, gameName, steamUrl, displayName, webhookUrl, messageId);
-                if (!saveSuccess)
-                {
-                    Logger.Log($"[RequestGameModalView] Warning: Discord request sent but failed to save pending request for AppID {appId} to Supabase");
-                }
-
                 return (true, messageId);
             }
             catch (Exception ex)
@@ -1011,119 +1020,6 @@ namespace SteamPluginManager.Views
                 Logger.Log($"[RequestGameModalView] Failed to send credential failure webhook: {ex.Message}");
                 return false;
             }
-        }
-
-        #endregion
-
-        #region Supabase Storage for Requests
-
-        private class ManifestRequestRecord
-        {
-            [JsonPropertyName("app_id")]
-            public int AppId { get; set; }
-
-            [JsonPropertyName("steam_url")]
-            public string? SteamUrl { get; set; }
-
-            [JsonPropertyName("requester")]
-            public string? Requester { get; set; }
-
-            [JsonPropertyName("discord_message_id")]
-            public string? DiscordMessageId { get; set; }
-
-            [JsonPropertyName("webhook_url")]
-            public string? WebhookUrl { get; set; }
-
-            [JsonPropertyName("requested_at")]
-            public DateTime? RequestedAt { get; set; }
-        }
-
-        private async Task<bool> SavePendingRequestToSupabaseAsync(int appId, string appName, string steamUrl, string requester, string webhookUrl, string? messageId)
-        {
-            try
-            {
-                var payload = new
-                {
-                    app_id = appId,
-                    app_name = appName,
-                    steam_url = steamUrl,
-                    requester = requester,
-                    requester_id = GetRequesterUuid(DeviceIdentifier.GetDeviceId()).ToString(),
-                    webhook_url = webhookUrl,
-                    discord_message_id = messageId
-                };
-
-                string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_requests";
-                using var request = new HttpRequestMessage(HttpMethod.Post, url)
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-                };
-                request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                request.Headers.Add("Prefer", "return=representation");
-
-                using var response = await _httpClient.SendAsync(request);
-                if (!response.IsSuccessStatusCode)
-                {
-                    var responseBody = await response.Content.ReadAsStringAsync();
-                    Logger.Log($"[RequestGameModalView] Failed to save pending request to Supabase: {response.StatusCode} - {responseBody}");
-                    return false;
-                }
-
-                Logger.Log($"[RequestGameModalView] Saved pending request for AppID {appId} to Supabase");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[RequestGameModalView] Error saving pending request to Supabase: {ex.Message}");
-                return false;
-            }
-        }
-
-        private async Task<ManifestRequestRecord?> GetPendingRequestFromSupabaseAsync(int appId)
-        {
-            if (string.IsNullOrWhiteSpace(SupabaseConfig.SupabaseUrl) ||
-                string.IsNullOrWhiteSpace(SupabaseConfig.SupabaseKey))
-            {
-                throw new InvalidOperationException("Supabase configuration is required to check duplicate game requests.");
-            }
-
-            string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_requests?app_id=eq.{appId}&select=app_id,requester&limit=1";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-            request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-            request.Headers.Add("Accept", "application/json");
-
-            using var response = await _httpClient.SendAsync(request);
-            if (!response.IsSuccessStatusCode)
-            {
-                var responseContent = await response.Content.ReadAsStringAsync();
-                throw new HttpRequestException(
-                    $"Failed to check duplicate game requests (HTTP {(int)response.StatusCode}): {responseContent}");
-            }
-
-            var content = await response.Content.ReadAsStringAsync();
-            var result = JsonSerializer.Deserialize<List<ManifestRequestRecord>>(
-                content,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            return result?.FirstOrDefault();
-        }
-
-        #endregion
-
-        #region Hardware ID & Device UUID Helpers
-
-
-        private static Guid GetRequesterUuid(string deviceId)
-        {
-            if (string.IsNullOrWhiteSpace(deviceId))
-                deviceId = "UNKNOWN";
-
-            using var sha256 = SHA256.Create();
-            var hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(deviceId));
-            var guidBytes = new byte[16];
-            Array.Copy(hash, guidBytes, 16);
-            return new Guid(guidBytes);
         }
 
         #endregion

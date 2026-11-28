@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -16,7 +20,12 @@ namespace SteamPluginManager.Views
 {
     public partial class VerifyTokenView : UserControl
     {
+        private static readonly string ThumbnailCacheFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "SteamPluginManager", "ThumbnailCache");
+
         private MainWindow? _mainWindow;
+        private CancellationTokenSource? _coverLoadCts;
 
         public VerifyTokenView()
         {
@@ -46,6 +55,9 @@ namespace SteamPluginManager.Views
         private void VerifyTokenView_Unloaded(object sender, RoutedEventArgs e)
         {
             App.ThemeChanged -= ThemeChanged_Handler;
+            _coverLoadCts?.Cancel();
+            _coverLoadCts?.Dispose();
+            _coverLoadCts = null;
             StopLoadingAnimation();
         }
 
@@ -89,12 +101,133 @@ namespace SteamPluginManager.Views
                 }
                 catch { }
 
+                _ = LoadRandomGameCoverAsync();
+
                 Logger.Log("[VerifyTokenView] UI initialized");
             }
             catch (Exception ex)
             {
                 Logger.Log($"[VerifyTokenView] Error in Loaded: {ex.Message}");
                 ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async Task LoadRandomGameCoverAsync()
+        {
+            _coverLoadCts?.Cancel();
+            _coverLoadCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _coverLoadCts = cts;
+            var token = cts.Token;
+
+            try
+            {
+                IReadOnlyList<ManifestFile> catalog = HZManifestView.GetCachedManifestFiles();
+                if (catalog.Count == 0)
+                {
+                    catalog = await Task.Run(() =>
+                    {
+                        var diskJson = CacheManager.GetHzmCache("hzm_manifest_data");
+                        return string.IsNullOrWhiteSpace(diskJson)
+                            ? (IReadOnlyList<ManifestFile>)Array.Empty<ManifestFile>()
+                            : SupabaseConfig.ParseManifestFilesFromJson(diskJson);
+                    }, token);
+                }
+
+                if (catalog.Count == 0)
+                    catalog = await SupabaseConfig.GetMostDownloadedManifestFilesAsync(80);
+
+                if (token.IsCancellationRequested || catalog.Count == 0)
+                    return;
+
+                var candidates = catalog
+                    .Where(m => !m.IsAdult && m.AppId is int appId && appId > 0 && !string.IsNullOrWhiteSpace(m.Name))
+                    .GroupBy(m => m.AppId!.Value)
+                    .Select(g => g.First())
+                    .OrderBy(_ => Random.Shared.Next())
+                    .ToList();
+
+                    if (candidates.Count == 0)
+                        return;
+
+                    int index = 0;
+                    int? lastAppId = null;
+
+                    while (!token.IsCancellationRequested)
+                    {
+                        int attemptsThisCycle = 0;
+                        bool displayed = false;
+
+                        while (!token.IsCancellationRequested && attemptsThisCycle < Math.Min(6, candidates.Count))
+                        {
+                        if (index >= candidates.Count)
+                        {
+                            candidates = candidates.OrderBy(_ => Random.Shared.Next()).ToList();
+                            index = 0;
+                        }
+
+                        var candidate = candidates[index++];
+                        attemptsThisCycle++;
+
+                            if (candidate.AppId is not int appId || (candidates.Count > 1 && appId == lastAppId))
+                                continue;
+
+                            string? coverUri = SharedHttpClient.TryGetCachedPortraitUri(appId, ThumbnailCacheFolder)
+                                ?? await SharedHttpClient.EnsurePortraitCoverCachedAsync(appId, ThumbnailCacheFolder);
+
+                            if (token.IsCancellationRequested || string.IsNullOrWhiteSpace(coverUri))
+                                continue;
+
+                            BitmapImage bitmap;
+                            try
+                            {
+                                bitmap = await Task.Run(() =>
+                                {
+                                    var img = new BitmapImage();
+                                    img.BeginInit();
+                                    img.UriSource = new Uri(coverUri, UriKind.Absolute);
+                                    img.CacheOption = BitmapCacheOption.OnLoad;
+                                    img.EndInit();
+                                    img.Freeze();
+                                    return img;
+                                }, token);
+                            }
+                            catch
+                            {
+                                continue;
+                            }
+
+                            if (token.IsCancellationRequested)
+                                return;
+
+                            if (CoverArtworkImage != null)
+                            {
+                                CoverArtworkImage.Source = bitmap;
+                                var fadeIn = new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(280))
+                                {
+                                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                                };
+                                CoverArtworkImage.BeginAnimation(OpacityProperty, fadeIn);
+                            }
+
+                            if (CoverTitleText != null && CoverCaptionBorder != null)
+                            {
+                                CoverTitleText.Text = candidate.Name.Trim();
+                                CoverCaptionBorder.Visibility = Visibility.Visible;
+                            }
+
+                            lastAppId = appId;
+                            displayed = true;
+                            break;
+                        }
+
+                        await Task.Delay(displayed ? 3000 : 1500, token);
+                    }
+                }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Logger.Log($"[VerifyTokenView] Random cover load skipped: {ex.Message}");
             }
         }
 
@@ -150,6 +283,12 @@ namespace SteamPluginManager.Views
             TokenInput.Focus();
         }
 
+        private void TokenInput_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter && VerifyButton.IsEnabled)
+                VerifyButton_Click(VerifyButton, new RoutedEventArgs());
+        }
+
         private void OnClickHere(object sender, RoutedEventArgs e)
         {
             Logger.Log("[VerifyTokenView] Click here link clicked - opening in-app token generator");
@@ -183,7 +322,7 @@ namespace SteamPluginManager.Views
             try
             {
                 string? token = TokenInput.Text?.Trim();
-                
+
                 if (string.IsNullOrEmpty(token))
                 {
                     StatusMessage.Foreground = (System.Windows.Media.Brush)TryFindResource("DangerButtonBrush");
@@ -298,18 +437,18 @@ namespace SteamPluginManager.Views
                 using (var http = new System.Net.Http.HttpClient())
                 {
                     http.Timeout = TimeSpan.FromSeconds(15);
-                    
+
                     // URL encode the token for the query
                     string escapedToken = Uri.EscapeDataString(token);
                     var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?token=eq.{escapedToken}&select=token,device_id,device_ids,verified_at,is_active";
-                    
+
                     var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
                     request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
                     request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
 
                     Logger.Log($"[VerifyTokenView] Querying Supabase for token: {escapedToken}");
                     Logger.Log($"[VerifyTokenView] URL: {url}");
-                    
+
                     var response = await http.SendAsync(request);
                     var content = await response.Content.ReadAsStringAsync();
 
@@ -323,12 +462,12 @@ namespace SteamPluginManager.Views
                     }
 
                     // Parse response
-                    var options = new System.Text.Json.JsonSerializerOptions 
-                    { 
-                        PropertyNameCaseInsensitive = true 
+                    var options = new System.Text.Json.JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
                     };
                     var tokens = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.List<TokenRecord>>(content, options);
-                    
+
                     Logger.Log($"[VerifyTokenView] Parsed tokens count: {tokens?.Count ?? 0}");
 
                     if (tokens == null || tokens.Count == 0)
@@ -379,7 +518,7 @@ namespace SteamPluginManager.Views
                     updateRequest.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
                     updateRequest.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
                     updateRequest.Headers.Add("Prefer", "return=minimal");
-                    
+
                     var jsonBody = System.Text.Json.JsonSerializer.Serialize(updateBody);
                     updateRequest.Content = new System.Net.Http.StringContent(
                         jsonBody,
@@ -389,13 +528,13 @@ namespace SteamPluginManager.Views
 
                     Logger.Log($"[VerifyTokenView] Updating token with device ID: {deviceId}");
                     Logger.Log($"[VerifyTokenView] Update body: {jsonBody}");
-                    
+
                     var updateResponse = await http.SendAsync(updateRequest);
                     var updateContent = await updateResponse.Content.ReadAsStringAsync();
-                    
+
                     Logger.Log($"[VerifyTokenView] Update response status: {updateResponse.StatusCode}");
                     Logger.Log($"[VerifyTokenView] Update response content: {updateContent}");
-                    
+
                     if (updateResponse.IsSuccessStatusCode)
                     {
                         Logger.Log($"[VerifyTokenView] Token updated successfully");

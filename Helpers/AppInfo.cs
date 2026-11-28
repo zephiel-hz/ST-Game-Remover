@@ -70,7 +70,7 @@ namespace SteamPluginManager
                     // Fallback
                 }
 
-                _version = "3.1.10";
+                _version = "3.2.0";
                 return _version;
             }
         }

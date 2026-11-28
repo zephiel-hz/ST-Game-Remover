@@ -88,9 +88,9 @@ namespace SteamPluginManager.Views
 
         private string? _thumbnailPath = null;
 
-        public string? ThumbnailPath 
+        public string? ThumbnailPath
 
-        { 
+        {
 
             get => string.IsNullOrWhiteSpace(_thumbnailPath) ? null : _thumbnailPath;
 
@@ -224,7 +224,7 @@ namespace SteamPluginManager.Views
 
         private string _currentSortOrder = "NameAsc";
 
-        
+
 
         // Debounce timer for SizeChanged to prevent multiple rapid refreshes during window state transitions
 
@@ -248,9 +248,47 @@ namespace SteamPluginManager.Views
 
 
 
-            // --- Thumbnail Loading Logic ---
+        // --- Thumbnail Loading Logic ---
 
-            private void SetupLazyThumbnailLoading()
+        private void SetupLazyThumbnailLoading()
+
+        {
+
+            try
+
+            {
+
+                if (_thumbnailLoadDebounceTimer == null)
+
+                    InitializeThumbnailLoadDebounceTimer();
+
+
+
+                _thumbnailLoadDebounceTimer?.Stop();
+
+                _thumbnailLoadDebounceTimer?.Start();
+
+            }
+
+            catch
+
+            {
+
+                // Log error
+
+            }
+
+        }
+
+
+
+        private async Task<bool> FetchAndCacheSteamThumbnailWithRetry(OnlineFixFile file, int maxRetries = 2)
+
+        {
+
+            string requestKey = file.AppId?.ToString() ?? file.FileName;
+
+            for (int attempt = 0; attempt <= maxRetries; attempt++)
 
             {
 
@@ -258,65 +296,15 @@ namespace SteamPluginManager.Views
 
                 {
 
-                    if (_thumbnailLoadDebounceTimer == null)
+                    var result = await FetchAndCacheSteamThumbnail(file);
 
-                        InitializeThumbnailLoadDebounceTimer();
-
-
-
-                    _thumbnailLoadDebounceTimer?.Stop();
-
-                    _thumbnailLoadDebounceTimer?.Start();
-
-                }
-
-                catch
-
-                {
-
-                    // Log error
-
-                }
-
-            }
+                    if (result) return true;
 
 
 
-            private async Task<bool> FetchAndCacheSteamThumbnailWithRetry(OnlineFixFile file, int maxRetries = 2)
-
-            {
-
-                string requestKey = file.AppId?.ToString() ?? file.FileName;
-
-                for (int attempt = 0; attempt <= maxRetries; attempt++)
-
-                {
-
-                    try
+                    if (attempt < maxRetries)
 
                     {
-
-                        var result = await FetchAndCacheSteamThumbnail(file);
-
-                        if (result) return true;
-
-                        
-
-                        if (attempt < maxRetries)
-
-                        {
-
-                            await Task.Delay((int)Math.Pow(2, attempt) * 500);
-
-                        }
-
-                    }
-
-                    catch
-
-                    {
-
-                        if (attempt == maxRetries) break;
 
                         await Task.Delay((int)Math.Pow(2, attempt) * 500);
 
@@ -324,643 +312,412 @@ namespace SteamPluginManager.Views
 
                 }
 
+                catch
 
+                {
 
-                _thumbnailLoadRequestedKeys.Remove(requestKey);
+                    if (attempt == maxRetries) break;
 
-                return false;
+                    await Task.Delay((int)Math.Pow(2, attempt) * 500);
+
+                }
 
             }
 
 
 
-            private async Task<bool> FetchAndCacheSteamThumbnail(OnlineFixFile file)
+            _thumbnailLoadRequestedKeys.Remove(requestKey);
+
+            return false;
+
+        }
+
+
+
+        private async Task<bool> FetchAndCacheSteamThumbnail(OnlineFixFile file)
+        {
+            try
+            {
+                if (!file.AppId.HasValue || file.AppId.Value <= 0)
+                    return false;
+
+                string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder)
+                    ?? await SharedHttpClient.EnsurePortraitCoverCachedAsync(file.AppId.Value, _thumbnailCacheFolder);
+
+                    if (!string.IsNullOrEmpty(portraitUri))
+                    {
+                        file.ThumbnailPath = portraitUri;
+                        return true;
+                    }
+
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+
+
+        private void CardBorder_Loaded(object sender, RoutedEventArgs e)
+
+        {
+
+            try
 
             {
 
-                try
+                if (sender is Border border && border.DataContext is OnlineFixFile file)
 
                 {
 
-                    if (!file.AppId.HasValue || file.AppId.Value <= 0)
+                    var thumbnailImage = border.FindName("ThumbnailImage") as Image;
 
-                        return false;
-
-
-
-                    string cacheFileName = $"{file.AppId}_header.jpg";
-
-                    string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-
-
-
-                    // Return cached file if exists
-
-                    if (File.Exists(cachedPath))
+                    if (thumbnailImage == null)
 
                     {
 
-                        file.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
-                        return true;
-
-                    }
-
-
-
-                    bool success = await SharedHttpClient.RunThrottledThumbnailFetchAsync(cacheFileName, async () =>
-
-                    {
-
-                        if (File.Exists(cachedPath))
+                        foreach (var child in GetVisualChildren(border))
 
                         {
 
-                            return true;
+                            if (child is Image img && img.Name == "ThumbnailImage")
+
+                            {
+
+                                thumbnailImage = img;
+
+                                break;
+
+                            }
+
+                        }
+
+                    }
+
+                    if (file != null && thumbnailImage != null)
+
+                    {
+
+                        if (thumbnailImage.Tag is Tuple<OnlineFixFile, PropertyChangedEventHandler> existingBinding)
+
+                        {
+
+                            if (ReferenceEquals(existingBinding.Item1, file))
+
+                            {
+
+                                LoadThumbnailImage(file, thumbnailImage);
+
+                                return;
+
+                            }
+
+
+
+                            existingBinding.Item1.PropertyChanged -= existingBinding.Item2;
 
                         }
 
 
 
-                        string[] imageFormats = new[]
+                        PropertyChangedEventHandler thumbnailChangedHandler = (s, args) =>
 
                         {
 
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_292x136.jpg",
+                            if (args.PropertyName == nameof(OnlineFixFile.ThumbnailPath))
 
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_616x353.jpg",
+                            {
 
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_1840x620.jpg",
+                                LoadThumbnailImage(file, thumbnailImage);
 
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule_231x87.jpg",
-
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule_467x181.jpg",
-
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header.jpg",
-
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900.jpg",
-
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule.jpg",
-
-                            $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/logo.png"
+                            }
 
                         };
 
 
 
-                        byte[]? downloadedData = null;
+                        file.PropertyChanged += thumbnailChangedHandler;
 
-                        foreach (var steamImageUrl in imageFormats)
+                        thumbnailImage.Tag = Tuple.Create(file, thumbnailChangedHandler);
+
+
+
+                        LoadThumbnailImage(file, thumbnailImage);
+
+
+
+                        if (string.IsNullOrEmpty(file.ThumbnailPath) && file.AppId.HasValue && file.AppId.Value > 0)
 
                         {
 
-                            try
+                            string requestKey = file.AppId?.ToString() ?? file.FileName;
+
+                            if (_thumbnailLoadRequestedKeys.Add(requestKey))
 
                             {
 
-                                using var request = new HttpRequestMessage(HttpMethod.Get, steamImageUrl);
-
-                                request.Headers.Add("User-Agent", "Mozilla/5.0");
-
-                                
-
-                                using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8)))
-
-                                using (var response = await _httpClient.SendAsync(request, cts.Token))
-
-                                {
-
-                                    if (response.IsSuccessStatusCode)
-
-                                    {
-
-                                        downloadedData = await response.Content.ReadAsByteArrayAsync();
-
-                                        if (downloadedData != null && downloadedData.Length > 0)
-
-                                        {
-
-                                            break;
-
-                                        }
-
-                                    }
-
-                                }
-
-                            }
-
-                            catch
-
-                            {
-
-                                continue;
+                                _ = FetchAndCacheSteamThumbnailWithRetry(file);
 
                             }
 
                         }
 
+                    }
 
+                }
 
-                        // Save downloaded data to cache
+            }
 
-                        if (downloadedData != null && downloadedData.Length > 0)
+            catch
 
-                        {
+            {
 
-                            try
+                // Log error
 
-                            {
+            }
 
-                                Directory.CreateDirectory(Path.GetDirectoryName(cachedPath)!);
-
-                                await File.WriteAllBytesAsync(cachedPath, downloadedData);
-
-                                return true;
-
-                            }
-
-                            catch
-
-                            {
-
-                                return false;
-
-                            }
-
-                        }
+        }
 
 
 
-                        // Fallback: Try store page scrape for og:image
+        private void CardBorder_Unloaded(object sender, RoutedEventArgs e)
+
+        {
+
+            try
+
+            {
+
+                if (sender is Border border)
+
+                {
+
+                    var thumbnailImage = border.FindName("ThumbnailImage") as Image;
+
+                    if (thumbnailImage?.Tag is Tuple<OnlineFixFile, PropertyChangedEventHandler> binding)
+
+                    {
+
+                        binding.Item1.PropertyChanged -= binding.Item2;
+
+                        thumbnailImage.Tag = null;
+
+                    }
+
+                }
+
+            }
+
+            catch { }
+
+        }
+
+
+
+        private void ThumbnailBorder_Loaded(object sender, RoutedEventArgs e)
+
+        {
+
+            if (sender is Border thumbnailBorder && thumbnailBorder.ActualWidth > 0 && thumbnailBorder.ActualHeight > 0)
+
+            {
+
+                ApplyThumbnailClip(thumbnailBorder, thumbnailBorder.ActualWidth, thumbnailBorder.ActualHeight);
+
+            }
+
+        }
+
+
+
+        private void ThumbnailBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+
+        {
+
+            if (sender is Border thumbnailBorder && e.NewSize.Width > 0 && e.NewSize.Height > 0)
+
+            {
+
+                ApplyThumbnailClip(thumbnailBorder, e.NewSize.Width, e.NewSize.Height);
+
+            }
+
+        }
+
+
+
+        private static void ApplyThumbnailClip(Border border, double width, double height)
+        {
+            border.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(0, 0, width, height), 11, 11);
+        }
+
+
+
+        private void LoadThumbnailImage(OnlineFixFile file, Image thumbnailImage)
+
+        {
+
+            try
+
+            {
+
+                if (thumbnailImage == null || file == null)
+
+                    return;
+
+
+
+                if (!thumbnailImage.Dispatcher.CheckAccess())
+
+                {
+
+                    thumbnailImage.Dispatcher.BeginInvoke(new Action(() => LoadThumbnailImage(file, thumbnailImage)));
+
+                    return;
+
+                }
+
+
+
+                thumbnailImage.Stretch = Stretch.UniformToFill;
+
+                thumbnailImage.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+                thumbnailImage.VerticalAlignment = VerticalAlignment.Stretch;
+
+
+
+                // Clear existing source only when the image is changing to a different path
+
+                if (thumbnailImage.Source is System.Windows.Media.Imaging.BitmapImage existingBitmap &&
+
+                    existingBitmap.UriSource?.OriginalString == file.ThumbnailPath)
+
+                {
+
+                    return;
+
+                }
+
+
+
+                thumbnailImage.Source = null;
+
+
+
+                string? path = file.ThumbnailPath;
+
+                if (!string.IsNullOrEmpty(path))
+
+                {
+
+                    // PERF-8.8A: Decode BitmapImage on a background thread with Freeze()
+
+                    // to prevent synchronous disk I/O and WIC decoding from stalling the UI Dispatcher.
+
+                    _ = System.Threading.Tasks.Task.Run(() =>
+
+                    {
 
                         try
 
                         {
 
-                            string storeUrl = $"https://store.steampowered.com/app/{file.AppId}";
+                            var bitmap = new System.Windows.Media.Imaging.BitmapImage();
 
-                            using var resp = await _httpClient.GetAsync(storeUrl);
+                            bitmap.BeginInit();
 
-                            if (resp.IsSuccessStatusCode)
+                            bitmap.UriSource = new Uri(path, UriKind.Absolute);
+
+                            bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+
+                            bitmap.DecodePixelWidth = 280;
+
+                            bitmap.EndInit();
+
+                            bitmap.Freeze();
+
+
+
+                            thumbnailImage.Dispatcher.BeginInvoke(new Action(() =>
 
                             {
 
-                                var html = await resp.Content.ReadAsStringAsync();
-
-                                var m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
-                                if (!m.Success)
+                                if (file.ThumbnailPath == path)
 
                                 {
 
-                                    m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                                    thumbnailImage.Source = bitmap;
 
                                 }
 
-
-
-                                if (m.Success && Uri.IsWellFormedUriString(m.Groups[1].Value, UriKind.Absolute))
-
-                                {
-
-                                    var assetUrl = m.Groups[1].Value;
-
-                                    using var cts2 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
-
-                                    using var assetResp = await _httpClient.GetAsync(assetUrl, cts2.Token);
-
-                                    if (assetResp.IsSuccessStatusCode)
-
-                                    {
-
-                                        var bytes = await assetResp.Content.ReadAsByteArrayAsync();
-
-                                        if (bytes != null && bytes.Length > 0)
-
-                                        {
-
-                                            Directory.CreateDirectory(Path.GetDirectoryName(cachedPath)!);
-
-                                            await File.WriteAllBytesAsync(cachedPath, bytes);
-
-                                            return true;
-
-                                        }
-
-                                    }
-
-                                }
-
-                            }
+                            }), System.Windows.Threading.DispatcherPriority.Background);
 
                         }
 
-                        catch
+                        catch (Exception)
 
                         {
 
-                            // Ignore scrape errors
+                            thumbnailImage.Dispatcher.BeginInvoke(new Action(() =>
+
+                            {
+
+                                if (file.ThumbnailPath == path)
+
+                                {
+
+                                    thumbnailImage.Source = null;
+
+                                }
+
+                            }), System.Windows.Threading.DispatcherPriority.Background);
 
                         }
-
-
-
-                        return false;
 
                     });
 
-
-
-                    if (success && File.Exists(cachedPath))
-
-                    {
-
-                        file.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
-                        return true;
-
-                    }
-
-
-
-                    return false;
-
-                }
-
-                catch
-
-                {
-
-                    return false;
-
                 }
 
             }
 
-
-
-            private void CardBorder_Loaded(object sender, RoutedEventArgs e)
+            catch
 
             {
 
-                try
-
-                {
-
-                    if (sender is Border border && border.DataContext is OnlineFixFile file)
-
-                    {
-
-                        var thumbnailImage = border.FindName("ThumbnailImage") as Image;
-
-                        if (thumbnailImage == null)
-
-                        {
-
-                            foreach (var child in GetVisualChildren(border))
-
-                            {
-
-                                if (child is Image img && img.Name == "ThumbnailImage")
-
-                                {
-
-                                    thumbnailImage = img;
-
-                                    break;
-
-                                }
-
-                            }
-
-                        }
-
-                        if (file != null && thumbnailImage != null)
-
-                        {
-
-                            if (thumbnailImage.Tag is Tuple<OnlineFixFile, PropertyChangedEventHandler> existingBinding)
-
-                            {
-
-                                if (ReferenceEquals(existingBinding.Item1, file))
-
-                                {
-
-                                    LoadThumbnailImage(file, thumbnailImage);
-
-                                    return;
-
-                                }
-
-
-
-                                existingBinding.Item1.PropertyChanged -= existingBinding.Item2;
-
-                            }
-
-
-
-                            PropertyChangedEventHandler thumbnailChangedHandler = (s, args) =>
-
-                            {
-
-                                if (args.PropertyName == nameof(OnlineFixFile.ThumbnailPath))
-
-                                {
-
-                                    LoadThumbnailImage(file, thumbnailImage);
-
-                                }
-
-                            };
-
-
-
-                            file.PropertyChanged += thumbnailChangedHandler;
-
-                            thumbnailImage.Tag = Tuple.Create(file, thumbnailChangedHandler);
-
-
-
-                            LoadThumbnailImage(file, thumbnailImage);
-
-
-
-                            if (string.IsNullOrEmpty(file.ThumbnailPath) && file.AppId.HasValue && file.AppId.Value > 0)
-
-                            {
-
-                                string requestKey = file.AppId?.ToString() ?? file.FileName;
-
-                                if (_thumbnailLoadRequestedKeys.Add(requestKey))
-
-                                {
-
-                                    _ = FetchAndCacheSteamThumbnailWithRetry(file);
-
-                                }
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-                catch
-
-                {
-
-                    // Log error
-
-                }
+                // Log error
 
             }
 
+        }
 
 
-            private void CardBorder_Unloaded(object sender, RoutedEventArgs e)
+
+        private System.Collections.Generic.IEnumerable<System.Windows.DependencyObject> GetVisualChildren(System.Windows.DependencyObject parent)
+
+        {
+
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
 
             {
 
-                try
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+
+                yield return child;
+
+                foreach (var grandchild in GetVisualChildren(child))
 
                 {
 
-                    if (sender is Border border)
-
-                    {
-
-                        var thumbnailImage = border.FindName("ThumbnailImage") as Image;
-
-                        if (thumbnailImage?.Tag is Tuple<OnlineFixFile, PropertyChangedEventHandler> binding)
-
-                        {
-
-                            binding.Item1.PropertyChanged -= binding.Item2;
-
-                            thumbnailImage.Tag = null;
-
-                        }
-
-                    }
-
-                }
-
-                catch { }
-
-            }
-
-
-
-            private void ThumbnailBorder_Loaded(object sender, RoutedEventArgs e)
-
-            {
-
-                if (sender is Border thumbnailBorder && thumbnailBorder.ActualWidth > 0 && thumbnailBorder.ActualHeight > 0)
-
-                {
-
-                    ApplyThumbnailClip(thumbnailBorder, thumbnailBorder.ActualWidth, thumbnailBorder.ActualHeight);
+                    yield return grandchild;
 
                 }
 
             }
 
-
-
-            private void ThumbnailBorder_SizeChanged(object sender, SizeChangedEventArgs e)
-
-            {
-
-                if (sender is Border thumbnailBorder && e.NewSize.Width > 0 && e.NewSize.Height > 0)
-
-                {
-
-                    ApplyThumbnailClip(thumbnailBorder, e.NewSize.Width, e.NewSize.Height);
-
-                }
-
-            }
-
-
-
-            private static void ApplyThumbnailClip(Border border, double width, double height)
-
-            {
-
-                ThumbnailClipHelper.ApplyTopRoundedClip(border, width, height, 9);
-
-            }
-
-
-
-            private void LoadThumbnailImage(OnlineFixFile file, Image thumbnailImage)
-
-            {
-
-                try
-
-                {
-
-                    if (thumbnailImage == null || file == null)
-
-                        return;
-
-
-
-                    if (!thumbnailImage.Dispatcher.CheckAccess())
-
-                    {
-
-                        thumbnailImage.Dispatcher.BeginInvoke(new Action(() => LoadThumbnailImage(file, thumbnailImage)));
-
-                        return;
-
-                    }
-
-
-
-                    thumbnailImage.Stretch = Stretch.UniformToFill;
-
-                    thumbnailImage.HorizontalAlignment = HorizontalAlignment.Stretch;
-
-                    thumbnailImage.VerticalAlignment = VerticalAlignment.Stretch;
-
-
-
-                    // Clear existing source only when the image is changing to a different path
-
-                    if (thumbnailImage.Source is System.Windows.Media.Imaging.BitmapImage existingBitmap &&
-
-                        existingBitmap.UriSource?.OriginalString == file.ThumbnailPath)
-
-                    {
-
-                        return;
-
-                    }
-
-
-
-                    thumbnailImage.Source = null;
-
-
-
-                    string? path = file.ThumbnailPath;
-
-                    if (!string.IsNullOrEmpty(path))
-
-                    {
-
-                        // PERF-8.8A: Decode BitmapImage on a background thread with Freeze()
-
-                        // to prevent synchronous disk I/O and WIC decoding from stalling the UI Dispatcher.
-
-                        _ = System.Threading.Tasks.Task.Run(() =>
-
-                        {
-
-                            try
-
-                            {
-
-                                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-
-                                bitmap.BeginInit();
-
-                                bitmap.UriSource = new Uri(path, UriKind.Absolute);
-
-                                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-
-                                bitmap.DecodePixelWidth = 280;
-
-                                bitmap.EndInit();
-
-                                bitmap.Freeze();
-
-
-
-                                thumbnailImage.Dispatcher.BeginInvoke(new Action(() =>
-
-                                {
-
-                                    if (file.ThumbnailPath == path)
-
-                                    {
-
-                                        thumbnailImage.Source = bitmap;
-
-                                    }
-
-                                }), System.Windows.Threading.DispatcherPriority.Background);
-
-                            }
-
-                            catch (Exception)
-
-                            {
-
-                                thumbnailImage.Dispatcher.BeginInvoke(new Action(() =>
-
-                                {
-
-                                    if (file.ThumbnailPath == path)
-
-                                    {
-
-                                        thumbnailImage.Source = null;
-
-                                    }
-
-                                }), System.Windows.Threading.DispatcherPriority.Background);
-
-                            }
-
-                        });
-
-                    }
-
-                }
-
-                catch
-
-                {
-
-                    // Log error
-
-                }
-
-            }
-
-
-
-            private System.Collections.Generic.IEnumerable<System.Windows.DependencyObject> GetVisualChildren(System.Windows.DependencyObject parent)
-
-            {
-
-                for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
-
-                {
-
-                    var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
-
-                    yield return child;
-
-                    foreach (var grandchild in GetVisualChildren(child))
-
-                    {
-
-                        yield return grandchild;
-
-                    }
-
-                }
-
-            }
+        }
 
 
 
@@ -1282,7 +1039,7 @@ namespace SteamPluginManager.Views
 
                 // Check if we have valid cached data
 
-                bool hasValidCache = !forceRefresh && _cachedFiles != null && 
+                bool hasValidCache = !forceRefresh && _cachedFiles != null &&
 
                                    (DateTime.Now - _lastFetchTime) < _cacheDuration;
 
@@ -1362,13 +1119,13 @@ namespace SteamPluginManager.Views
                         FileName = onlineFixFile.Key,
                         FileUrl = onlineFixFile.Url,
 
-                        Name = !string.IsNullOrWhiteSpace(meta?.Name) && !long.TryParse(meta.Name.Trim(), out _) && !meta.Name.StartsWith("App ") 
+                        Name = !string.IsNullOrWhiteSpace(meta?.Name) && !long.TryParse(meta.Name.Trim(), out _) && !meta.Name.StartsWith("App ")
 
-                            ? meta.Name 
+                            ? meta.Name
 
-                            : (appId.HasValue && !string.IsNullOrWhiteSpace(CacheManager.GetGameName(appId.Value)) 
+                            : (appId.HasValue && !string.IsNullOrWhiteSpace(CacheManager.GetGameName(appId.Value))
 
-                                ? CacheManager.GetGameName(appId.Value)! 
+                                ? CacheManager.GetGameName(appId.Value)!
 
                                 : System.IO.Path.GetFileNameWithoutExtension(onlineFixFileName)),
 
@@ -1388,21 +1145,8 @@ namespace SteamPluginManager.Views
 
 
                     if (appId.HasValue && appId.Value > 0)
-
                     {
-
-                        string cacheFileName = $"{appId.Value}_header.jpg";
-
-                        string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-
-                        if (File.Exists(cachedPath))
-
-                        {
-
-                            fixFile.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
-                        }
-
+                        fixFile.ThumbnailPath = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, _thumbnailCacheFolder);
                     }
 
 
@@ -1423,7 +1167,7 @@ namespace SteamPluginManager.Views
 
                 if (loadingStatusText != null) loadingStatusText.Text = "Preparing display...";
 
-                
+
 
                 ApplyFilters();
 
@@ -1705,7 +1449,7 @@ namespace SteamPluginManager.Views
 
                 }
 
-                
+
 
                 // Debounce timer for smooth resize
 
@@ -1717,7 +1461,7 @@ namespace SteamPluginManager.Views
 
                 };
 
-                
+
 
                 _sizeChangeDebounceTimer.Tick += (s, args) =>
 
@@ -1743,7 +1487,7 @@ namespace SteamPluginManager.Views
 
                 };
 
-                
+
 
                 _sizeChangeDebounceTimer.Start();
 
@@ -1856,15 +1600,10 @@ namespace SteamPluginManager.Views
 
 
                 const double cardMarginRight = 14;
-
-                const double targetCardWidth = 230;
-
+                const double targetCardWidth = 165;
                 const double rightClearance = 36; // Accounts for scrollbar, padding, and drop shadow projection
 
-
-
                 double usableWidth = Math.Max(targetCardWidth + cardMarginRight, availableWidth - rightClearance);
-
                 int columns = Math.Max(1, (int)(usableWidth / (targetCardWidth + cardMarginRight)));
                 double computedWidth = Math.Floor(Math.Max(usableWidth, availableWidth) / columns);
                 int pageSize = columns * ROWS_PER_PAGE;
@@ -1872,8 +1611,7 @@ namespace SteamPluginManager.Views
                 _pageSize = pageSize;
 
                 CardPanel.ItemWidth = computedWidth;
-
-                CardPanel.ItemHeight = 274; // 260 card height + 14 bottom margin
+                CardPanel.ItemHeight = 269; // 255 portrait card height + 14 bottom margin
 
                 if (pageSizeChanged)
                 {
@@ -2138,10 +1876,6 @@ namespace SteamPluginManager.Views
             if (FindName("BypassSubtitle") is TextBlock bypassSubtitle)
 
                 bypassSubtitle.Text = "Multiplayer/Online Fix Tools";
-
-            if (FindName("RefreshText") is TextBlock refreshText)
-
-                refreshText.Text = "Refresh";
 
             if (FindName("BackButtonText") is TextBlock backButtonText)
 

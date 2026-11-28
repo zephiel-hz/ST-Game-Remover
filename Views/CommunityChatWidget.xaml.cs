@@ -59,7 +59,7 @@ namespace SteamPluginManager.Views
         public static void SetFormattedMessage(DependencyObject obj, ChatMessage value) => obj.SetValue(FormattedMessageProperty, value);
 
         private static readonly Regex _mentionOrUrlRegex = new(
-            @"(@[a-zA-Z0-9_.-]+|https?://[^\s]+|www\.[^\s]+)", 
+            @"(@[a-zA-Z0-9_.-]+|https?://[^\s]+|www\.[^\s]+)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         /// <summary>
         /// Sisipkan zero-width space (\u200B) pada URL atau token panjang agar line wrapping WPF tidak meluap ke samping.
@@ -111,8 +111,8 @@ namespace SteamPluginManager.Views
             string text = msg.Message ?? string.Empty;
             bool isOwn = msg.IsOwnMessage;
 
-            Brush textBrush = isOwn 
-                ? Brushes.White 
+            Brush textBrush = isOwn
+                ? Brushes.White
                 : (Application.Current?.TryFindResource("ForegroundBrush") as Brush ?? Brushes.White);
 
             Brush mentionBrush = isOwn
@@ -1157,7 +1157,7 @@ namespace SteamPluginManager.Views
 
                 Dispatcher.Invoke(() =>
                 {
-                    if (MiniProfileCardOverlay.Visibility == Visibility.Visible && 
+                    if (MiniProfileCardOverlay.Visibility == Visibility.Visible &&
                         string.Equals(MiniCardDisplayName.Text, cleanName, StringComparison.OrdinalIgnoreCase))
                     {
                         if (profile != null)
@@ -1641,8 +1641,12 @@ namespace SteamPluginManager.Views
             ChatViewPanel.Visibility = Visibility.Visible;
             OnlineUsersViewPanel.Visibility = Visibility.Collapsed;
 
-            TabChatBtn.Background = Application.Current?.TryFindResource("ButtonBackgroundBrush") as Brush ?? Brushes.Transparent;
+            TabChatBtn.Background = Application.Current?.TryFindResource("SelectedBrush") as Brush
+                ?? Application.Current?.TryFindResource("ButtonBackgroundBrush") as Brush
+                ?? Brushes.Transparent;
+            TabChatBtn.Foreground = Application.Current?.TryFindResource("ForegroundBrush") as Brush ?? Brushes.White;
             TabOnlineBtn.Background = Brushes.Transparent;
+            TabOnlineBtn.Foreground = Application.Current?.TryFindResource("MutedForegroundBrush") as Brush ?? Brushes.Gray;
         }
 
         public void SwitchToOnlineTab()
@@ -1650,8 +1654,12 @@ namespace SteamPluginManager.Views
             ChatViewPanel.Visibility = Visibility.Collapsed;
             OnlineUsersViewPanel.Visibility = Visibility.Visible;
 
-            TabOnlineBtn.Background = Application.Current?.TryFindResource("ButtonBackgroundBrush") as Brush ?? Brushes.Transparent;
+            TabOnlineBtn.Background = Application.Current?.TryFindResource("SelectedBrush") as Brush
+                ?? Application.Current?.TryFindResource("ButtonBackgroundBrush") as Brush
+                ?? Brushes.Transparent;
+            TabOnlineBtn.Foreground = Application.Current?.TryFindResource("ForegroundBrush") as Brush ?? Brushes.White;
             TabChatBtn.Background = Brushes.Transparent;
+            TabChatBtn.Foreground = Application.Current?.TryFindResource("MutedForegroundBrush") as Brush ?? Brushes.Gray;
 
             Task.Run(async () =>
             {

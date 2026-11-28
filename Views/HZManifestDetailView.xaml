@@ -2,20 +2,57 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
              Background="{DynamicResource BackgroundBrush}"
              Foreground="{DynamicResource ForegroundBrush}"
              SizeChanged="HZManifestDetailView_SizeChanged">
     <UserControl.Resources>
-        <!-- Modern Rounded Button Style -->
-        <Style x:Key="DetailButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+        <!-- Primary Orange CTA Button -->
+        <Style x:Key="HeroPrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="White"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Padding" Value="12,0"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Padding" Value="24,0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.78"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Secondary Dark Frosted Pill Button -->
+        <Style x:Key="HeroSecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#D9141822"/>
+            <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -29,7 +66,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter TargetName="border" Property="Background" Value="#EB202736"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="border" Property="Opacity" Value="0.8"/>
@@ -43,17 +81,137 @@
             </Setter>
         </Style>
 
+        <!-- Compatibility Style for Code-Behind references -->
+        <Style x:Key="DetailButtonStyle" TargetType="Button" BasedOn="{StaticResource HeroSecondaryButtonStyle}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+        </Style>
+
+        <!-- High-Contrast Obsidian Showcase Card (readable even over pure white artwork) -->
+        <Style x:Key="HeroGlassCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="#E60B0E14"/>
+            <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="20"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
+
+        <!-- Obsidian Detail Section Card -->
         <Style x:Key="DetailSectionCard" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="16"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="20"/>
             <Setter Property="Margin" Value="0,0,0,14"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
         </Style>
 
-        <!-- Loading Animation -->
+        <!-- Carousel Left/Right Overlay Arrow Button -->
+        <Style x:Key="CarouselArrowButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="#CC0B0E14"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ArrowBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="18"
+                                SnapsToDevicePixels="True">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="2" Opacity="0.55"/>
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ArrowBorder" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="ArrowBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ArrowBorder" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Hoverable Media / Similar Game Card Style -->
+        <Style x:Key="HoverShowcaseCardStyle" TargetType="Border">
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <TransformGroup>
+                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform Y="0"/>
+                    </TransformGroup>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                </Trigger>
+                <EventTrigger RoutedEvent="MouseEnter">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+                                             To="1.035" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                                             To="1.035" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                                             To="-4" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <EventTrigger RoutedEvent="MouseLeave">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+                                             To="1" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                                             To="1" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                                             To="0" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Storyboard x:Key="SpinAnimation">
             <DoubleAnimation Storyboard.TargetName="LoadingSpinner"
                              Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
@@ -61,224 +219,560 @@
         </Storyboard>
     </UserControl.Resources>
 
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+    <Grid Background="{DynamicResource BackgroundBrush}">
+        <!-- Full-Bleed Atmospheric Backdrop (Hero Artwork + Watermark Logo + Warm Vignette) -->
+        <Grid x:Name="ThumbnailBorder" IsHitTestVisible="False" ClipToBounds="True">
+            <!-- Warm Amber Ambient Radial Glow -->
+            <Border>
+                <Border.Background>
+                    <RadialGradientBrush Center="0.45,0.22" GradientOrigin="0.45,0.22" RadiusX="0.75" RadiusY="0.7">
+                        <GradientStop Color="#2AF97316" Offset="0"/>
+                        <GradientStop Color="#14C2410C" Offset="0.4"/>
+                        <GradientStop Color="#0007080C" Offset="1"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
 
+            <!-- Hero Background Artwork -->
+            <Image x:Name="GameThumbnail"
+                   Stretch="UniformToFill"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Top"
+                   Opacity="0.92"
+                   RenderOptions.BitmapScalingMode="HighQuality"/>
 
+            <!-- Subtle Centered Watermark Logo -->
+            <Image x:Name="GameLogoWatermark"
+                   MaxHeight="220"
+                   MaxWidth="520"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Margin="0,120,0,0"
+                   Opacity="0.18"
+                   Visibility="Collapsed"
+                   RenderOptions.BitmapScalingMode="HighQuality"/>
 
-        <!-- Modern Adaptive Header Section -->
-        <Border Grid.Row="0" Background="{DynamicResource HeaderBackgroundBrush}" Padding="16,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-            <Grid MaxWidth="1050" HorizontalAlignment="Center">
-                <!-- Responsive Action Buttons Bar -->
-                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Add to Library Button (Primary Accent) -->
-                    <Button x:Name="AddToLibraryButton"
-                            Height="34"
-                            Padding="12,0"
-                            Margin="0,0,6,6"
-                            Background="{DynamicResource SuccessButtonBrush}"
-                            BorderThickness="0"
-                            Foreground="White"
-                            FontWeight="SemiBold"
-                            FontSize="11.5"
-                            Style="{StaticResource DetailButtonStyle}"
-                            Click="AddToLibrary_Click"
-                            ToolTip="Install and unlock this manifest in Steam">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="AddToLibraryButtonText" Text="Add to Library" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
+            <!-- Soft Left-Side Contrast Scrim for Title & Description -->
+            <Border>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                        <GradientStop Color="#D807080C" Offset="0.0"/>
+                        <GradientStop Color="#B807080C" Offset="0.34"/>
+                        <GradientStop Color="#5507080C" Offset="0.58"/>
+                        <GradientStop Color="#0007080C" Offset="0.80"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
 
-                    <!-- Delete Files Button -->
-                    <Button x:Name="DeleteFilesButton"
-                            Height="34"
-                            Padding="10,0"
-                            Margin="0,0,6,6"
-                            Background="{DynamicResource DangerButtonBrush}"
-                            BorderThickness="0"
-                            Foreground="White"
-                            FontWeight="SemiBold"
-                            FontSize="11.5"
-                            Style="{StaticResource DetailButtonStyle}"
-                            Click="DeleteFiles_Click"
-                            ToolTip="Delete current game's lua and manifest files">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Delete Files" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
+            <!-- Multi-Stop Vignette Blending Smoothly at Bottom into Theme Background -->
+            <Border>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#4407080C" Offset="0"/>
+                        <GradientStop Color="#1407080C" Offset="0.24"/>
+                        <GradientStop Color="#3807080C" Offset="0.52"/>
+                        <GradientStop Color="#B807080C" Offset="0.80"/>
+                        <GradientStop Color="#FF07080C" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border VerticalAlignment="Bottom" Height="180" Background="{DynamicResource BackgroundBrush}">
+                <Border.OpacityMask>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#00FFFFFF" Offset="0"/>
+                        <GradientStop Color="#FFFFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.OpacityMask>
+            </Border>
+        </Grid>
 
-                    <!-- Restart Steam Button -->
-                    <Button x:Name="RestartSteamButton"
-                            Height="34"
-                            Padding="10,0"
-                            Margin="0,0,6,6"
-                            Background="{DynamicResource CardBackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            Foreground="{DynamicResource ForegroundBrush}"
-                            FontWeight="SemiBold"
-                            FontSize="11.5"
-                            Style="{StaticResource DetailButtonStyle}"
-                            Click="RestartSteam_Click"
-                            ToolTip="Restart Steam to apply changes">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Restart Steam" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                </WrapPanel>
-            </Grid>
-        </Border>
-
-        <!-- Main Content Area with Adaptive Padding -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0"
+        <!-- Main Scrollable Content -->
+        <ScrollViewer x:Name="MainScrollViewer"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
                       helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-            <StackPanel x:Name="MainContentStackPanel" Margin="16,14,16,20" MaxWidth="1050" HorizontalAlignment="Center">
-                <!-- Landscape Hero Banner -->
-                <Border x:Name="ThumbnailBorder"
-                        Background="{DynamicResource CardBackgroundBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Margin="0,0,0,14"
-                        HorizontalAlignment="Stretch"
-                        SnapsToDevicePixels="True"
-                        MinHeight="150"
-                        ClipToBounds="True">
-                    <Grid ClipToBounds="True">
-                        <Image x:Name="GameThumbnail"
-                               Stretch="UniformToFill"
-                               VerticalAlignment="Center"
-                               HorizontalAlignment="Stretch"
-                               MaxHeight="260"/>
-                        <Rectangle HorizontalAlignment="Stretch"
-                                   VerticalAlignment="Bottom"
-                                   Height="90"
-                                   IsHitTestVisible="False">
-                            <Rectangle.Fill>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#00000000" Offset="0"/>
-                                    <GradientStop Color="#660A0D14" Offset="0.5"/>
-                                    <GradientStop Color="#EE0A0D14" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Rectangle.Fill>
-                        </Rectangle>
-                    </Grid>
-                </Border>
+            <StackPanel x:Name="MainContentStackPanel" Margin="44,24,44,48">
 
-                <!-- Game Header Info Card -->
-                <Border Style="{StaticResource DetailSectionCard}">
-                    <StackPanel>
-                        <!-- Game Title -->
-                        <TextBlock x:Name="GameNameDetail" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8" TextWrapping="Wrap"/>
-
-                        <!-- Tags Row -->
-                        <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <!-- Genre Badge -->
-                            <Border Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="7,3" Margin="0,0,6,4">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Genre: " FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    <TextBlock x:Name="GenreDetail" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Download Count Badge -->
-                            <Border Background="#2010B981" BorderBrush="#3010B981" BorderThickness="1" CornerRadius="6" Padding="7,3" Margin="0,0,0,4">
-                                <TextBlock x:Name="DownloadCountDetailText" Text="Downloads: 0" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessButtonBrush}"/>
-                            </Border>
-
-                            <Border x:Name="OnlineFixAvailableBadge" Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="7,3" Margin="0,0,6,4" Visibility="Collapsed">
-                                <TextBlock Text="Online fix available" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
-                            </Border>
-
-                            <Border x:Name="BypassAvailableBadge" Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="7,3" Margin="0,0,0,4" Visibility="Collapsed">
-                                <TextBlock Text="Bypass available" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
-                            </Border>
-                        </WrapPanel>
-
-                        <!-- Description -->
-                        <TextBlock Text="ABOUT THIS GAME" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,5"/>
-                        <TextBlock x:Name="DescriptionDetail" FontSize="12" Foreground="{DynamicResource ForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" LineHeight="18"/>
+                <!-- Top < BACK Pill -->
+                <Button x:Name="BackButton"
+                        HorizontalAlignment="Left"
+                        Height="34"
+                        Padding="14,0"
+                        Margin="0,0,0,22"
+                        Style="{StaticResource HeroSecondaryButtonStyle}"
+                        Click="BackToDashboard_Click">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="‹" FontSize="15" FontWeight="Bold" Margin="0,-2,7,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="BACK" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
                     </StackPanel>
-                </Border>
+                </Button>
 
-                <!-- DLC List Section -->
-                <Border Style="{StaticResource DetailSectionCard}">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE8B9;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="DLC Included" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
-                        </StackPanel>
-
-                        <TextBlock x:Name="DlcStatusText" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,8" Visibility="Collapsed" />
-                        
-                        <ItemsControl x:Name="DlcPreviewItemsControl" HorizontalAlignment="Stretch">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="{DynamicResource InputBackgroundBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,5" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <Border Grid.Column="1" Background="{DynamicResource ButtonBackgroundBrush}" CornerRadius="4" Padding="5,2" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding AppId, StringFormat='ID: {0}'}" FontSize="9.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                            </Border>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <Button x:Name="ShowMoreDlcButton" Content="Show More DLCs" Click="ShowMoreDlcButton_Click" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="12,6" Background="{DynamicResource ButtonBackgroundBrush}" Foreground="{DynamicResource ForegroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" FontSize="11" FontWeight="SemiBold" Cursor="Hand" Style="{StaticResource DetailButtonStyle}"/>
-                        <TextBlock x:Name="DlcEmptyText" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Text="No DLC items available for this title." Visibility="Collapsed" Margin="0,4,0,0" />
-                    </StackPanel>
-                </Border>
-
-                <!-- Adaptive System Requirements Section -->
-                <Grid x:Name="SystemRequirementsGrid" Margin="0,0,0,12">
+                <!-- Upper Showcase: Left Hero Info + Right Translucent Stats Cards -->
+                <Grid x:Name="HeroColumnsGrid" Margin="0,0,0,38">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.38*"/>
+                        <ColumnDefinition Width="1*"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Minimum Requirements -->
-                    <Border x:Name="MinRequirementsCard" Grid.Column="0" Style="{StaticResource DetailSectionCard}" Margin="0,0,6,0">
-                        <StackPanel>
-                            <TextBlock Text="Minimum Requirements" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8"/>
-                            <Border x:Name="MinRequirementsBorder" Background="{DynamicResource InputBackgroundBrush}" CornerRadius="8" Padding="10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Visibility="Collapsed">
-                                <TextBlock x:Name="MinimumRequirementsDetail" FontSize="11" Foreground="{DynamicResource ForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" LineHeight="16"/>
-                            </Border>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="MinRequirementsStatusIcon" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="MinRequirementsStatusText" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                    <!-- Left Column: Title, Description, CTAs -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,42,0">
+                        <TextBlock x:Name="GameNameDetail"
+                                   FontSize="36"
+                                   FontWeight="Black"
+                                   Foreground="White"
+                                   TextWrapping="Wrap"
+                                   LineHeight="42">
+                            <TextBlock.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="1" Opacity="0.7"/>
+                            </TextBlock.Effect>
+                        </TextBlock>
+
+                        <TextBlock x:Name="DescriptionDetail"
+                                   FontSize="13.5"
+                                   Foreground="#E2E8F0"
+                                   TextWrapping="Wrap"
+                                   LineHeight="21"
+                                   Margin="0,16,0,26">
+                            <TextBlock.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="1" Opacity="0.65"/>
+                            </TextBlock.Effect>
+                        </TextBlock>
+
+                        <!-- Primary & Secondary Action Buttons -->
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="AddToLibraryButton"
+                                    Margin="0,0,12,8"
+                                    Style="{StaticResource HeroPrimaryButtonStyle}"
+                                    Click="AddToLibrary_Click"
+                                    Content="ADD TO LIBRARY"
+                                    ToolTip="Install and unlock this manifest in Steam"/>
+
+                            <Button x:Name="DeleteFilesButton"
+                                    Margin="0,0,0,8"
+                                    Background="{DynamicResource DangerButtonBrush}"
+                                    BorderThickness="0"
+                                    Style="{StaticResource HeroSecondaryButtonStyle}"
+                                    Click="DeleteFiles_Click"
+                                    Visibility="Collapsed"
+                                    Content="DELETE FILES"
+                                    ToolTip="Delete current game's lua and manifest files"/>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Right Column: Two Stacked Translucent Info Cards -->
+                    <StackPanel x:Name="RightCardsStack" Grid.Column="1" VerticalAlignment="Top" MaxWidth="460" HorizontalAlignment="Stretch">
+                        <!-- Top Card: Review Score, Downloads, Developer & Release -->
+                        <Border Style="{StaticResource HeroGlassCardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="COMMUNITY &amp; AVAILABILITY" FontSize="9.5" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,8"/>
+
+                                <!-- Stats / Availability Badges Row -->
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <!-- Star Review Score (if available from Steam reviews API) -->
+                                    <StackPanel x:Name="ReviewScorePanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,4" Visibility="Collapsed">
+                                        <TextBlock x:Name="ReviewStarsText" Text="★★★★★" FontSize="12" Foreground="#FBBF24" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="ReviewScoreValue" Text="" FontSize="13.5" FontWeight="Bold" Foreground="White" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="ReviewCountText" Text="" FontSize="11.5" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                                    </StackPanel>
+
+                                    <Border Background="#3010B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="0,0,6,4">
+                                        <TextBlock x:Name="DownloadCountDetailText" Text="Downloads: 0" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                                    </Border>
+
+                                    <Border x:Name="OnlineFixAvailableBadge" Background="#3038BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="0,0,6,4" Visibility="Collapsed">
+                                        <TextBlock Text="OnlineFix Available" FontSize="10.5" FontWeight="SemiBold" Foreground="#7DD3FC"/>
+                                    </Border>
+
+                                    <Border x:Name="BypassAvailableBadge" Background="#30F97316" BorderBrush="#55F97316" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="0,0,0,4" Visibility="Collapsed">
+                                        <TextBlock Text="Bypass Available" FontSize="10.5" FontWeight="SemiBold" Foreground="#FDBA74"/>
+                                    </Border>
+                                </WrapPanel>
+
+                                <!-- Developer & Release Info (populated from Steam appdetails) -->
+                                <Grid x:Name="StudioMetaGrid" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                        <TextBlock Text="DEVELOPER" FontSize="9" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,3"/>
+                                        <TextBlock x:Name="DeveloperDetail" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="RELEASE DATE" FontSize="9" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,3"/>
+                                        <TextBlock x:Name="ReleaseDateDetail" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Grid>
                             </StackPanel>
-                            <TextBlock x:Name="MinRequirementsEmpty" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Text="No information available" Visibility="Visible"/>
+                        </Border>
+
+                        <!-- Bottom Card: 2x2 Grid (Metacritic, Platforms, PEGI/Age, Genres) -->
+                        <Border Style="{StaticResource HeroGlassCardStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Top-Left: Metacritic Score / Downloads -->
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,16,18">
+                                    <TextBlock x:Name="PrimaryMetricLabel" Text="METACRITIC SCORE" FontSize="9.5" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="PrimaryMetricValue" Text="-" FontSize="24" FontWeight="Black" Foreground="#4ADE80"/>
+                                </StackPanel>
+
+                                <!-- Top-Right: Platforms -->
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,18">
+                                    <TextBlock Text="PLATFORMS" FontSize="9.5" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,6"/>
+                                    <WrapPanel x:Name="PlatformsPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="PlatformWinBadge" Background="#2EFFFFFF" CornerRadius="4" Padding="7,3" Margin="0,0,6,4">
+                                            <TextBlock Text="Windows" FontSize="10.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                        </Border>
+                                        <Border x:Name="PlatformMacBadge" Background="#2EFFFFFF" CornerRadius="4" Padding="7,3" Margin="0,0,6,4" Visibility="Collapsed">
+                                            <TextBlock Text="macOS" FontSize="10.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                        </Border>
+                                        <Border x:Name="PlatformLinuxBadge" Background="#2EFFFFFF" CornerRadius="4" Padding="7,3" Margin="0,0,0,4" Visibility="Collapsed">
+                                            <TextBlock Text="Linux" FontSize="10.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                        </Border>
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <!-- Bottom-Left: Age Rating -->
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,16,0">
+                                    <TextBlock Text="AGE RATING" FontSize="9.5" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,6"/>
+                                    <Border x:Name="AgeRatingBadgeBorder"
+                                            Width="32" Height="32"
+                                            CornerRadius="4"
+                                            Background="#1E3F1A"
+                                            BorderBrush="#4ADE80"
+                                            BorderThickness="1.5"
+                                            HorizontalAlignment="Left">
+                                        <TextBlock x:Name="AgeRatingText"
+                                                   Text="ALL"
+                                                   FontSize="11"
+                                                   FontWeight="Black"
+                                                   Foreground="#F8FAFC"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Bottom-Right: Genres -->
+                                <StackPanel Grid.Row="1" Grid.Column="1">
+                                    <TextBlock Text="GENRES" FontSize="9.5" FontWeight="Bold" Foreground="#B4C0D0" Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="GenreDetail" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" TextWrapping="Wrap" LineHeight="18"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Media Gallery Strip (Populated dynamically from Steam screenshots & trailers) -->
+                <StackPanel x:Name="MediaGallerySection" Visibility="Collapsed" Margin="0,0,0,34">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                        <TextBlock Text="&#xEB9F;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{DynamicResource AccentBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="MEDIA GALLERY" FontSize="12.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center">
+                            <TextBlock.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="1" Opacity="0.8"/>
+                            </TextBlock.Effect>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <Grid>
+                        <ScrollViewer x:Name="MediaGalleryScrollViewer"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      ScrollChanged="MediaGalleryScrollViewer_ScrollChanged">
+                            <ItemsControl x:Name="MediaGalleryItems">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="MediaCardBorder"
+                                                Width="272" Height="154"
+                                                CornerRadius="10"
+                                                Margin="4,6,14,8"
+                                                Background="#12151D"
+                                                BorderBrush="#22FFFFFF"
+                                                BorderThickness="1"
+                                                ClipToBounds="True"
+                                                Cursor="Hand"
+                                                Style="{StaticResource HoverShowcaseCardStyle}"
+                                                MouseLeftButtonUp="MediaGalleryItem_Click">
+                                            <Grid>
+                                                <Image Source="{Binding ThumbnailUrl}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+                                                <!-- Subtle Dark Hover Dimmer -->
+                                                <Border x:Name="MediaHoverOverlay" Background="#14FFFFFF" Opacity="0" IsHitTestVisible="False"/>
+                                                <!-- Play Badge for Trailers -->
+                                                <Border x:Name="PlayBadgeBorder"
+                                                        Width="44" Height="44" CornerRadius="22"
+                                                        Background="#9907080C" BorderBrush="#66FFFFFF" BorderThickness="1.2"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        Visibility="{Binding VideoVisibility}">
+                                                    <TextBlock Text="▶" FontSize="14" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                                </Border>
+                                                <!-- Bottom Ribbon for Title -->
+                                                <Border VerticalAlignment="Bottom" Background="#CC07080C" Padding="10,6" Visibility="{Binding TitleVisibility}">
+                                                    <TextBlock Text="{Binding Title}" FontSize="10.5" FontWeight="Bold" Foreground="#F8FAFC" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <Trigger SourceName="MediaCardBorder" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="MediaHoverOverlay" Property="Opacity" Value="1"/>
+                                                <Setter TargetName="PlayBadgeBorder" Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
+                                                <Setter TargetName="PlayBadgeBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                            </Trigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Button x:Name="MediaScrollLeftBtn"
+                                Style="{StaticResource CarouselArrowButtonStyle}"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="8,0,0,0"
+                                Panel.ZIndex="5"
+                                Visibility="Collapsed"
+                                ToolTip="Scroll left"
+                                Click="MediaScrollLeftBtn_Click">
+                            <TextBlock Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
+                        </Button>
+
+                        <Button x:Name="MediaScrollRightBtn"
+                                Style="{StaticResource CarouselArrowButtonStyle}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0"
+                                Panel.ZIndex="5"
+                                Visibility="Collapsed"
+                                ToolTip="Scroll right"
+                                Click="MediaScrollRightBtn_Click">
+                            <TextBlock Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+
+                <!-- Similar Games Portrait Row (Matched by genre from manifest catalog) -->
+                <StackPanel x:Name="SimilarGamesSection" Visibility="Collapsed" Margin="0,0,0,34">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                        <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{DynamicResource AccentBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="SIMILAR GAMES" FontSize="12.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center">
+                            <TextBlock.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="1" Opacity="0.8"/>
+                            </TextBlock.Effect>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <Grid>
+                        <ScrollViewer x:Name="SimilarGamesScrollViewer"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      ScrollChanged="SimilarGamesScrollViewer_ScrollChanged">
+                            <ItemsControl x:Name="SimilarGamesItems">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="SimilarCardBorder"
+                                                Width="148" Height="222"
+                                                CornerRadius="10"
+                                                Margin="4,6,14,8"
+                                                Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1"
+                                                ClipToBounds="True"
+                                                Cursor="Hand"
+                                                ToolTip="{Binding Name}"
+                                                Style="{StaticResource HoverShowcaseCardStyle}"
+                                                MouseLeftButtonUp="SimilarGameCard_Click">
+                                            <Grid>
+                                                <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.22"/>
+                                                <Image Source="{Binding ThumbnailPath}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+                                                <Border x:Name="SimilarHoverOverlay" Background="#14FFFFFF" Opacity="0" IsHitTestVisible="False"/>
+                                                <Border VerticalAlignment="Bottom" Height="64" IsHitTestVisible="False">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                            <GradientStop Color="#0007080C" Offset="0"/>
+                                                            <GradientStop Color="#CC07080C" Offset="0.65"/>
+                                                            <GradientStop Color="#F207080C" Offset="1"/>
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                                <TextBlock x:Name="SimilarTitleText"
+                                                           Text="{Binding Name}"
+                                                           FontSize="11.5"
+                                                           FontWeight="Bold"
+                                                           Foreground="White"
+                                                           TextAlignment="Center"
+                                                           TextWrapping="Wrap"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           MaxHeight="36"
+                                                           VerticalAlignment="Bottom"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="8,0,8,10"
+                                                           IsHitTestVisible="False"/>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <Trigger SourceName="SimilarCardBorder" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="SimilarHoverOverlay" Property="Opacity" Value="1"/>
+                                                <Setter TargetName="SimilarTitleText" Property="Foreground" Value="#FDBA74"/>
+                                            </Trigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Button x:Name="SimilarScrollLeftBtn"
+                                Style="{StaticResource CarouselArrowButtonStyle}"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="8,0,0,0"
+                                Panel.ZIndex="5"
+                                Visibility="Collapsed"
+                                ToolTip="Scroll left"
+                                Click="SimilarScrollLeftBtn_Click">
+                            <TextBlock Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
+                        </Button>
+
+                        <Button x:Name="SimilarScrollRightBtn"
+                                Style="{StaticResource CarouselArrowButtonStyle}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0"
+                                Panel.ZIndex="5"
+                                Visibility="Collapsed"
+                                ToolTip="Scroll right"
+                                Click="SimilarScrollRightBtn_Click">
+                            <TextBlock Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+
+                <!-- Detailed Technical Section (DLC Included + System Requirements; scroll target for MORE INFO) -->
+                <StackPanel x:Name="MoreInfoSection">
+                    <!-- DLC List Section -->
+                    <Border Style="{StaticResource DetailSectionCard}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8B9;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="DLC INCLUDED" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <TextBlock x:Name="DlcStatusText" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,8" Visibility="Collapsed" />
+
+                            <ItemsControl x:Name="DlcPreviewItemsControl" HorizontalAlignment="Stretch">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource InputBackgroundBrush}" CornerRadius="8" Padding="12,9" Margin="0,0,0,6" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <Border Grid.Column="1" Background="{DynamicResource ButtonBackgroundBrush}" CornerRadius="5" Padding="7,3" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding AppId, StringFormat='ID: {0}'}" FontSize="10" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Button x:Name="ShowMoreDlcButton" Content="Show More DLCs" Click="ShowMoreDlcButton_Click" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Style="{StaticResource DetailButtonStyle}"/>
+                            <TextBlock x:Name="DlcEmptyText" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Text="No DLC items available for this title." Visibility="Collapsed" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
 
-                    <!-- Recommended Requirements -->
-                    <Border x:Name="RecRequirementsCard" Grid.Column="1" Style="{StaticResource DetailSectionCard}" Margin="6,0,0,0">
-                        <StackPanel>
-                            <TextBlock Text="Recommended Requirements" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8"/>
-                            <Border x:Name="RecRequirementsBorder" Background="{DynamicResource InputBackgroundBrush}" CornerRadius="8" Padding="10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Visibility="Collapsed">
-                                <TextBlock x:Name="RecommendedRequirementsDetail" FontSize="11" Foreground="{DynamicResource ForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" LineHeight="16"/>
-                            </Border>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="RecRequirementsStatusIcon" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="RecRequirementsStatusText" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                    <!-- Adaptive System Requirements Section -->
+                    <Grid x:Name="SystemRequirementsGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Minimum Requirements -->
+                        <Border x:Name="MinRequirementsCard" Grid.Column="0" Style="{StaticResource DetailSectionCard}" Margin="0,0,8,0">
+                            <StackPanel>
+                                <TextBlock Text="MINIMUM REQUIREMENTS" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                                <Border x:Name="MinRequirementsBorder" Background="{DynamicResource InputBackgroundBrush}" CornerRadius="8" Padding="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Visibility="Collapsed">
+                                    <TextBlock x:Name="MinimumRequirementsDetail" FontSize="11.5" Foreground="{DynamicResource ForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" LineHeight="17"/>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MinRequirementsStatusIcon" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="MinRequirementsStatusText" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock x:Name="MinRequirementsEmpty" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Text="No information available" Visibility="Visible"/>
                             </StackPanel>
-                            <TextBlock x:Name="RecRequirementsEmpty" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Text="No information available" Visibility="Visible"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
+                        </Border>
+
+                        <!-- Recommended Requirements -->
+                        <Border x:Name="RecRequirementsCard" Grid.Column="1" Style="{StaticResource DetailSectionCard}" Margin="8,0,0,0">
+                            <StackPanel>
+                                <TextBlock Text="RECOMMENDED REQUIREMENTS" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                                <Border x:Name="RecRequirementsBorder" Background="{DynamicResource InputBackgroundBrush}" CornerRadius="8" Padding="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Visibility="Collapsed">
+                                    <TextBlock x:Name="RecommendedRequirementsDetail" FontSize="11.5" Foreground="{DynamicResource ForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" LineHeight="17"/>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="RecRequirementsStatusIcon" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="RecRequirementsStatusText" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock x:Name="RecRequirementsEmpty" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Text="No information available" Visibility="Visible"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
+
+        <!-- High-Res Screenshot & Video Trailer Preview Lightbox Overlay -->
+        <Grid x:Name="MediaPreviewOverlay" Background="#E607080C" Visibility="Collapsed" Panel.ZIndex="80" MouseLeftButtonUp="CloseMediaPreview_Click">
+            <Border MaxWidth="1040" MaxHeight="620" Margin="40" Background="#12151D" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="12" Padding="14"
+                    MouseLeftButtonUp="MediaPreviewCard_MouseLeftButtonUp">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar (Title & Close) -->
+                    <Grid Grid.Row="0" Margin="4,0,0,10">
+                        <TextBlock x:Name="MediaPreviewTitle"
+                                   Text=""
+                                   FontSize="12.5"
+                                   FontWeight="Bold"
+                                   Foreground="#F8FAFC"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,0,44,0"/>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Center" Width="32" Height="32"
+                                Content="✕" FontSize="12.5" FontWeight="Bold"
+                                Style="{StaticResource HeroSecondaryButtonStyle}" Padding="0"
+                                Click="CloseMediaPreview_Click"/>
+                    </Grid>
+
+                    <!-- Content Area (Screenshot Image OR Trailer WebView2) -->
+                    <Grid Grid.Row="1" MinWidth="760" MinHeight="430">
+                        <Image x:Name="MediaPreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+                        <wv2:WebView2 x:Name="TrailerWebView" Visibility="Collapsed"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

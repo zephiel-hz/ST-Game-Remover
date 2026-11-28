@@ -19,8 +19,23 @@ namespace SteamPluginManager
             CurrentVersionText.Text = $"v{cleanCurrent}";
             LatestVersionText.Text = $"v{cleanLatest}";
 
-            // Render GitHub Markdown Changelog
-            ChangelogContentHost.Content = GitHubMarkdownParser.ParseToUIElement(releaseNotes);
+            // Render GitHub Markdown Changelog or honest empty state
+            if (string.IsNullOrWhiteSpace(releaseNotes))
+            {
+                ChangelogContentHost.Content = null;
+                if (EmptyReleaseNotesText != null)
+                {
+                    EmptyReleaseNotesText.Visibility = Visibility.Visible;
+                }
+            }
+            else
+            {
+                if (EmptyReleaseNotesText != null)
+                {
+                    EmptyReleaseNotesText.Visibility = Visibility.Collapsed;
+                }
+                ChangelogContentHost.Content = GitHubMarkdownParser.ParseToUIElement(releaseNotes);
+            }
         }
 
         public UpdateAvailableDialog(UpdateInfo updateInfo)
@@ -55,6 +70,15 @@ namespace SteamPluginManager
             }
             var result = dialog.ShowDialog();
             return result == true;
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseButton_Click(sender, e);
+            }
         }
 
         private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

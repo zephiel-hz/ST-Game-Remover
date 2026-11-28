@@ -34,6 +34,9 @@ namespace SteamPluginManager.Views
 
         // View instance caching for instant (0 ms) tab switching without losing state or scroll position
         private readonly Dictionary<string, object> _viewCache = new(StringComparer.OrdinalIgnoreCase);
+        private object? _gameBypassDetailSourceView;
+        private object? _hzManifestDetailSourceView;
+        private object? _onlineFixDetailSourceView;
 
         // System monitoring
         private DispatcherTimer? _steamMonitorTimer;
@@ -606,7 +609,6 @@ namespace SteamPluginManager.Views
             if (!_viewCache.TryGetValue("HZManifest", out var view))
             {
                 var hzManifestView = new HZManifestView();
-                hzManifestView.SetForceRefresh(true);
                 hzManifestView.SetRequiresDeviceVerificationOnLoad(true);
                 view = hzManifestView;
                 _viewCache["HZManifest"] = view;
@@ -636,7 +638,6 @@ namespace SteamPluginManager.Views
             if (!_viewCache.TryGetValue("HZManifest", out var view))
             {
                 var hzManifestView = new HZManifestView();
-                hzManifestView.SetForceRefresh(true);
                 hzManifestView.SetRequiresDeviceVerificationOnLoad(true);
                 view = hzManifestView;
                 _viewCache["HZManifest"] = view;
@@ -660,6 +661,44 @@ namespace SteamPluginManager.Views
 
             TransitionToView(view);
             try { GlobalSidebar?.SetActiveMenu("HZManifest"); } catch { }
+        }
+
+        public void NavigateToHZManifestDetail(ManifestFile file, string source = "HZManifest")
+        {
+            if (file == null) return;
+            CloseInspector();
+            if (ContentArea?.Content is not HZManifestDetailView)
+                _hzManifestDetailSourceView = ContentArea?.Content;
+
+            TitleText.Text = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : "HZ Manifest";
+            var detailView = new HZManifestDetailView();
+            detailView.SetFile(file);
+            TransitionToView(detailView);
+            try { GlobalSidebar?.SetActiveMenu("HZManifest"); } catch { }
+        }
+
+        public void NavigateBackFromHZManifestDetail()
+        {
+            if (_hzManifestDetailSourceView is DashboardView dashView)
+            {
+                _hzManifestDetailSourceView = null;
+                TitleText.Text = "Dashboard";
+                TransitionToView(dashView);
+                try { GlobalSidebar?.SetActiveMenu("Dashboard"); } catch { }
+                return;
+            }
+
+            if (_hzManifestDetailSourceView is HZManifestView mv)
+            {
+                _hzManifestDetailSourceView = null;
+                TitleText.Text = "HZ Manifest";
+                TransitionToView(mv);
+                try { GlobalSidebar?.SetActiveMenu("HZManifest"); } catch { }
+                return;
+            }
+
+            _hzManifestDetailSourceView = null;
+            NavigateToHZManifest(forceRefresh: false);
         }
 
         public void NavigateToOnlineFix()
@@ -729,6 +768,82 @@ namespace SteamPluginManager.Views
 
             TransitionToView(view);
             try { GlobalSidebar?.SetActiveMenu("GameBypass"); } catch { }
+        }
+
+        public void NavigateToGameBypassDetail(BypassFile file)
+        {
+            if (file == null) return;
+            CloseInspector();
+            if (ContentArea?.Content is not GameBypassDetailView)
+                _gameBypassDetailSourceView = ContentArea?.Content;
+
+            TitleText.Text = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : "Game Bypass";
+            var detailView = new GameBypassDetailView();
+            detailView.SetFile(file);
+            TransitionToView(detailView);
+            try { GlobalSidebar?.SetActiveMenu("GameBypass"); } catch { }
+        }
+
+        public void NavigateBackFromGameBypassDetail()
+        {
+            if (_gameBypassDetailSourceView is DashboardView dashView)
+            {
+                _gameBypassDetailSourceView = null;
+                TitleText.Text = "Dashboard";
+                TransitionToView(dashView);
+                try { GlobalSidebar?.SetActiveMenu("Dashboard"); } catch { }
+                return;
+            }
+
+            if (_gameBypassDetailSourceView is GameBypassView gbView)
+            {
+                _gameBypassDetailSourceView = null;
+                TitleText.Text = "Game Bypass";
+                TransitionToView(gbView);
+                try { GlobalSidebar?.SetActiveMenu("GameBypass"); } catch { }
+                return;
+            }
+
+            _gameBypassDetailSourceView = null;
+            NavigateToGameBypass();
+        }
+
+        public void NavigateToOnlineFixDetail(OnlineFixFile file)
+        {
+            if (file == null) return;
+            CloseInspector();
+            if (ContentArea?.Content is not OnlineFixDetailView)
+                _onlineFixDetailSourceView = ContentArea?.Content;
+
+            TitleText.Text = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : "Online Fix";
+            var detailView = new OnlineFixDetailView();
+            detailView.SetFile(file);
+            TransitionToView(detailView);
+            try { GlobalSidebar?.SetActiveMenu("OnlineFix"); } catch { }
+        }
+
+        public void NavigateBackFromOnlineFixDetail()
+        {
+            if (_onlineFixDetailSourceView is DashboardView dashView)
+            {
+                _onlineFixDetailSourceView = null;
+                TitleText.Text = "Dashboard";
+                TransitionToView(dashView);
+                try { GlobalSidebar?.SetActiveMenu("Dashboard"); } catch { }
+                return;
+            }
+
+            if (_onlineFixDetailSourceView is OnlineFixView fixView)
+            {
+                _onlineFixDetailSourceView = null;
+                TitleText.Text = "Online Fix";
+                TransitionToView(fixView);
+                try { GlobalSidebar?.SetActiveMenu("OnlineFix"); } catch { }
+                return;
+            }
+
+            _onlineFixDetailSourceView = null;
+            NavigateToOnlineFix();
         }
 
         public void RefreshGameLibrary()

@@ -3504,9 +3504,11 @@ namespace SteamPluginManager
     {
         private string _name = "";
         private bool _isSelected;
+        private bool _isHeroSelected;
         private bool _isInstalled;
         private string? _installationPath;
         private string? _screenshotUrl;
+        private string? _portraitUrl;
         // Simplified fields (publisher/image removed per request)
 
         public int AppId { get; set; }
@@ -3520,6 +3522,11 @@ namespace SteamPluginManager
             get => _screenshotUrl;
             set { _screenshotUrl = value; OnPropertyChanged(nameof(ScreenshotUrl)); }
         }
+        public string? PortraitUrl
+        {
+            get => _portraitUrl;
+            set { _portraitUrl = value; OnPropertyChanged(nameof(PortraitUrl)); }
+        }
         public string FilePath { get; set; } = "";
         public string Genre { get; set; } = "";
         public string DRM { get; set; } = "";
@@ -3529,6 +3536,11 @@ namespace SteamPluginManager
         {
             get => _isSelected;
             set { _isSelected = value; OnPropertyChanged(nameof(IsSelected)); }
+        }
+        public bool IsHeroSelected
+        {
+            get => _isHeroSelected;
+            set { _isHeroSelected = value; OnPropertyChanged(nameof(IsHeroSelected)); }
         }
         public bool IsInstalled
         {

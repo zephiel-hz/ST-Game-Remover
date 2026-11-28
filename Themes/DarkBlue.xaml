@@ -5,6 +5,7 @@
   </ResourceDictionary.MergedDictionaries>
   <SolidColorBrush x:Key="BackgroundBrush" Color="#0B1017"/>
   <SolidColorBrush x:Key="AccentBrush" Color="#3B82F6"/>
+  <SolidColorBrush x:Key="AccentCtaBrush" Color="#1D4ED8"/>
   <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#1D4ED8"/>
   <SolidColorBrush x:Key="HoverBrush" Color="#172B49"/>
   <SolidColorBrush x:Key="SelectedBrush" Color="#102E5C"/>

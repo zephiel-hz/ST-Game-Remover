@@ -5,151 +5,420 @@
              Background="{DynamicResource BackgroundBrush}"
              Foreground="{DynamicResource ForegroundBrush}">
     <UserControl.Resources>
-        <!-- Modern Button Template -->
-        <ControlTemplate x:Key="SettingsButtonTemplate" TargetType="Button">
-            <Border x:Name="root" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource ButtonIconBackground}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,7,0">
-                        <TextBlock Text="{TemplateBinding Tag}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource ForegroundBrush}" FontSize="11" FontFamily="Segoe MDL2 Assets"/>
-                    </Border>
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="root" Property="Opacity" Value="0.9"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter TargetName="root" Property="Opacity" Value="0.75"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter TargetName="root" Property="Opacity" Value="0.5"/>
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
+        <!-- Sharp Back Button -->
+        <Style x:Key="HeroBackButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <Style x:Key="DetailSectionCard" TargetType="Border">
+        <!-- Primary Hero CTA Button (APPLY ONLINE FIX) -->
+        <Style x:Key="HeroApplyButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource SelectedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="MinWidth" Value="168"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="24,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Secondary Hero Restore Button (RESTORE ORIGINAL) -->
+        <Style x:Key="HeroRestoreButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#30991B1B"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerButtonBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FCA5A5"/>
+            <Setter Property="MinWidth" Value="152"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource DangerButtonBrush}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Secondary Hero Info Pill -->
+        <Style x:Key="HeroMetaPillStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="16"/>
-            <Setter Property="Margin" Value="0,0,0,12"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Margin" Value="0,0,8,4"/>
         </Style>
-
-        <Storyboard x:Key="SpinAnimation">
-            <DoubleAnimation Storyboard.TargetName="LoadingSpinner"
-                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                             From="0" To="360" Duration="0:0:1.5" RepeatBehavior="Forever"/>
-        </Storyboard>
     </UserControl.Resources>
 
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-
-
-
-        <!-- Modern Header Section -->
-        <Border Grid.Row="0" Background="{DynamicResource CardBackgroundBrush}" Padding="16,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-            <Grid MaxWidth="1050" HorizontalAlignment="Center">
-                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="AddToLibraryButton" Height="36" Padding="14,6" Margin="0,0,10,0"
-                            Background="{DynamicResource SuccessButtonBrush}"
-                            Foreground="White" FontWeight="SemiBold"
-                            Click="AddToLibrary_Click" Cursor="Hand" FontSize="11.5"
-                            BorderThickness="0"
-                            Template="{StaticResource SettingsButtonTemplate}" Tag="{StaticResource Icon.Plus}">
-                        <TextBlock x:Name="AddToLibraryButtonText" VerticalAlignment="Center" HorizontalAlignment="Center" Text="Apply Online Fix"/>
-                    </Button>
-
-                    <Button x:Name="RestoreGameButton" Height="36" Padding="14,6"
-                            Background="{DynamicResource DangerButtonBrush}"
-                            Foreground="White" FontWeight="SemiBold"
-                            Click="RestoreGame_Click" Cursor="Hand" FontSize="11.5"
-                            BorderThickness="0"
-                            Template="{StaticResource SettingsButtonTemplate}" Tag="{StaticResource Icon.Refresh}">
-                        <TextBlock x:Name="RestoreGameButtonText" VerticalAlignment="Center" HorizontalAlignment="Center" Text="Restore Original Game"/>
-                    </Button>
-
-                    <!-- Validation In Progress Indicator Badge -->
-                    <Border x:Name="ValidationStatusBadge"
-                            Visibility="Collapsed"
-                            Background="#22A855F7"
-                            BorderBrush="#A855F7"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,7"
-                            VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="🔄" FontSize="12.5" Foreground="#C084FC" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock Text="Steam is validating / verifying files... Please wait until verification completes."
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="#E9D5FF"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                </WrapPanel>
-            </Grid>
-        </Border>
-
-        <!-- Content Area -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0"
-                      helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-            <StackPanel x:Name="DetailContentPanel" Margin="16,14,16,20" MaxWidth="1050" HorizontalAlignment="Center">
-                <Border x:Name="ThumbnailBorder"
-                        Background="{DynamicResource CardBackgroundBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Margin="0,0,0,18"
-                        HorizontalAlignment="Stretch"
-                        SnapsToDevicePixels="True"
-                        MinHeight="140"
-                        MaxHeight="320"
-                        ClipToBounds="True">
-                    <Grid ClipToBounds="True">
-                        <Image x:Name="GameThumbnail"
-                               Stretch="UniformToFill"
-                               VerticalAlignment="Center"
-                               HorizontalAlignment="Stretch"
-                               MaxHeight="320"/>
-                        <Rectangle HorizontalAlignment="Stretch"
-                                   VerticalAlignment="Bottom"
-                                   Height="120"
-                                   IsHitTestVisible="False">
-                            <Rectangle.Fill>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#00000000" Offset="0"/>
-                                    <GradientStop Color="#550A0D14" Offset="0.5"/>
-                                    <GradientStop Color="#DD0A0D14" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Rectangle.Fill>
-                        </Rectangle>
-                    </Grid>
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
+        <StackPanel>
+            <!-- Full-Bleed Cinematic Hero Section -->
+            <Grid x:Name="ThumbnailBorder" MinHeight="430" ClipToBounds="True" Background="{DynamicResource BackgroundBrush}">
+                <!-- Theme-Aware Radial Ambient Glow -->
+                <Border Background="{DynamicResource AccentBrush}" Opacity="0.14" IsHitTestVisible="False">
+                    <Border.OpacityMask>
+                        <RadialGradientBrush Center="0.6,0.35" GradientOrigin="0.6,0.35" RadiusX="0.7" RadiusY="0.8">
+                            <GradientStop Color="#FFFFFFFF" Offset="0"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Border.OpacityMask>
                 </Border>
 
-                <!-- Game Header Info Card -->
-                <Border Style="{StaticResource DetailSectionCard}">
-                    <StackPanel>
-                        <TextBlock x:Name="GameNameDetail" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                        <Border Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,4" HorizontalAlignment="Left" Margin="0,0,0,14">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Genre: " FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                <TextBlock x:Name="GenreDetail" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                <!-- Hero Artwork Background -->
+                <Image x:Name="GameThumbnail"
+                       Stretch="UniformToFill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Opacity="0.88"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                <!-- Top & Left Theme-Aware Vignette Overlays -->
+                <Border Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                    <Border.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#B0FFFFFF" Offset="0"/>
+                            <GradientStop Color="#14FFFFFF" Offset="0.28"/>
+                            <GradientStop Color="#38FFFFFF" Offset="0.62"/>
+                            <GradientStop Color="#D8FFFFFF" Offset="0.88"/>
+                            <GradientStop Color="#FFFFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.OpacityMask>
+                </Border>
+                <Border Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                    <Border.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#B8FFFFFF" Offset="0"/>
+                            <GradientStop Color="#4AFFFFFF" Offset="0.42"/>
+                            <GradientStop Color="#08FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.OpacityMask>
+                </Border>
+                <!-- Seamless blend with current theme BackgroundBrush at very bottom -->
+                <Border Height="54" VerticalAlignment="Bottom" Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                    <Border.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop Color="#FFFFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.OpacityMask>
+                </Border>
+
+                <!-- Signature Left Vertical Orange Accent Line -->
+                <Rectangle HorizontalAlignment="Left"
+                           VerticalAlignment="Stretch"
+                           Width="2"
+                           Margin="18,16,0,18"
+                           Fill="{DynamicResource AccentBrush}"
+                           Opacity="0.92"
+                           IsHitTestVisible="False"/>
+
+                <!-- Top-Left BACK Button -->
+                <Button x:Name="BackButton"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Margin="42,20,0,0"
+                        Style="{StaticResource HeroBackButtonStyle}"
+                        Click="BackToDashboard_Click">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="←" FontSize="12" FontWeight="Bold" Margin="0,-1,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="BACK" FontSize="10.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- Top-Right Subtle Vertical AppID Tag -->
+                <TextBlock x:Name="AppIdVerticalBadge"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Top"
+                           Margin="0,30,24,0"
+                           FontFamily="Consolas"
+                           FontSize="9.5"
+                           Foreground="White"
+                           Opacity="0.36"
+                           Visibility="Collapsed"
+                           IsHitTestVisible="False">
+                    <TextBlock.LayoutTransform>
+                        <RotateTransform Angle="90"/>
+                    </TextBlock.LayoutTransform>
+                </TextBlock>
+
+                <!-- Bottom Hero Content Row -->
+                <Grid x:Name="HeroContentGrid" VerticalAlignment="Bottom" Margin="44,108,44,28">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Info Stack (Logo, Tag Pill, Massive Title, Mode/Status Pills) -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Bottom">
+                        <Image x:Name="GameLogo"
+                               MaxHeight="74"
+                               MaxWidth="320"
+                               Stretch="Uniform"
+                               HorizontalAlignment="Left"
+                               Margin="0,0,0,28"
+                               Visibility="Collapsed"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                        <!-- Small Highlighted Pill: NAME · ONLINEFIX -->
+                        <Border BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="1"
+                                Background="{DynamicResource SelectedBrush}"
+                                CornerRadius="2"
+                                Padding="10,4"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,10">
+                            <TextBlock x:Name="HeroCategoryBadge"
+                                       Text="GAME · ONLINEFIX"
+                                       FontSize="9.5"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource AccentBrush}"/>
+                        </Border>
+
+                        <!-- Huge Bold Uppercase Game Title -->
+                        <TextBlock x:Name="GameNameDetail"
+                                   FontSize="44"
+                                   FontWeight="Black"
+                                   Foreground="{DynamicResource ForegroundBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="46"
+                                   Margin="0,0,0,16"/>
+
+                        <!-- Mode / Status Pills -->
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="CategoryPillBorder" Style="{StaticResource HeroMetaPillStyle}">
+                                <TextBlock x:Name="CategoryPillText"
+                                           Text="ONLINEFIX"
+                                           FontSize="9.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource ForegroundBrush}"/>
+                            </Border>
+
+                            <Border x:Name="LaunchModePillBorder"
+                                    Style="{StaticResource HeroMetaPillStyle}"
+                                    BorderBrush="#4022C55E"
+                                    Background="#55052E16"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="LaunchModePillText"
+                                           Text="STEAM LAUNCH"
+                                           FontSize="9.5"
+                                           FontWeight="Bold"
+                                           Foreground="#6EE7B7"/>
+                            </Border>
+
+                            <Border x:Name="FileSizePillBorder"
+                                    Style="{StaticResource HeroMetaPillStyle}"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="FileSizePillText"
+                                           Text=""
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </Border>
+
+                            <Border x:Name="VersionPillBorder"
+                                    Style="{StaticResource HeroMetaPillStyle}"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="VersionPillText"
+                                           Text=""
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Right Primary Action Buttons -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Margin="24,0,0,4">
+                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="AddToLibraryButton"
+                                    Margin="0,0,10,0"
+                                    Style="{StaticResource HeroApplyButtonStyle}"
+                                    Click="AddToLibrary_Click"
+                                    Content="APPLY ONLINE FIX"/>
+
+                            <Button x:Name="RestoreGameButton"
+                                    Style="{StaticResource HeroRestoreButtonStyle}"
+                                    Click="RestoreGame_Click"
+                                    Content="RESTORE ORIGINAL"/>
+                        </WrapPanel>
+
+                        <!-- Validation In Progress Indicator Badge -->
+                        <Border x:Name="ValidationStatusBadge"
+                                Visibility="Collapsed"
+                                Background="#33A855F7"
+                                BorderBrush="#A855F7"
+                                BorderThickness="1"
+                                CornerRadius="2"
+                                Padding="14,10"
+                                Margin="0,6,0,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Foreground="#C084FC" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Steam is validating / verifying files... Please wait."
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#E9D5FF"
+                                           VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
-                        
-                        <TextBlock Text="ABOUT THIS FIX" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,6"/>
-                        <TextBlock x:Name="DescriptionDetail" FontSize="12.5" Foreground="{DynamicResource ForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" LineHeight="19"/>
                     </StackPanel>
-                </Border>
+                </Grid>
+            </Grid>
 
-            </StackPanel>
-        </ScrollViewer>
-    </Grid>
+            <!-- Lower Two-Column Details Area -->
+            <Grid x:Name="DetailContentPanel" Margin="44,24,44,44">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.45*"/>
+                    <ColumnDefinition Width="1"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Column: Description -->
+                <StackPanel Grid.Column="0" Margin="0,0,34,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Rectangle Width="10" Height="1" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="LeftSectionTitle"
+                                   Text="DESCRIPTION"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource MutedForegroundBrush}"/>
+                    </StackPanel>
+
+                    <Border BorderBrush="{DynamicResource AccentBrush}"
+                            BorderThickness="2,0,0,0"
+                            Padding="16,2,0,2"
+                            Margin="16,0,0,0">
+                        <TextBlock x:Name="DescriptionDetail"
+                                   FontSize="13.5"
+                                   Foreground="{DynamicResource ForegroundBrush}"
+                                   Opacity="0.92"
+                                   TextWrapping="Wrap"
+                                   LineHeight="22"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- Vertical Column Divider -->
+                <Rectangle Grid.Column="1" Width="1" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Stretch"/>
+
+                <!-- Right Column: Metadata / Requirements -->
+                <StackPanel Grid.Column="2" Margin="34,0,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Rectangle Width="10" Height="1" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="DETAILS &amp; LAUNCH"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource MutedForegroundBrush}"/>
+                    </StackPanel>
+
+                    <StackPanel Margin="18,0,0,0">
+                        <!-- Genre -->
+                        <StackPanel x:Name="GenreRowPanel" Margin="0,0,0,14">
+                            <TextBlock Text="GENRE" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,3"/>
+                            <TextBlock x:Name="GenreDetail" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <!-- Category -->
+                        <StackPanel x:Name="CategoryRowPanel" Margin="0,0,0,14">
+                            <TextBlock Text="CATEGORY" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,3"/>
+                            <TextBlock x:Name="CategoryDetail" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" Text="ONLINEFIX"/>
+                        </StackPanel>
+
+                        <!-- Version -->
+                        <StackPanel x:Name="VersionRowPanel" Margin="0,0,0,14" Visibility="Collapsed">
+                            <TextBlock Text="VERSION" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,3"/>
+                            <TextBlock x:Name="VersionDetail" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <!-- Custom Launch Executable (from admin tutorial if any) -->
+                        <StackPanel x:Name="ExecutableRowPanel" Margin="0,0,0,14" Visibility="Collapsed">
+                            <TextBlock Text="RECOMMENDED EXECUTABLE" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,3"/>
+                            <TextBlock x:Name="ExecutableDetail" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

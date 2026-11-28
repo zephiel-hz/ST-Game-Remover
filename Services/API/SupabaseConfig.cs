@@ -204,6 +204,32 @@ namespace SteamPluginManager
             }
         }
 
+        public static async Task<List<ManifestFile>> GetRecentlyUpdatedManifestFilesAsync(int count)
+        {
+            try
+            {
+                var client = SharedHttpClient.Instance;
+                string url = $"{SupabaseUrl}/rest/v1/hzmanifest_files?select=*&order=updated_date.desc.nullslast,created_at.desc&limit={count}";
+                using var request = CreateAuthenticatedRequest(HttpMethod.Get, url);
+                request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+
+                var response = await client.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Console.WriteLine($"[SupabaseConfig] GetRecentlyUpdatedManifestFilesAsync failed with status {response.StatusCode}");
+                    return new List<ManifestFile>();
+                }
+
+                var content = await response.Content.ReadAsStringAsync();
+                return ParseManifestFilesFromJson(content);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SupabaseConfig] GetRecentlyUpdatedManifestFilesAsync error: {ex.Message}");
+                return new List<ManifestFile>();
+            }
+        }
+
         internal static List<ManifestFile> ParseManifestFilesFromJson(string content)
         {
             var manifests = new List<ManifestFile>();

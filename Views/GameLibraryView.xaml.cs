@@ -1,22 +1,25 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Linq;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using Microsoft.Win32;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
-using System.Security.Cryptography;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using SteamPluginManager.Helpers;
-using SteamPluginManager.UI.Controls;
-using SteamPluginManager;
+using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Security;
 using SteamPluginManager.Services.Steam;
+using SteamPluginManager.UI.Dialogs;
 
 namespace SteamPluginManager.Views
 {
@@ -24,43 +27,32 @@ namespace SteamPluginManager.Views
     {
         private MainWindow? _mainWindow;
         private string _lastSearchTerm = "";
-        private const double MIN_CARD_WIDTH = 230;
         private ScrollViewer? _cardsScrollViewer;
         private bool _isInitialized = false;
-        private bool _isUpdatingSearchBox = false; // Flag to prevent race conditions
-        private bool _isUpdatingSelectionBatch = false; // Flag to prevent cascading UI refreshes during batch selection
+        private bool _isUpdatingSearchBox = false;
+        private bool _isUpdatingSelectionBatch = false;
         private string _selectedCategory = "All";
-        private ICollectionView? _collectionView; // For sorted view
-        private List<GameEntry> _lastFilteredGames = new();
-        private const int ROWS_PER_PAGE = 10;
-        private int _pageSize = ROWS_PER_PAGE * 3;
-        private int _currentPage;
-        private int _projectedColumnCount = 0;
-        private List<GameEntry>? _lastProjectedItems;
+        private GameEntry? _selectedHeroGame;
+        private bool _isHeroGameRunning = false;
+        private HashSet<string>? _cachedHeroExeNames;
+        private CancellationTokenSource? _heroLoadCts;
+        private CancellationTokenSource? _portraitLoadCts;
 
-        public static readonly DependencyProperty ColumnCountProperty =
-            DependencyProperty.Register(
-                nameof(ColumnCount),
-                typeof(int),
-                typeof(GameLibraryView),
-                new PropertyMetadata(3));
-
-        public int ColumnCount
-        {
-            get => (int)GetValue(ColumnCountProperty);
-            set => SetValue(ColumnCountProperty, value);
-        }
-
-        public ObservableCollection<GameRow> Rows { get; } = new ObservableCollection<GameRow>();
+        public ObservableCollection<GameEntry> FilteredGames { get; } = new();
 
         // Long-press / Hold gesture for selection mode
-        private readonly System.Windows.Threading.DispatcherTimer _holdTimer = new System.Windows.Threading.DispatcherTimer();
-        private System.Windows.Threading.DispatcherTimer? _collectionChangedDebounceTimer;
-        private System.Windows.Threading.DispatcherTimer? _searchDebounceTimer;
+        private readonly DispatcherTimer _holdTimer = new();
+        private DispatcherTimer? _collectionChangedDebounceTimer;
+        private DispatcherTimer? _searchDebounceTimer;
+        private DispatcherTimer? _heroStateTimer;
         private GameEntry? _holdTargetGame;
         private Border? _holdTargetBorder;
         private Point _holdStartPoint;
         private bool _isHoldTriggered;
+
+        private static string ImagesCacheDirectory => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "SteamPluginManager", "ThumbnailCache");
 
         public static readonly DependencyProperty IsSelectionModeProperty =
             DependencyProperty.Register(
@@ -90,13 +82,12 @@ namespace SteamPluginManager.Views
             _holdTimer.Tick += HoldTimer_Tick;
             Loaded += GameLibraryView_Loaded;
             Unloaded += GameLibraryView_Unloaded;
-            SizeChanged += (s, e) => UpdateGridColumns();
         }
 
         private void GameLibraryView_Loaded(object sender, RoutedEventArgs e)
         {
             LoadGameLibrary();
-            // Subscribe to language change event
+            StartHeroStateTimer();
             App.LanguageChanged += LanguageChanged_Handler;
         }
 
@@ -105,43 +96,16 @@ namespace SteamPluginManager.Views
             CancelHoldGesture();
             _collectionChangedDebounceTimer?.Stop();
             _searchDebounceTimer?.Stop();
+            _heroStateTimer?.Stop();
+            _heroLoadCts?.Cancel();
+            _portraitLoadCts?.Cancel();
             _cardsScrollViewer = null;
-            // Unsubscribe from language change event to prevent memory leak
             App.LanguageChanged -= LanguageChanged_Handler;
-            
-            // Unsubscribe from games collection changes
+
             if (_mainWindow?.Games != null)
             {
                 _mainWindow.Games.CollectionChanged -= Games_CollectionChanged;
             }
-        }
-
-        private void ThumbnailBorder_Loaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is Border border && border.ActualWidth > 0 && border.ActualHeight > 0)
-            {
-                ThumbnailClipHelper.ApplyTopRoundedClip(border, border.ActualWidth, border.ActualHeight, 9);
-            }
-        }
-
-        private void ThumbnailBorder_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            if (sender is Border border && e.NewSize.Width > 0 && e.NewSize.Height > 0)
-            {
-                ThumbnailClipHelper.ApplyTopRoundedClip(border, e.NewSize.Width, e.NewSize.Height, 9);
-            }
-        }
-
-        private void PaginationFooter_PageChanged(object? sender, PageChangedEventArgs e)
-        {
-            if (_currentPage == e.PageIndex)
-                return;
-
-            _currentPage = e.PageIndex;
-            UpdateRowsProjection();
-
-            if (Rows.Count > 0 && GameCards != null)
-                GameCards.ScrollIntoView(Rows[0]);
         }
 
         private void LanguageChanged_Handler(object? sender, EventArgs e)
@@ -151,21 +115,17 @@ namespace SteamPluginManager.Views
 
         public async Task RefreshAsync()
         {
-            // First, refresh the game list from disk asynchronously
             if (_mainWindow != null)
             {
                 await _mainWindow.RefreshGameListAsync();
             }
-            
-            // Re-check installation status off the UI thread
+
             await RefreshInstallationStatusAsync();
 
-            // Then refresh view and respect current filter (All / Installed / NotInstalled)
             if (_mainWindow != null)
             {
                 ApplyCollectionFilters();
                 UpdateInfoPanel();
-                UpdateGridColumns();
             }
             else
             {
@@ -180,14 +140,9 @@ namespace SteamPluginManager.Views
 
         private long _installStatusGeneration;
 
-        private void RefreshInstallationStatus()
+        private async Task RefreshInstallationStatusAsync(bool forceRefresh = false, CancellationToken ct = default)
         {
-            _ = RefreshInstallationStatusAsync();
-        }
-
-        private async Task RefreshInstallationStatusAsync(bool forceRefresh = false, System.Threading.CancellationToken ct = default)
-        {
-            long generation = System.Threading.Interlocked.Increment(ref _installStatusGeneration);
+            long generation = Interlocked.Increment(ref _installStatusGeneration);
 
             try
             {
@@ -195,17 +150,13 @@ namespace SteamPluginManager.Views
 
                 var installedMap = await SteamHelper.GetInstalledGamesMapAsync(forceRefresh, ct);
 
-                // Generation guard: discard if a newer scan or refresh was started
-                if (generation != System.Threading.Volatile.Read(ref _installStatusGeneration))
-                {
-                    Logger.Log($"[GameLibraryView] Discarding superseded installation status scan (generation {generation} vs current {_installStatusGeneration})");
+                if (generation != Volatile.Read(ref _installStatusGeneration))
                     return;
-                }
 
                 bool anyChanged = false;
                 foreach (var game in _mainWindow.Games)
                 {
-                    if (generation != System.Threading.Volatile.Read(ref _installStatusGeneration))
+                    if (generation != Volatile.Read(ref _installStatusGeneration))
                         return;
 
                     bool isInstalled = installedMap.TryGetValue(game.AppId, out string? installPath);
@@ -220,7 +171,6 @@ namespace SteamPluginManager.Views
                         game.IsInstalled = isInstalled;
                         game.InstallationPath = installPath;
                         anyChanged = true;
-                        Logger.Log($"[GameLibraryView] Updated IsInstalled status for {game.Name} (AppID: {game.AppId}): {game.IsInstalled}");
                     }
                 }
 
@@ -229,11 +179,10 @@ namespace SteamPluginManager.Views
                     ApplyCollectionFilters();
                     UpdateInfoPanel();
                 }
+
+                UpdateHeroActionState();
             }
-            catch (OperationCanceledException)
-            {
-                // Graceful cancellation
-            }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 Logger.Log($"[GameLibraryView] Error in RefreshInstallationStatusAsync: {ex.Message}");
@@ -244,48 +193,25 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                // DataContext sudah set oleh MainShell
                 if (this.DataContext is MainWindow mainWindow)
                 {
                     _mainWindow = mainWindow;
-                    Logger.Log($"[GameLibraryView] LoadGameLibrary: DataContext retrieved, Games count: {_mainWindow.Games.Count}");
-                    
                     _ = RefreshInstallationStatusAsync();
-                    UpdateGridColumns();
                     SetupCollectionView();
-                    
-                    // Subscribe to games collection changes for real-time updates (prevent duplicate subscriptions)
+
                     _mainWindow.Games.CollectionChanged -= Games_CollectionChanged;
                     _mainWindow.Games.CollectionChanged += Games_CollectionChanged;
-                    Logger.Log("[GameLibraryView] Subscribed to Games.CollectionChanged event");
-                    
-                    // Initialize SearchBox placeholder only on first initial load
+
                     if (SearchBox != null && !_isInitialized)
                     {
                         _isUpdatingSearchBox = true;
                         SearchBox.Text = "";
                         _isUpdatingSearchBox = false;
-                        Logger.Log("[GameLibraryView] SearchBox initialized");
                     }
                     _isInitialized = true;
-                    
-                    // Register language mappings
+
                     RegisterGameLibraryElements();
-                    
-                    // Apply current language
                     RefreshLanguageUI();
-                    
-                    // Final verification
-                    if (GameCards?.ItemsSource == Rows)
-                    {
-                        Logger.Log("[GameLibraryView] ✓ VERIFIED: GameCards.ItemsSource is correctly set to Rows");
-                    }
-                    else
-                    {
-                        Logger.Log($"[GameLibraryView] ⚠ WARNING: GameCards.ItemsSource verification failed. GameCards={GameCards}, ItemsSource={GameCards?.ItemsSource}, Rows={Rows}");
-                    }
-                    
-                    Logger.Log("[GameLibraryView] LoadGameLibrary complete with real-time monitoring enabled");
                 }
                 else
                 {
@@ -303,24 +229,17 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                // Ensure ItemsSource is properly set
-                EnsureItemsSourceIsSet();
-                
-                // Debounce UI info and column update to prevent repeated expensive operations during batch changes
                 if (_collectionChangedDebounceTimer == null)
                 {
-                    _collectionChangedDebounceTimer = new System.Windows.Threading.DispatcherTimer(
-                        System.Windows.Threading.DispatcherPriority.Normal,
-                        Dispatcher)
+                    _collectionChangedDebounceTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
                     {
                         Interval = TimeSpan.FromMilliseconds(50)
                     };
-                    _collectionChangedDebounceTimer.Tick += (s, args) =>
+                    _collectionChangedDebounceTimer.Tick += (_, _) =>
                     {
                         _collectionChangedDebounceTimer.Stop();
                         ApplyCollectionFilters();
                         UpdateInfoPanel();
-                        UpdateGridColumns();
                     };
                 }
 
@@ -329,83 +248,25 @@ namespace SteamPluginManager.Views
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameLibraryView] Error in Games_CollectionChanged: {ex.Message}\n{ex.StackTrace}");
-            }
-        }
-
-        private void EnsureItemsSourceIsSet()
-        {
-            if (GameCards == null) return;
-            
-            try
-            {
-                // In row-based virtualization, GameCards binds to Rows
-                if (GameCards.ItemsSource != Rows)
-                {
-                    Logger.Log("[GameLibraryView] Fixing ItemsSource: Re-setting GameCards.ItemsSource to Rows");
-                    GameCards.ItemsSource = Rows;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[GameLibraryView] Error in EnsureItemsSourceIsSet: {ex.Message}");
+                Logger.Log($"[GameLibraryView] Error in Games_CollectionChanged: {ex.Message}");
             }
         }
 
         private void SetupCollectionView()
         {
             if (_mainWindow == null) return;
-
-            try
-            {
-                // Set ItemsSource to Rows - CRITICAL: This ensures row-based virtualization works
-                if (GameCards != null)
-                {
-                    GameCards.ItemsSource = Rows;
-                    Logger.Log("[GameLibraryView] ✓ GameCards.ItemsSource set to Rows projection");
-                }
-                else
-                {
-                    Logger.Log("[GameLibraryView] WARNING: GameCards is NULL during SetupCollectionView - will retry on next refresh");
-                }
-
-                // Also initialize _collectionView as default view for backward compatibility
-                try
-                {
-                    _collectionView = CollectionViewSource.GetDefaultView(_mainWindow.Games);
-                }
-                catch { }
-
-                // Apply active filters immediately (Category and Search)
-                ApplyCollectionFilters();
-                
-                Logger.Log("[GameLibraryView] CollectionView setup complete");
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[GameLibraryView] ERROR in SetupCollectionView: {ex.Message}\n{ex.StackTrace}");
-            }
+            ApplyCollectionFilters();
         }
 
-        /// <summary>
-        /// Public method to refresh collection view - now with real-time monitoring via CollectionChanged event
-        /// </summary>
         public void RefreshCollectionView()
         {
             try
             {
-                Logger.Log("[GameLibraryView] Manual refresh triggered");
-                
-                // First ensure ItemsSource is set
-                EnsureItemsSourceIsSet();
-                
                 ApplyCollectionFilters();
-                
-                Logger.Log("[GameLibraryView] ✓ Collection view refreshed successfully");
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameLibraryView] Error refreshing collection view: {ex.Message}\n{ex.StackTrace}");
+                Logger.Log($"[GameLibraryView] Error refreshing collection view: {ex.Message}");
             }
         }
 
@@ -413,43 +274,18 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                Logger.Log("[GameLibraryView] Starting RegisterGameLibraryElements");
-                
-                // Toolbar action buttons
                 if (SelectAllText != null)
                     LanguageHelper.RegisterTextBlock(SelectAllText, "GameLibrary.SelectAll");
-                else
-                    Logger.Log("[GameLibraryView] WARNING: SelectAllText is NULL");
-                    
                 if (RefreshText != null)
                     LanguageHelper.RegisterTextBlock(RefreshText, "GameLibrary.Refresh");
-                else
-                    Logger.Log("[GameLibraryView] WARNING: RefreshText is NULL");
-
                 if (ImportText != null)
                     LanguageHelper.RegisterTextBlock(ImportText, "GameLibrary.Import");
-                else
-                    Logger.Log("[GameLibraryView] WARNING: ImportText is NULL");
-                    
                 if (BackButtonText != null)
                     LanguageHelper.RegisterTextBlock(BackButtonText, "GameLibrary.Back");
-                else
-                    Logger.Log("[GameLibraryView] WARNING: BackButtonText is NULL");
-                    
                 if (HeaderSelectionCounterText != null)
                     LanguageHelper.RegisterTextBlock(HeaderSelectionCounterText, "GameLibrary.SelectionCounter");
-                else
-                    Logger.Log("[GameLibraryView] WARNING: HeaderSelectionCounterText is NULL");
-                
-                // Buttons in game list area
                 if (BackupBtnText != null)
                     LanguageHelper.RegisterTextBlock(BackupBtnText, "GameLibrary.Backup");
-                else
-                    Logger.Log("[GameLibraryView] WARNING: BackupBtnText is NULL");
-                
-                // Activity log removed — no registration needed
-                
-                Logger.Log("[GameLibraryView] All text elements registered successfully");
             }
             catch (Exception ex)
             {
@@ -473,47 +309,514 @@ namespace SteamPluginManager.Views
             return null;
         }
 
-        private void UpdateGridColumns()
+        #region Hero Showcase Selection & Artwork
+
+        private void SelectHeroGame(GameEntry? game)
+        {
+            if (game == null)
+            {
+                if (_selectedHeroGame != null)
+                {
+                    _selectedHeroGame.IsHeroSelected = false;
+                    _selectedHeroGame = null;
+                }
+                _heroLoadCts?.Cancel();
+                HeroContentPanel.Visibility = Visibility.Collapsed;
+                EmptyLibraryPanel.Visibility = Visibility.Visible;
+                HeroBackgroundImage.Source = null;
+                return;
+            }
+
+            HeroContentPanel.Visibility = Visibility.Visible;
+            EmptyLibraryPanel.Visibility = Visibility.Collapsed;
+
+            if (!ReferenceEquals(_selectedHeroGame, game))
+            {
+                if (_selectedHeroGame != null)
+                    _selectedHeroGame.IsHeroSelected = false;
+
+                _selectedHeroGame = game;
+                _selectedHeroGame.IsHeroSelected = true;
+                _cachedHeroExeNames = null;
+                _isHeroGameRunning = false;
+            }
+
+            HeroTitleText.Text = string.IsNullOrWhiteSpace(game.Name) ? $"App {game.AppId}" : game.Name;
+            HeroTitleText.Visibility = Visibility.Visible;
+            HeroLogoImage.Source = null;
+            HeroLogoImage.Visibility = Visibility.Collapsed;
+
+            string? cachedDesc = CacheManager.GetGameDescription(game.AppId, "en");
+            if (string.IsNullOrWhiteSpace(cachedDesc) && game.ParentAppId.HasValue)
+                cachedDesc = CacheManager.GetGameDescription(game.ParentAppId.Value, "en");
+
+            HeroDescriptionText.Text = !string.IsNullOrWhiteSpace(cachedDesc)
+                ? cachedDesc
+                : "Select PLAY or INSTALL to launch via Steam, or open Manage for game options.";
+
+            UpdateHeroMetadataLine(game);
+            UpdateHeroActionState();
+
+            _heroLoadCts?.Cancel();
+            _heroLoadCts = new CancellationTokenSource();
+            var ct = _heroLoadCts.Token;
+
+            _ = LoadHeroAssetsAndDescriptionAsync(game, ct);
+        }
+
+        private void UpdateHeroMetadataLine(GameEntry game)
+        {
+            string genrePart = !string.IsNullOrWhiteSpace(game.Genre) &&
+                               !game.Genre.Equals("Loading...", StringComparison.OrdinalIgnoreCase)
+                ? game.Genre.ToUpperInvariant()
+                : "STEAM";
+            HeroMetaText.Text = $"—  {genrePart}  •  APP {game.AppId}";
+        }
+
+        private async Task LoadHeroAssetsAndDescriptionAsync(GameEntry game, CancellationToken ct)
         {
             try
             {
-                // Get available width
-                var scrollViewer = _cardsScrollViewer ??= FindVisualChild<ScrollViewer>(GameCards);
-                double availableWidth = scrollViewer != null && scrollViewer.ViewportWidth > 0
-                    ? scrollViewer.ViewportWidth
-                    : (GameCards?.ActualWidth > 0 ? GameCards.ActualWidth : (ActualWidth > 0 ? ActualWidth - 28 : 0));
-                if (availableWidth <= 0)
+                string imagesDir = ImagesCacheDirectory;
+                var (cachedHero, cachedLogo) = SharedHttpClient.TryGetCachedHeroAndLogoPaths(
+                    game.AppId, imagesDir, game.ParentAppId);
+
+                if (ct.IsCancellationRequested) return;
+
+                if (cachedHero != null)
+                {
+                    ApplyHeroBitmap(cachedHero, isLogo: false);
+                }
+                else if (!string.IsNullOrWhiteSpace(game.ScreenshotUrl) && File.Exists(game.ScreenshotUrl))
+                {
+                    ApplyHeroBitmap(game.ScreenshotUrl, isLogo: false);
+                }
+                else
+                {
+                    HeroBackgroundImage.Source = null;
+                }
+
+                if (cachedLogo != null)
+                    ApplyHeroBitmap(cachedLogo, isLogo: true);
+
+                var assetTask = SharedHttpClient.EnsureHeroAndLogoCachedAsync(
+                    game.AppId, imagesDir, game.ParentAppId, ct);
+                var descTask = EnsureGameDescriptionAsync(game, ct);
+
+                await Task.WhenAll(assetTask, descTask);
+                if (ct.IsCancellationRequested || !ReferenceEquals(_selectedHeroGame, game))
                     return;
 
-                const double cardMarginRight = 14;
-                const double targetCardWidth = 230;
-                const double rightClearance = 36;
-                double usableWidth = Math.Max(targetCardWidth + cardMarginRight, availableWidth - rightClearance);
-
-
-
-
-
-                // Calculate columns based on available width and minimum card width
-                int columns = Math.Max(1, (int)(usableWidth / (targetCardWidth + cardMarginRight)));
-
-                bool columnCountChanged = columns != ColumnCount;
-                bool pageSizeChanged = columns * ROWS_PER_PAGE != _pageSize;
-                ColumnCount = columns;
-                _pageSize = columns * ROWS_PER_PAGE;
-
-                if (columnCountChanged || pageSizeChanged)
+                var (heroPath, logoPath) = assetTask.Result;
+                await Dispatcher.InvokeAsync(() =>
                 {
-                    UpdateRowsProjection();
+                    if (ct.IsCancellationRequested || !ReferenceEquals(_selectedHeroGame, game))
+                        return;
+
+                    if (heroPath != null && heroPath != cachedHero)
+                        ApplyHeroBitmap(heroPath, isLogo: false);
+
+                    if (logoPath != null && logoPath != cachedLogo)
+                        ApplyHeroBitmap(logoPath, isLogo: true);
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameLibraryView] LoadHeroAssetsAndDescriptionAsync error: {ex.Message}");
+            }
+        }
+
+        private void ApplyHeroBitmap(string filePath, bool isLogo)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return;
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(filePath, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+
+                if (isLogo)
+                {
+                    HeroLogoImage.Source = bmp;
+                    HeroLogoImage.Visibility = Visibility.Visible;
+                    HeroTitleText.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    HeroBackgroundImage.Source = bmp;
                 }
             }
             catch (Exception ex)
             {
-                Logger.Log($"Error updating grid columns: {ex.Message}");
+                Logger.Log($"[GameLibraryView] Error loading bitmap {filePath}: {ex.Message}");
             }
         }
 
-        // Selection & Management
+        private async Task EnsureGameDescriptionAsync(GameEntry game, CancellationToken ct)
+        {
+            string? cachedDesc = CacheManager.GetGameDescription(game.AppId, "en");
+            if (string.IsNullOrWhiteSpace(cachedDesc) && game.ParentAppId.HasValue)
+                cachedDesc = CacheManager.GetGameDescription(game.ParentAppId.Value, "en");
+
+            if (!string.IsNullOrWhiteSpace(cachedDesc))
+                return;
+
+            try
+            {
+                int fetchAppId = game.AppId;
+                string url = $"https://store.steampowered.com/api/appdetails?appids={fetchAppId}&l=english";
+                using var resp = await SharedHttpClient.Instance.GetAsync(url, ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return;
+
+                string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(json);
+                if (!doc.RootElement.TryGetProperty(fetchAppId.ToString(), out var appProp) ||
+                    !appProp.TryGetProperty("success", out var ok) || !ok.GetBoolean() ||
+                    !appProp.TryGetProperty("data", out var data))
+                {
+                    return;
+                }
+
+                string desc = "";
+                if (data.TryGetProperty("short_description", out var shortDesc))
+                    desc = shortDesc.GetString() ?? "";
+                else if (data.TryGetProperty("detailed_description", out var detailedDesc))
+                    desc = System.Text.RegularExpressions.Regex.Replace(detailedDesc.GetString() ?? "", "<.*?>", string.Empty);
+
+                if (string.IsNullOrWhiteSpace(desc))
+                    return;
+
+                CacheManager.SaveGameDetails(game.AppId, desc, game.ScreenshotUrl ?? "", "", "", "", "", "en");
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!ct.IsCancellationRequested && ReferenceEquals(_selectedHeroGame, game))
+                        HeroDescriptionText.Text = desc;
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+        }
+
+        private void PopulatePortraitCoversAsync(IReadOnlyList<GameEntry> games)
+        {
+            _portraitLoadCts?.Cancel();
+            _portraitLoadCts = new CancellationTokenSource();
+            var ct = _portraitLoadCts.Token;
+
+            string imagesDir = ImagesCacheDirectory;
+            var pendingFetch = new List<GameEntry>();
+
+            foreach (var game in games)
+            {
+                string? cachedPortrait = SharedHttpClient.TryGetCachedPortraitUri(game.AppId, imagesDir);
+                if (!string.IsNullOrEmpty(cachedPortrait))
+                {
+                    if (!string.Equals(game.PortraitUrl, cachedPortrait, StringComparison.OrdinalIgnoreCase))
+                        game.PortraitUrl = cachedPortrait;
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(game.PortraitUrl))
+                        game.PortraitUrl = game.ScreenshotUrl;
+                    pendingFetch.Add(game);
+                }
+            }
+
+            if (pendingFetch.Count == 0)
+                return;
+
+            _ = Task.Run(async () =>
+            {
+                foreach (var game in pendingFetch)
+                {
+                    if (ct.IsCancellationRequested) break;
+                    try
+                    {
+                        string? uri = await SharedHttpClient.EnsurePortraitCoverCachedAsync(game.AppId, imagesDir).ConfigureAwait(false);
+                        if (string.IsNullOrEmpty(uri) && game.ParentAppId.HasValue)
+                            uri = await SharedHttpClient.EnsurePortraitCoverCachedAsync(game.ParentAppId.Value, imagesDir).ConfigureAwait(false);
+
+                        if (!string.IsNullOrEmpty(uri) && !ct.IsCancellationRequested)
+                        {
+                            await Dispatcher.InvokeAsync(() =>
+                            {
+                                if (!ct.IsCancellationRequested)
+                                    game.PortraitUrl = uri;
+                            });
+                        }
+                    }
+                    catch { }
+                }
+            }, ct);
+        }
+
+        #endregion
+
+        #region Hero Live State & Actions
+
+        private void StartHeroStateTimer()
+        {
+            if (_heroStateTimer == null)
+            {
+                _heroStateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.0) };
+                _heroStateTimer.Tick += (_, _) => UpdateHeroActionState();
+            }
+
+            if (!_heroStateTimer.IsEnabled)
+                _heroStateTimer.Start();
+        }
+
+        private void UpdateHeroActionState()
+        {
+            if (_selectedHeroGame == null) return;
+
+            var game = _selectedHeroGame;
+            var progress = SteamHelper.GetGameDownloadProgress(game.AppId);
+            bool hasInstallFolder = !string.IsNullOrWhiteSpace(progress.InstallPath) && Directory.Exists(progress.InstallPath);
+            bool isManifestInstalled = (progress.StateFlags & 4) != 0;
+
+            if (progress.State == SteamAppState.Installed || (hasInstallFolder && isManifestInstalled))
+            {
+                if (!game.IsInstalled || game.InstallationPath != progress.InstallPath)
+                {
+                    game.IsInstalled = true;
+                    game.InstallationPath = progress.InstallPath;
+                }
+
+                if (_cachedHeroExeNames == null && !string.IsNullOrWhiteSpace(game.InstallationPath))
+                {
+                    string installPath = game.InstallationPath;
+                    _ = Task.Run(() =>
+                    {
+                        var names = GameProcessService.GetGameExecutableNames(installPath);
+                        Dispatcher.InvokeAsync(() => _cachedHeroExeNames = names);
+                    });
+                }
+
+                _isHeroGameRunning = GameProcessService.IsGameRunning(
+                    game.AppId, game.ParentAppId, game.InstallationPath, null, _cachedHeroExeNames);
+
+                if (_isHeroGameRunning)
+                {
+                    SetHeroPrimaryButton("#EF4444", "#FFFFFF", "\uE71A", "STOP", "Stop running game");
+                    HeroStatusIcon.Text = "\uE945";
+                    HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(96, 165, 250));
+                    HeroStatusText.Text = "Running";
+                    HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(96, 165, 250));
+                }
+                else
+                {
+                    SetHeroPrimaryButton("#FFFFFF", "#0B0D12", "\uE768", "PLAY", $"Play {game.Name}");
+                    HeroStatusIcon.Text = "\uE73E";
+                    HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                    HeroStatusText.Text = "Installed";
+                    HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                }
+            }
+            else if (progress.State is SteamAppState.Downloading or SteamAppState.Paused or SteamAppState.Validating)
+            {
+                string label = progress.State switch
+                {
+                    SteamAppState.Paused => "PAUSED",
+                    SteamAppState.Validating => "VALIDATING",
+                    _ => "DOWNLOADING"
+                };
+                SetHeroPrimaryButton("#0284C7", "#FFFFFF", "\uE896", label, "Open Steam Downloads");
+                HeroStatusIcon.Text = "\uE896";
+                HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                HeroStatusText.Text = label;
+                HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            }
+            else
+            {
+                if (game.IsInstalled && (string.IsNullOrWhiteSpace(game.InstallationPath) || !Directory.Exists(game.InstallationPath)))
+                {
+                    game.IsInstalled = false;
+                    game.InstallationPath = null;
+                }
+
+                if (game.IsInstalled)
+                {
+                    SetHeroPrimaryButton("#FFFFFF", "#0B0D12", "\uE768", "PLAY", $"Play {game.Name}");
+                    HeroStatusIcon.Text = "\uE73E";
+                    HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                    HeroStatusText.Text = "Installed";
+                    HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                }
+                else
+                {
+                    SetHeroPrimaryButton("#FFFFFF", "#0B0D12", "\uE896", "INSTALL", $"Install {game.Name} via Steam");
+                    HeroStatusIcon.Text = "\uE823";
+                    HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(249, 115, 22));
+                    HeroStatusText.Text = "Not Installed";
+                    HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(249, 115, 22));
+                }
+            }
+
+            if (BrowseFilesMenuItem != null) BrowseFilesMenuItem.IsEnabled = game.IsInstalled;
+            if (VerifyFilesMenuItem != null) VerifyFilesMenuItem.IsEnabled = game.IsInstalled;
+            if (CreateShortcutMenuItem != null) CreateShortcutMenuItem.IsEnabled = game.IsInstalled;
+        }
+
+        private void SetHeroPrimaryButton(string bgHex, string fgHex, string iconGlyph, string label, string tooltip)
+        {
+            if (HeroPrimaryActionBtn == null) return;
+            HeroPrimaryActionBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(bgHex));
+            HeroPrimaryActionBtn.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(fgHex));
+            HeroPrimaryIcon.Text = iconGlyph;
+            HeroPrimaryText.Text = label;
+            HeroPrimaryActionBtn.ToolTip = tooltip;
+        }
+
+        private async void HeroPrimaryActionBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedHeroGame == null) return;
+            var game = _selectedHeroGame;
+
+            var progress = SteamHelper.GetGameDownloadProgress(game.AppId);
+            if (progress.State is SteamAppState.Downloading or SteamAppState.Paused or SteamAppState.Validating)
+            {
+                SteamHelper.OpenSteamDownloads();
+                return;
+            }
+
+            if (game.IsInstalled)
+            {
+                if (_isHeroGameRunning)
+                {
+                    HeroPrimaryActionBtn.IsEnabled = false;
+                    HeroPrimaryText.Text = "STOPPING...";
+                    await Task.Run(() =>
+                        GameProcessService.StopGame(game.AppId, game.ParentAppId, game.InstallationPath, null, _cachedHeroExeNames));
+                    HeroPrimaryActionBtn.IsEnabled = true;
+                    UpdateHeroActionState();
+                }
+                else
+                {
+                    HeroPrimaryActionBtn.IsEnabled = false;
+                    HeroPrimaryText.Text = "LAUNCHING...";
+                    var (success, msg) = await Task.Run(() => GameProcessService.LaunchGame(game.AppId));
+                    HeroPrimaryActionBtn.IsEnabled = true;
+                    if (!success)
+                    {
+                        UpdateHeroActionState();
+                        ModernMessageBox.Show($"Failed to launch game: {msg}", "Launch Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    await Task.Delay(600);
+                    UpdateHeroActionState();
+                }
+            }
+            else
+            {
+                SteamHelper.InstallGame(game.AppId);
+                UpdateHeroActionState();
+            }
+        }
+
+        private void HeroDetailsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            // ponytail: temporarily disabled GameLibraryDetailView navigation; restore NavigateToGameLibraryDetail when ready
+        }
+
+        private void HeroManageBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedHeroGame == null || HeroManageBtn.ContextMenu == null) return;
+            UpdateHeroActionState();
+            HeroManageBtn.ContextMenu.PlacementTarget = HeroManageBtn;
+            HeroManageBtn.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Right;
+            HeroManageBtn.ContextMenu.HorizontalOffset = 8;
+            HeroManageBtn.ContextMenu.VerticalOffset = 0;
+            HeroManageBtn.ContextMenu.IsOpen = true;
+        }
+
+        private void HeroDetailsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            // ponytail: temporarily disabled GameLibraryDetailView navigation; restore NavigateToGameLibraryDetail when ready
+        }
+
+        private void HeroCustomLaunchMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedHeroGame == null) return;
+            try
+            {
+                var dialog = new CustomLaunchDialog(_selectedHeroGame)
+                {
+                    Owner = Window.GetWindow(this)
+                };
+                dialog.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameLibraryView] Error opening custom launch dialog: {ex.Message}");
+                ModernMessageBox.Show($"Steam launch options could not be opened: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void HeroBrowseFilesMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedHeroGame != null && !string.IsNullOrWhiteSpace(_selectedHeroGame.InstallationPath))
+                SteamHelper.OpenGameFolder(_selectedHeroGame.InstallationPath);
+        }
+
+        private void HeroVerifyFilesMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedHeroGame != null)
+                SteamHelper.VerifyGame(_selectedHeroGame.AppId);
+        }
+
+        private void HeroShortcutMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedHeroGame == null) return;
+            var (success, msg) = GameProcessService.CreateDesktopShortcut(_selectedHeroGame.AppId, _selectedHeroGame.Name);
+            ModernMessageBox.Show(msg, success ? "Shortcut Created" : "Error", MessageBoxButton.OK, success ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+
+        private async void HeroDeleteGameMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mainWindow == null || _selectedHeroGame == null) return;
+
+            _isUpdatingSelectionBatch = true;
+            try
+            {
+                foreach (var g in _mainWindow.Games)
+                    g.IsSelected = ReferenceEquals(g, _selectedHeroGame);
+            }
+            finally
+            {
+                _isUpdatingSelectionBatch = false;
+            }
+
+            await ExecuteDeleteSelectedAsync();
+        }
+
+        #endregion
+
+        #region Selection, Toolbar & Filtering
+
+        private void SelectToggleBtn_Click(object sender, RoutedEventArgs e)
+        {
+            IsSelectionMode = !IsSelectionMode;
+            if (!IsSelectionMode && _mainWindow != null)
+            {
+                _isUpdatingSelectionBatch = true;
+                try
+                {
+                    foreach (var g in _mainWindow.Games)
+                        g.IsSelected = false;
+                }
+                finally
+                {
+                    _isUpdatingSelectionBatch = false;
+                }
+                UpdateInfoPanel(autoExitIfEmpty: false);
+            }
+        }
+
         private void SelectAll_Click(object sender, RoutedEventArgs e)
         {
             if (_mainWindow != null)
@@ -521,7 +824,7 @@ namespace SteamPluginManager.Views
                 _isUpdatingSelectionBatch = true;
                 try
                 {
-                    foreach (var game in _mainWindow.Games)
+                    foreach (var game in FilteredGames)
                     {
                         game.IsSelected = true;
                     }
@@ -533,29 +836,23 @@ namespace SteamPluginManager.Views
             }
 
             if (!IsSelectionMode)
-            {
                 IsSelectionMode = true;
-            }
             else
-            {
                 UpdateInfoPanel();
-            }
         }
 
         private async void Refresh_Click(object sender, RoutedEventArgs e)
         {
-            if (_mainWindow != null)
+            if (_mainWindow == null) return;
+            if (RefreshBtn != null) RefreshBtn.IsEnabled = false;
+            try
             {
-                if (RefreshBtn != null) RefreshBtn.IsEnabled = false;
-                try
-                {
-                    await RefreshAsync();
-                    UpdateActivityLog("Game list refreshed");
-                }
-                finally
-                {
-                    if (RefreshBtn != null) RefreshBtn.IsEnabled = true;
-                }
+                await RefreshAsync();
+                UpdateActivityLog("Game list refreshed");
+            }
+            finally
+            {
+                if (RefreshBtn != null) RefreshBtn.IsEnabled = true;
             }
         }
 
@@ -570,15 +867,8 @@ namespace SteamPluginManager.Views
                     Filter = "Supported Files (*.lua;*.manifest;*.zip;*.hzbak;*.spmb)|*.lua;*.manifest;*.zip;*.hzbak;*.spmb|HZ Backup (*.hzbak)|*.hzbak|SPM Backup (*.spmb)|*.spmb|Lua Files (*.lua)|*.lua|Manifest Files (*.manifest)|*.manifest|Zip Files (*.zip)|*.zip|All Files (*.*)|*.*"
                 };
 
-                if (openFileDialog.ShowDialog() != true)
-                {
-                    return;
-                }
-
-                if (openFileDialog.FileNames == null || openFileDialog.FileNames.Length == 0)
-                {
-                    return;
-                }
+                if (openFileDialog.ShowDialog() != true) return;
+                if (openFileDialog.FileNames == null || openFileDialog.FileNames.Length == 0) return;
 
                 ProcessDroppedFiles(openFileDialog.FileNames);
             }
@@ -589,32 +879,23 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void CopyLog_Click(object sender, RoutedEventArgs e)
-        {
-            // Activity log removed — inform user
-            ModernMessageBox.Show("Activity log has been disabled.", "Info", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
         private void ClearAll_Click(object sender, RoutedEventArgs e)
         {
-            if (_mainWindow != null)
-            {
-                _isUpdatingSelectionBatch = true;
-                try
-                {
-                    foreach (var game in _mainWindow.Games)
-                    {
-                        game.IsSelected = false;
-                    }
-                }
-                finally
-                {
-                    _isUpdatingSelectionBatch = false;
-                }
+            if (_mainWindow == null) return;
 
-                IsSelectionMode = false;
-                UpdateActivityLog("Cleared all selections");
+            _isUpdatingSelectionBatch = true;
+            try
+            {
+                foreach (var game in _mainWindow.Games)
+                    game.IsSelected = false;
             }
+            finally
+            {
+                _isUpdatingSelectionBatch = false;
+            }
+
+            IsSelectionMode = false;
+            UpdateActivityLog("Cleared all selections");
         }
 
         private void BackupSelected_Click(object sender, RoutedEventArgs e)
@@ -639,42 +920,31 @@ namespace SteamPluginManager.Views
 
                 if (saveFileDialog.ShowDialog() != true) return;
 
-                // Create a zip archive in memory
                 using (var memoryStream = new MemoryStream())
                 {
                     using (var archive = new ZipArchive(memoryStream, ZipArchiveMode.Create, true))
                     {
                         foreach (var game in selected)
                         {
-                            // Add the lua file
                             if (File.Exists(game.FilePath))
-                            {
                                 archive.CreateEntryFromFile(game.FilePath, Path.GetFileName(game.FilePath));
-                            }
-                            
-                            // Add associated manifest files
+
                             foreach (var manifest in GetManifestsForLuaFile(game.FilePath))
                             {
                                 if (File.Exists(manifest))
-                                {
                                     archive.CreateEntryFromFile(manifest, Path.GetFileName(manifest));
-                                }
                             }
                         }
                     }
 
-                    // Encrypt the memory stream to the file
                     BackupCryptoService.EncryptStream(memoryStream, saveFileDialog.FileName);
                 }
 
                 ModernMessageBox.Show(
-                    $"Backup created successfully!\n\nGames: {selected.Count}\nFile: {Path.GetFileName(saveFileDialog.FileName)}", 
-                    "Backup Complete", 
-                    MessageBoxButton.OK, 
+                    $"Backup created successfully!\n\nGames: {selected.Count}\nFile: {Path.GetFileName(saveFileDialog.FileName)}",
+                    "Backup Complete",
+                    MessageBoxButton.OK,
                     MessageBoxImage.Information);
-                
-                // Log the backup
-                UpdateActivityLog($"Backup created: {Path.GetFileName(saveFileDialog.FileName)} ({selected.Count} game(s))");
             }
             catch (Exception ex)
             {
@@ -686,41 +956,32 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                using (var memoryStream = BackupCryptoService.DecryptStream(backupFilePath))
+                using var memoryStream = BackupCryptoService.DecryptStream(backupFilePath);
+                int luaFiles = 0;
+                int manifestFiles = 0;
+
+                using (var archive = new ZipArchive(memoryStream, ZipArchiveMode.Read))
                 {
-                    int luaFiles = 0;
-                    int manifestFiles = 0;
-
-                    using (var archive = new ZipArchive(memoryStream, ZipArchiveMode.Read))
+                    foreach (var entry in archive.Entries)
                     {
-                        foreach (var entry in archive.Entries)
-                        {
-                            if (string.IsNullOrEmpty(entry.Name)) continue;
+                        if (string.IsNullOrEmpty(entry.Name)) continue;
 
-                            if (entry.FullName.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
-                            {
-                                string targetPlugin = Path.Combine(pluginPath, entry.Name);
-                                string targetLua = Path.Combine(luaPath, entry.Name);
-                                entry.ExtractToFile(targetPlugin, overwrite: true);
-                                entry.ExtractToFile(targetLua, overwrite: true);
-                                luaFiles++;
-                                Logger.Log($"[GameLibraryView] Restored backup lua file: {entry.Name}");
-                            }
-                            else if (entry.FullName.EndsWith(".manifest", StringComparison.OrdinalIgnoreCase))
-                            {
-                                string targetDepot = Path.Combine(depotCachePath, entry.Name);
-                                string targetDepotOld = Path.Combine(depotCachePathOld, entry.Name);
-                                entry.ExtractToFile(targetDepot, overwrite: true);
-                                entry.ExtractToFile(targetDepotOld, overwrite: true);
-                                manifestFiles++;
-                                Logger.Log($"[GameLibraryView] Restored backup manifest file: {entry.Name}");
-                            }
+                        if (entry.FullName.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+                        {
+                            entry.ExtractToFile(Path.Combine(pluginPath, entry.Name), overwrite: true);
+                            entry.ExtractToFile(Path.Combine(luaPath, entry.Name), overwrite: true);
+                            luaFiles++;
+                        }
+                        else if (entry.FullName.EndsWith(".manifest", StringComparison.OrdinalIgnoreCase))
+                        {
+                            entry.ExtractToFile(Path.Combine(depotCachePath, entry.Name), overwrite: true);
+                            entry.ExtractToFile(Path.Combine(depotCachePathOld, entry.Name), overwrite: true);
+                            manifestFiles++;
                         }
                     }
-
-                    Logger.Log($"[GameLibraryView] Backup restored: {Path.GetFileName(backupFilePath)} ({luaFiles} lua, {manifestFiles} manifests)");
-                    return luaFiles > 0 || manifestFiles > 0;
                 }
+
+                return luaFiles > 0 || manifestFiles > 0;
             }
             catch (Exception ex)
             {
@@ -736,45 +997,47 @@ namespace SteamPluginManager.Views
             {
                 string content = File.ReadAllText(luaFilePath);
                 var matches = System.Text.RegularExpressions.Regex.Matches(content, @"setManifestid\((\d+),""(\d+)""\)");
-                
+
+
                 string steamPath = SteamHelper.GetSteamPath();
                 if (!string.IsNullOrEmpty(steamPath))
                 {
-                    // Check both new and old paths
                     string depotCachePath = Path.Combine(steamPath, "depotcache");
                     string depotCachePathOld = Path.Combine(steamPath, "config", "depotcache");
-                    
+
+
                     foreach (System.Text.RegularExpressions.Match match in matches)
                     {
                         if (match.Groups.Count > 2)
                         {
                             string manifestId = match.Groups[2].Value;
-                            
-                            // Check new path first
                             string manifestPath = Path.Combine(depotCachePath, $"{manifestId}.manifest");
                             if (File.Exists(manifestPath))
                             {
                                 manifests.Add(manifestPath);
                             }
-                            // If not found in new path, check old path
                             else
                             {
                                 string manifestPathOld = Path.Combine(depotCachePathOld, $"{manifestId}.manifest");
                                 if (File.Exists(manifestPathOld))
-                                {
                                     manifests.Add(manifestPathOld);
-                                }
                             }
                         }
                     }
                 }
             }
             catch { }
-            
+
+
             return manifests;
         }
 
         private async void DeleteSelected_Click(object sender, RoutedEventArgs e)
+        {
+            await ExecuteDeleteSelectedAsync();
+        }
+
+        private async Task ExecuteDeleteSelectedAsync()
         {
             if (_mainWindow == null) return;
 
@@ -790,10 +1053,19 @@ namespace SteamPluginManager.Views
                 var dlg = new DeleteChoiceDialog(selected.Count) { Owner = Window.GetWindow(this) };
                 if (dlg.ShowDialog() != true)
                 {
+                    _isUpdatingSelectionBatch = true;
+                    try
+                    {
+                        if (!IsSelectionMode)
+                        {
+                            foreach (var g in _mainWindow.Games)
+                                g.IsSelected = false;
+                        }
+                    }
+                    finally { _isUpdatingSelectionBatch = false; }
                     return;
                 }
 
-                // Show progress overlay
                 string titleText = dlg.SelectedAction switch
                 {
                     DeleteChoiceDialog.DeleteAction.ManifestAndLua => "Deleting Manifest & Lua",
@@ -809,26 +1081,19 @@ namespace SteamPluginManager.Views
                     DeleteChoiceDialog.DeleteAction.Both => $"Deleting files and uninstalling {selected.Count} game(s)...",
                     _ => "Processing..."
                 };
-                
+
+
                 ShowDeleteProgressOverlay(true, actionText, titleText);
                 UpdateDeleteProgressStatus(actionText, 2);
 
-                // Call actual delete method from MainWindow
                 await _mainWindow.DeleteSelectedGamesAsync(dlg.SelectedAction);
-                
+
+
                 UpdateDeleteProgressStatus("Refreshing library...", 4);
-                
-                // Refresh GameLibraryView UI after delete completes while respecting active filter
-                Logger.Log("[GameLibraryView] Auto-refreshing library view after delete");
                 await RefreshInstallationStatusAsync();
                 ApplyCollectionFilters();
                 UpdateInfoPanel();
-                UpdateGridColumns();
-                
-                // Log the deletion
-                UpdateActivityLog($"{selected.Count} game(s) deleted");
-                
-                // Hide progress overlay
+
                 await Task.Delay(500);
                 ShowDeleteProgressOverlay(false);
             }
@@ -839,31 +1104,21 @@ namespace SteamPluginManager.Views
             }
         }
 
-        // Search & Filter
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            // Ignore TextChanged if we're manually updating the searchbox (to prevent race conditions)
-            if (_isUpdatingSearchBox)
-                return;
+            if (_isUpdatingSearchBox) return;
 
             if (sender is TextBox textBox && _mainWindow != null)
             {
-                string text = textBox.Text?.Trim() ?? "";
-                if (text == "Search games..." || text == "Search games by title or genre...")
-                {
-                    text = "";
-                }
-                _lastSearchTerm = text;
+                _lastSearchTerm = textBox.Text?.Trim() ?? "";
 
                 if (_searchDebounceTimer == null)
                 {
-                    _searchDebounceTimer = new System.Windows.Threading.DispatcherTimer(
-                        System.Windows.Threading.DispatcherPriority.Normal,
-                        Dispatcher)
+                    _searchDebounceTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
                     {
-                        Interval = TimeSpan.FromMilliseconds(250)
+                        Interval = TimeSpan.FromMilliseconds(220)
                     };
-                    _searchDebounceTimer.Tick += (s, args) =>
+                    _searchDebounceTimer.Tick += (_, _) =>
                     {
                         _searchDebounceTimer.Stop();
                         ExecuteSearchFilter();
@@ -878,71 +1133,17 @@ namespace SteamPluginManager.Views
         private void ExecuteSearchFilter()
         {
             if (_mainWindow == null) return;
-
-            if (string.IsNullOrWhiteSpace(_lastSearchTerm))
-            {
-                Logger.Log("[SearchBox] Showing all games");
-            }
-            else
-            {
-                Logger.Log($"[SearchBox] Filtered games for term: {_lastSearchTerm}");
-            }
-
             ApplyCollectionFilters();
         }
 
-        private void SearchBox_GotFocus(object sender, RoutedEventArgs e)
-        {
-            if (sender is TextBox textBox)
-            {
-                if (textBox.Text == "Search games..." || textBox.Text == "Search games by title or genre...")
-                {
-                    try
-                    {
-                        _isUpdatingSearchBox = true;
-                        textBox.Text = "";
-                        Logger.Log("[SearchBox] GotFocus - cleared placeholder");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[SearchBox] Error in GotFocus: {ex.Message}");
-                    }
-                    finally
-                    {
-                        _isUpdatingSearchBox = false;
-                    }
-                }
-                textBox.Foreground = (System.Windows.Media.Brush)Application.Current.Resources["ForegroundBrush"];
-            }
-        }
-
-        private void SearchBox_LostFocus(object sender, RoutedEventArgs e)
-        {
-            if (sender is TextBox textBox && (textBox.Text == "Search games..." || textBox.Text == "Search games by title or genre..."))
-            {
-                try
-                {
-                    _isUpdatingSearchBox = true;
-                    textBox.Text = "";
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log($"[SearchBox] Error in LostFocus: {ex.Message}");
-                }
-                finally
-                {
-                    _isUpdatingSearchBox = false;
-                }
-            }
-            // Handled cleanly by modern XAML overlay placeholder
-        }
+        private void SearchBox_GotFocus(object sender, RoutedEventArgs e) { }
+        private void SearchBox_LostFocus(object sender, RoutedEventArgs e) { }
 
         private void CategoryFilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (sender is ComboBox combo && combo.SelectedItem is ComboBoxItem item && item.Tag is string tag)
             {
                 _selectedCategory = tag;
-                Logger.Log($"[CategoryFilter] Selected category changed to: {tag}");
                 ApplyCollectionFilters();
             }
         }
@@ -951,20 +1152,12 @@ namespace SteamPluginManager.Views
         {
             if (_mainWindow?.Games == null) return;
 
-            // Ensure _selectedCategory is always in sync with CategoryFilterComboBox
             if (CategoryFilterComboBox?.SelectedItem is ComboBoxItem item && item.Tag is string tag)
-            {
                 _selectedCategory = tag;
-            }
 
             try
             {
                 string effectiveSearch = _lastSearchTerm;
-                if (effectiveSearch == "Search games..." || effectiveSearch == "Search games by title or genre...")
-                {
-                    effectiveSearch = "";
-                }
-
                 var filtered = _mainWindow.Games
                     .Where(game =>
                     {
@@ -972,7 +1165,8 @@ namespace SteamPluginManager.Views
 
                         bool matchesSearch = string.IsNullOrWhiteSpace(effectiveSearch) ||
                                              (!string.IsNullOrEmpty(game.Name) && game.Name.Contains(effectiveSearch, StringComparison.OrdinalIgnoreCase)) ||
-                                             (!string.IsNullOrEmpty(game.Genre) && game.Genre.Contains(effectiveSearch, StringComparison.OrdinalIgnoreCase));
+                        (!string.IsNullOrEmpty(game.Genre) && game.Genre.Contains(effectiveSearch, StringComparison.OrdinalIgnoreCase)) ||
+                        game.AppId.ToString().Contains(effectiveSearch, StringComparison.Ordinal);
 
                         bool matchesCategory = _selectedCategory switch
                         {
@@ -983,78 +1177,93 @@ namespace SteamPluginManager.Views
 
                         return matchesSearch && matchesCategory;
                     })
-                    .OrderBy(game => game.Name, StringComparer.OrdinalIgnoreCase)
+                    .OrderByDescending(game => game.IsInstalled)
+                    .ThenBy(game => game.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                Logger.Log($"[GameLibraryView] Filter applied: Category={_selectedCategory}, Search='{effectiveSearch}', Matches={filtered.Count}/{_mainWindow.Games.Count}");
+                FilteredGames.Clear();
+                foreach (var game in filtered)
+                    FilteredGames.Add(game);
 
-                _currentPage = 0;
-                _lastFilteredGames = filtered;
-                UpdateRowsProjection();
+                if (LibraryCountText != null)
+                    LibraryCountText.Text = filtered.Count == 1 ? "1 game" : $"{filtered.Count} games";
 
-                if (Rows.Count > 0 && GameCards != null)
+                PopulatePortraitCoversAsync(filtered);
+
+                if (_selectedHeroGame != null && filtered.Contains(_selectedHeroGame))
                 {
-                    GameCards.ScrollIntoView(Rows[0]);
+                    SelectHeroGame(_selectedHeroGame);
+                }
+                else
+                {
+                    SelectHeroGame(filtered.FirstOrDefault());
                 }
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameLibraryView] Error applying collection filters: {ex.Message}\n{ex.StackTrace}");
+                Logger.Log($"[GameLibraryView] Error applying collection filters: {ex.Message}");
             }
 
             try
             {
                 UpdateInfoPanel();
             }
-            catch (Exception ex)
-            {
-                Logger.Log($"[GameLibraryView] Error updating info panel after applying filters: {ex.Message}");
-            }
+            catch { }
         }
 
-        // Event Handlers
         private void BackToDashboard_Click(object sender, RoutedEventArgs e)
         {
             WindowNavigator.NavigateToDashboard();
         }
 
+        #endregion
+
+        #region Portrait Strip Scroll & Card Interactions
+
+        private void GameCards_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            var scrollViewer = _cardsScrollViewer ??= FindVisualChild<ScrollViewer>(GameCards);
+            if (scrollViewer == null) return;
+
+            double offset = scrollViewer.HorizontalOffset - (e.Delta * 0.7);
+            scrollViewer.ScrollToHorizontalOffset(Math.Clamp(offset, 0, scrollViewer.ScrollableWidth));
+            e.Handled = true;
+        }
+
+        private void StripScrollLeftBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var scrollViewer = _cardsScrollViewer ??= FindVisualChild<ScrollViewer>(GameCards);
+            if (scrollViewer == null) return;
+            scrollViewer.ScrollToHorizontalOffset(Math.Max(0, scrollViewer.HorizontalOffset - 486));
+        }
+
+        private void StripScrollRightBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var scrollViewer = _cardsScrollViewer ??= FindVisualChild<ScrollViewer>(GameCards);
+            if (scrollViewer == null) return;
+            scrollViewer.ScrollToHorizontalOffset(Math.Min(scrollViewer.ScrollableWidth, scrollViewer.HorizontalOffset + 486));
+        }
+
         private void CancelHoldGesture()
         {
             if (_holdTimer.IsEnabled)
-            {
                 _holdTimer.Stop();
-            }
-            _holdTargetGame = null;
+
             _holdTargetBorder = null;
+            _holdTargetGame = null;
             _isHoldTriggered = false;
-        }
-
-        private void GameCards_ScrollChanged(object sender, ScrollChangedEventArgs e)
-        {
-            if (e.ViewportWidthChange != 0)
-            {
-                UpdateGridColumns();
-            }
-
-            if (e.VerticalChange != 0)
-            {
-                CancelHoldGesture();
-            }
         }
 
         private void GameCard_Unloaded(object sender, RoutedEventArgs e)
         {
-            if (ReferenceEquals(sender, _holdTargetBorder))
-            {
+            if (sender is Border border && ReferenceEquals(border, _holdTargetBorder))
                 CancelHoldGesture();
-            }
         }
 
         private void HoldTimer_Tick(object? sender, EventArgs e)
         {
             _holdTimer.Stop();
 
-            // Guard against recycled containers: verify that border is still loaded and still represents the target game
             if (_holdTargetBorder != null && _holdTargetGame != null)
             {
                 if (!ReferenceEquals(_holdTargetBorder.DataContext, _holdTargetGame) || !_holdTargetBorder.IsLoaded)
@@ -1066,20 +1275,19 @@ namespace SteamPluginManager.Views
                 _isHoldTriggered = true;
                 _holdTargetGame.IsSelected = true;
                 if (!IsSelectionMode)
-                {
                     IsSelectionMode = true;
-                }
+
                 UpdateInfoPanel();
             }
         }
 
-        private void GameCard_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void GameCard_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             _isHoldTriggered = false;
 
             if (sender is Border border && border.DataContext is GameEntry game)
             {
-                // Only start hold timer if not already in selection mode
+                // ponytail: double-click navigation to GameLibraryDetailView temporarily disabled
                 if (!IsSelectionMode)
                 {
                     _holdTargetBorder = border;
@@ -1091,33 +1299,28 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void GameCard_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        private void GameCard_PreviewMouseMove(object sender, MouseEventArgs e)
         {
             if (_holdTimer.IsEnabled && _holdTargetBorder != null)
             {
-                var currentPoint = e.GetPosition(_holdTargetBorder);
-                var diff = currentPoint - _holdStartPoint;
+                var diff = e.GetPosition(_holdTargetBorder) - _holdStartPoint;
                 if (Math.Abs(diff.X) > 8 || Math.Abs(diff.Y) > 8)
-                {
-                    // User moved/dragged mouse away, cancel hold
                     CancelHoldGesture();
-                }
             }
         }
 
-        private void GameCard_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        private void GameCard_MouseLeave(object sender, MouseEventArgs e)
         {
             CancelHoldGesture();
         }
 
-        private void GameCard_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void GameCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
             bool holdTriggered = _isHoldTriggered;
             CancelHoldGesture();
 
             if (holdTriggered)
             {
-                // Hold gesture completed and activated selection mode, suppress regular click
                 e.Handled = true;
                 return;
             }
@@ -1131,7 +1334,7 @@ namespace SteamPluginManager.Views
                 }
                 else
                 {
-                    WindowNavigator.NavigateToGameLibraryDetail(game);
+                    SelectHeroGame(game);
                 }
             }
         }
@@ -1142,25 +1345,22 @@ namespace SteamPluginManager.Views
             UpdateInfoPanel();
         }
 
-        // Activity log removed — keep a no-op method so callers don't need changes
-        public void UpdateActivityLog(string message)
-        {
-            // Intentionally left blank
-        }
+        #endregion
+
+        #region Status & Language Updates
+
+        public void UpdateActivityLog(string message) { }
 
         private void UpdateActionButtons(int selectedCount)
         {
             bool hasSelection = selectedCount > 0;
 
-            // Show/hide contextual action buttons based on selection count
             if (BackupBtn != null) BackupBtn.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
             if (DeleteBtn != null) DeleteBtn.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
-            if (ClearAllBtn != null) ClearAllBtn.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
-
-            // Show Select All only if in selection mode
+            if (ClearAllBtn != null) ClearAllBtn.Visibility = IsSelectionMode ? Visibility.Visible : Visibility.Collapsed;
             if (SelectAllBtn != null) SelectAllBtn.Visibility = IsSelectionMode ? Visibility.Visible : Visibility.Collapsed;
+            if (SelectToggleBtn != null) SelectToggleBtn.Visibility = IsSelectionMode ? Visibility.Collapsed : Visibility.Visible;
 
-            // Temporarily hide global action buttons when selection is active to keep the toolbar clean
             var defaultActionsVisibility = IsSelectionMode ? Visibility.Collapsed : Visibility.Visible;
             if (RefreshBtn != null) RefreshBtn.Visibility = defaultActionsVisibility;
             if (ImportBtn != null) ImportBtn.Visibility = defaultActionsVisibility;
@@ -1173,17 +1373,13 @@ namespace SteamPluginManager.Views
             var selectedCount = _mainWindow.Games.Count(g => g.IsSelected);
             var totalCount = _mainWindow.Games.Count;
 
-            // When all selections are cleared, exit selection mode automatically
             if (autoExitIfEmpty && IsSelectionMode && selectedCount == 0)
             {
                 IsSelectionMode = false;
                 return;
             }
-            
-            // Update selection counter texts with current language
+
             UpdateSelectionCounterText(selectedCount, totalCount);
-            
-            // Update button visibility
             UpdateActionButtons(selectedCount);
         }
 
@@ -1194,9 +1390,8 @@ namespace SteamPluginManager.Views
                 string counterText = string.Format(
                     Application.Current.Resources["GameLibrary.SelectionCounter"]?.ToString() ?? "{0}/{1} games selected",
                     selectedCount,
-                    totalCount
-                );
-                
+                totalCount);
+
                 if (HeaderSelectionCounterText != null)
                     HeaderSelectionCounterText.Text = counterText;
 
@@ -1213,18 +1408,13 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                Logger.Log("[GameLibraryView] Refreshing language UI");
                 LanguageHelper.UpdateAllRegisteredTextBlocks();
-                
-                // Update selection counter with new language
                 if (_mainWindow != null)
                 {
                     var selectedCount = _mainWindow.Games.Count(g => g.IsSelected);
                     var totalCount = _mainWindow.Games.Count;
                     UpdateSelectionCounterText(selectedCount, totalCount);
                 }
-                
-                Logger.Log("[GameLibraryView] Language UI refresh completed");
             }
             catch (Exception ex)
             {
@@ -1232,21 +1422,14 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private ObservableCollection<GameEntry> GetSortedGames(IEnumerable<GameEntry> games)
-        {
-            // Deprecated: Now binding directly to MainWindow.Games collection
-            // This method kept for backward compatibility if needed
-            var sorted = games.OrderBy(g => g.Name ?? "").ToList();
-            return new ObservableCollection<GameEntry>(sorted);
-        }
+        #endregion
+
+        #region Progress Overlays & Drag-Drop Import
 
         private void ShowDeleteProgressOverlay(bool show, string status = "Processing...", string title = "Deleting Games")
         {
             try
             {
-                Logger.Log($"[GameLibraryView] ShowDeleteProgressOverlay called with show={show}, status='{status}', title='{title}'");
-
-                // 1. Unified Modern Global Modal System (OperationProgressModalView)
                 var modal = WindowNavigator.GetProgressModal();
                 if (modal != null)
                 {
@@ -1285,15 +1468,8 @@ namespace SteamPluginManager.Views
                     }
                 }
 
-                // 2. In-view fallback overlay
                 if (DeleteProgressOverlay != null)
-                {
                     DeleteProgressOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                }
-                else if (FindName("DeleteProgressOverlay") is Grid overlayGrid)
-                {
-                    overlayGrid.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                }
 
                 if (show)
                 {
@@ -1303,26 +1479,7 @@ namespace SteamPluginManager.Views
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameLibraryView] Exception in ShowDeleteProgressOverlay: {ex.Message}\n{ex.StackTrace}");
-            }
-        }
-
-        private void UpdateProgressOverlayTitle(string title)
-        {
-            try
-            {
-                if (DeleteProgressTitle != null)
-                {
-                    DeleteProgressTitle.Text = title;
-                }
-                else if (FindName("DeleteProgressTitle") is TextBlock titleText)
-                {
-                    titleText.Text = title;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[GameLibraryView] Error updating progress overlay title: {ex.Message}");
+                Logger.Log($"[GameLibraryView] Exception in ShowDeleteProgressOverlay: {ex.Message}");
             }
         }
 
@@ -1339,13 +1496,7 @@ namespace SteamPluginManager.Views
                 }
 
                 if (DeleteProgressStatus != null)
-                {
                     DeleteProgressStatus.Text = message;
-                }
-                else if (FindName("DeleteProgressStatus") is TextBlock statusText)
-                {
-                    statusText.Text = message;
-                }
             }
             catch (Exception ex)
             {
@@ -1357,9 +1508,6 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                Logger.Log($"[GameLibraryView] ShowImportProgressOverlay called with show={show}, status='{status}'");
-
-                // 1. Unified Modern Global Modal System (OperationProgressModalView)
                 var modal = WindowNavigator.GetProgressModal();
                 if (modal != null)
                 {
@@ -1375,24 +1523,15 @@ namespace SteamPluginManager.Views
                     }
                 }
 
-                // 2. In-view fallback overlay
                 if (ImportProgressOverlay != null)
-                {
                     ImportProgressOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                }
-                else if (FindName("ImportProgressOverlay") is Grid overlayGrid)
-                {
-                    overlayGrid.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                }
 
-                if (show)
-                {
-                    if (ImportProgressStatus != null) ImportProgressStatus.Text = status;
-                }
+                if (show && ImportProgressStatus != null)
+                    ImportProgressStatus.Text = status;
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameLibraryView] Exception in ShowImportProgressOverlay: {ex.Message}\n{ex.StackTrace}");
+                Logger.Log($"[GameLibraryView] Exception in ShowImportProgressOverlay: {ex.Message}");
             }
         }
 
@@ -1409,13 +1548,7 @@ namespace SteamPluginManager.Views
                 }
 
                 if (ImportProgressStatus != null)
-                {
                     ImportProgressStatus.Text = message;
-                }
-                else if (FindName("ImportProgressStatus") is TextBlock statusText)
-                {
-                    statusText.Text = message;
-                }
             }
             catch (Exception ex)
             {
@@ -1423,31 +1556,20 @@ namespace SteamPluginManager.Views
             }
         }
 
-        // Drag & Drop Handlers
         private void UserControl_DragOver(object sender, DragEventArgs e)
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                
-                // Check if files are valid (.lua, .manifest, .zip, .hzbak, or .spmb)
-                bool hasValidFiles = files.Any(f => 
+                bool hasValidFiles = files.Any(f =>
                     f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase) ||
                     f.EndsWith(".manifest", StringComparison.OrdinalIgnoreCase) ||
                     f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
                     f.EndsWith(".hzbak", StringComparison.OrdinalIgnoreCase) ||
                     f.EndsWith(".spmb", StringComparison.OrdinalIgnoreCase));
-                
-                if (hasValidFiles)
-                {
-                    e.Effects = DragDropEffects.Copy;
-                    e.Handled = true;
-                }
-                else
-                {
-                    e.Effects = DragDropEffects.None;
-                    e.Handled = true;
-                }
+
+                e.Effects = hasValidFiles ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Handled = true;
             }
         }
 
@@ -1475,11 +1597,11 @@ namespace SteamPluginManager.Views
             {
                 ShowImportProgressOverlay(true, "Validating dropped files...");
                 UpdateImportProgressStatus("Validating dropped files...", 1);
-                
+
+
                 string steamPath = SteamHelper.GetSteamPath();
                 if (string.IsNullOrEmpty(steamPath))
                 {
-                    UpdateActivityLog("Error: Steam path not found");
                     ModernMessageBox.Show("Steam path not found", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                     ShowImportProgressOverlay(false);
                     return;
@@ -1490,7 +1612,6 @@ namespace SteamPluginManager.Views
                 string depotCachePath = Path.Combine(steamPath, "depotcache");
                 string depotCachePathOld = Path.Combine(steamPath, "config", "depotcache");
 
-                // Ensure directories exist
                 Directory.CreateDirectory(pluginPath);
                 Directory.CreateDirectory(luaPath);
                 Directory.CreateDirectory(depotCachePath);
@@ -1514,48 +1635,33 @@ namespace SteamPluginManager.Views
                                     pFiles.Add(Path.GetFileName(file));
                                     sCount++;
                                 }
-                                else
-                                {
-                                    fCount++;
-                                }
+                                else fCount++;
                             }
                             else if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                             {
                                 Dispatcher.Invoke(() => UpdateImportProgressStatus($"Extracting archive: {Path.GetFileName(file)}...", 2));
-                                // Extract zip and process contents
                                 if (ProcessZipFile(file, pluginPath, luaPath, depotCachePath, depotCachePathOld))
                                 {
                                     pFiles.Add(Path.GetFileName(file));
                                     sCount++;
                                 }
-                                else
-                                {
-                                    fCount++;
-                                }
+                                else fCount++;
                             }
                             else if (file.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
                             {
                                 Dispatcher.Invoke(() => UpdateImportProgressStatus($"Deploying: {Path.GetFileName(file)}...", 3));
-                                // Copy .lua file to both stplug-in and lua folders
-                                string destPath = Path.Combine(pluginPath, Path.GetFileName(file));
-                                string destLuaPath = Path.Combine(luaPath, Path.GetFileName(file));
-                                File.Copy(file, destPath, true);
-                                File.Copy(file, destLuaPath, true);
+                                File.Copy(file, Path.Combine(pluginPath, Path.GetFileName(file)), true);
+                                File.Copy(file, Path.Combine(luaPath, Path.GetFileName(file)), true);
                                 pFiles.Add(Path.GetFileName(file));
                                 sCount++;
-                                Logger.Log($"[GameLibraryView] Copied .lua file: {Path.GetFileName(file)} → {pluginPath} and {luaPath}");
                             }
                             else if (file.EndsWith(".manifest", StringComparison.OrdinalIgnoreCase))
                             {
                                 Dispatcher.Invoke(() => UpdateImportProgressStatus($"Deploying: {Path.GetFileName(file)}...", 3));
-                                // Copy .manifest file to both depotcache paths
-                                string destPath = Path.Combine(depotCachePath, Path.GetFileName(file));
-                                string destPathOld = Path.Combine(depotCachePathOld, Path.GetFileName(file));
-                                File.Copy(file, destPath, true);
-                                File.Copy(file, destPathOld, true);
+                                File.Copy(file, Path.Combine(depotCachePath, Path.GetFileName(file)), true);
+                                File.Copy(file, Path.Combine(depotCachePathOld, Path.GetFileName(file)), true);
                                 pFiles.Add(Path.GetFileName(file));
                                 sCount++;
-                                Logger.Log($"[GameLibraryView] Copied .manifest file: {Path.GetFileName(file)} → {destPath} and {destPathOld}");
                             }
                         }
                         catch (Exception ex)
@@ -1568,33 +1674,21 @@ namespace SteamPluginManager.Views
                     return (sCount, fCount, pFiles);
                 });
 
-                // Refresh the game library
                 UpdateImportProgressStatus("Refreshing library...", 4);
-                
-                // Reload games from file system and refresh view respecting filters
-                Logger.Log("[GameLibraryView] Triggering UI refresh after file drop import");
                 await RefreshAsync();
-
-                // Show results
                 ShowImportProgressOverlay(false);
-                
+
                 if (failureCount == 0 && successCount > 0)
                 {
-                    string message = $"✓ Successfully processed {successCount} file(s):\n" + 
-                                   string.Join("\n", processedFiles.Select(f => $"  • {f}"));
-                    UpdateActivityLog($"Imported {successCount} file(s)");
+                    string message = "Successfully processed " + successCount + " file(s):\n" +
+                                     string.Join("\n", processedFiles.Select(f => $"  • {f}"));
                     ModernMessageBox.Show(message, "Success", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 else if (failureCount > 0)
                 {
-                    UpdateActivityLog($"Import failed: {failureCount} file(s) could not be processed");
                     ModernMessageBox.Show(
                         $"Operation failed: {failureCount} file(s) could not be processed.\n\n" +
-                        $"Valid files must be:\n" +
-                        $"  • .lua files\n" +
-                        $"  • .manifest files\n" +
-                        $"  • .zip files (containing only .lua and/or .manifest files)\n" +
-                        $"  • .hzbak / .spmb backup files",
+                        "Valid files must be .lua, .manifest, .zip, .hzbak, or .spmb files.",
                         "Operation Failed",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
@@ -1602,7 +1696,7 @@ namespace SteamPluginManager.Views
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameLibraryView] Exception in ProcessDroppedFiles: {ex.Message}\n{ex.StackTrace}");
+                Logger.Log($"[GameLibraryView] Exception in ProcessDroppedFiles: {ex.Message}");
                 ShowImportProgressOverlay(false);
                 ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
@@ -1617,56 +1711,35 @@ namespace SteamPluginManager.Views
 
                 try
                 {
-                    // Extract zip file
                     ZipFile.ExtractToDirectory(zipFilePath, tempExtractPath);
-                    Logger.Log($"[GameLibraryView] Extracted zip file to: {tempExtractPath}");
-
-                    // Find and process .lua and .manifest files
                     var luaFiles = Directory.GetFiles(tempExtractPath, "*.lua", SearchOption.AllDirectories);
                     var manifestFiles = Directory.GetFiles(tempExtractPath, "*.manifest", SearchOption.AllDirectories);
 
                     if (luaFiles.Length == 0 && manifestFiles.Length == 0)
-                    {
-                        Logger.Log($"[GameLibraryView] Zip file contains no .lua or .manifest files");
                         return false;
-                    }
 
-                    // Copy .lua files
                     foreach (var luaFile in luaFiles)
                     {
-                        string destPath = Path.Combine(pluginPath, Path.GetFileName(luaFile));
-                        string destLuaPath = Path.Combine(luaPath, Path.GetFileName(luaFile));
-                        File.Copy(luaFile, destPath, true);
-                        File.Copy(luaFile, destLuaPath, true);
-                        Logger.Log($"[GameLibraryView] Extracted and copied .lua file: {Path.GetFileName(luaFile)} → {pluginPath} and {luaPath}");
+                        File.Copy(luaFile, Path.Combine(pluginPath, Path.GetFileName(luaFile)), true);
+                        File.Copy(luaFile, Path.Combine(luaPath, Path.GetFileName(luaFile)), true);
                     }
 
-                    // Copy .manifest files to both paths
                     foreach (var manifestFile in manifestFiles)
                     {
-                        string destPath = Path.Combine(depotCachePath, Path.GetFileName(manifestFile));
-                        string destPathOld = Path.Combine(depotCachePathOld, Path.GetFileName(manifestFile));
-                        File.Copy(manifestFile, destPath, true);
-                        File.Copy(manifestFile, destPathOld, true);
-                        Logger.Log($"[GameLibraryView] Extracted and copied .manifest file: {Path.GetFileName(manifestFile)} → {destPath} and {destPathOld}");
+                        File.Copy(manifestFile, Path.Combine(depotCachePath, Path.GetFileName(manifestFile)), true);
+                        File.Copy(manifestFile, Path.Combine(depotCachePathOld, Path.GetFileName(manifestFile)), true);
                     }
 
                     return true;
                 }
                 finally
                 {
-                    // Clean up temp directory
                     try
                     {
                         if (Directory.Exists(tempExtractPath))
-                        {
                             Directory.Delete(tempExtractPath, true);
-                        }
                     }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[GameLibraryView] Warning: Failed to clean up temp directory: {ex.Message}");
-                    }
+                    catch { }
                 }
             }
             catch (Exception ex)
@@ -1676,102 +1749,6 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void UpdateRowsProjection()
-        {
-            if (_mainWindow?.Games == null)
-            {
-                PaginationFooter?.UpdatePage(0, 0, _pageSize, "games");
-                if (Rows.Count > 0)
-                {
-                    CancelHoldGesture();
-                    Rows.Clear();
-                    _lastProjectedItems = null;
-                    _projectedColumnCount = 0;
-                }
-                return;
-            }
-
-            try
-            {
-                var currentFiltered = _lastFilteredGames;
-                int totalPages = Math.Max(1, (int)Math.Ceiling((double)currentFiltered.Count / _pageSize));
-                _currentPage = Math.Clamp(_currentPage, 0, totalPages - 1);
-                var pageItems = currentFiltered
-                    .Skip(_currentPage * _pageSize)
-                    .Take(_pageSize)
-                    .ToList();
-
-                PaginationFooter.UpdatePage(_currentPage, currentFiltered.Count, _pageSize, "games");
-
-                if (ColumnCount == _projectedColumnCount && !HasSequenceChanged(pageItems))
-                {
-                    return;
-                }
-
-                CancelHoldGesture();
-
-                int columns = Math.Max(1, ColumnCount);
-                int totalCount = pageItems.Count;
-                int rowIndex = 0;
-                var newRows = new List<GameRow>((totalCount + columns - 1) / columns);
-
-                for (int i = 0; i < pageItems.Count; i += columns)
-                {
-                    int count = Math.Min(columns, pageItems.Count - i);
-                    var rowItems = new GameEntry[count];
-                    for (int j = 0; j < count; j++)
-                    {
-                        rowItems[j] = pageItems[i + j];
-                    }
-                    newRows.Add(new GameRow(rowIndex++, rowItems, columns));
-                }
-
-                Rows.Clear();
-                foreach (var row in newRows)
-                {
-                    Rows.Add(row);
-                }
-
-                _projectedColumnCount = ColumnCount;
-                _lastProjectedItems = pageItems;
-                Logger.Log($"[GameLibraryView] Rows projection updated: {Rows.Count} rows ({totalCount} of {currentFiltered.Count} games, {columns} cols)");
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[GameLibraryView] Error updating rows projection: {ex.Message}");
-            }
-        }
-
-        private bool HasSequenceChanged(IReadOnlyList<GameEntry> currentFiltered)
-        {
-            if (_lastProjectedItems == null || _lastProjectedItems.Count != currentFiltered.Count)
-                return true;
-
-            for (int i = 0; i < currentFiltered.Count; i++)
-            {
-                if (!ReferenceEquals(_lastProjectedItems[i], currentFiltered[i]))
-                    return true;
-            }
-            return false;
-        }
-    }
-
-    public sealed class GameRow
-    {
-        public int RowIndex { get; }
-        public IReadOnlyList<GameEntry> Items { get; }
-        public int Columns { get; }
-
-        public GameRow(int rowIndex, IReadOnlyList<GameEntry> items, int columns = 3)
-        {
-            RowIndex = rowIndex;
-            Items = items ?? Array.Empty<GameEntry>();
-            Columns = columns;
-        }
-
-        public override string ToString() => $"GameRow {RowIndex} ({Items.Count} items, {Columns} cols)";
+        #endregion
     }
 }
-
-
-

@@ -61,8 +61,11 @@ namespace SteamPluginManager.Helpers
             // 3. Stale event check: verify the failed image still corresponds to the current DataContext
             if (image.DataContext is GameEntry game)
             {
-                if (!string.Equals(game.ScreenshotUrl, url, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(game.ScreenshotUrl, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+                    bool matchesScreenshot = string.Equals(game.ScreenshotUrl, url, StringComparison.OrdinalIgnoreCase) ||
+                                             string.Equals(game.ScreenshotUrl, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+                bool matchesPortrait = string.Equals(game.PortraitUrl, url, StringComparison.OrdinalIgnoreCase) ||
+                                       string.Equals(game.PortraitUrl, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+                if (!matchesScreenshot && !matchesPortrait)
                 {
                     // Stale failure event: image or game has already updated to a newer source. Do not clear!
                     return;

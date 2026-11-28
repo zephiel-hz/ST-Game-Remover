@@ -41,12 +41,12 @@
             </Setter>
         </Style>
 
-        <!-- Modern Manifest Card Style (Optimized: Hardware Accelerated, No Blur Shader Overhead) -->
+        <!-- Modern Manifest Card Style (Reference Portrait/Cinema Card) -->
         <Style x:Key="ManifestCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Margin" Value="0"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -148,15 +148,15 @@
             </Setter>
         </Style>
 
-        <!-- Modern Search Box -->
+        <!-- Modern Search Box (Reference Image 2 Full-Width Pill) -->
         <Style x:Key="ManifestSearchBoxStyle" TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Padding" Value="30,0,12,0"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Padding" Value="38,0,4,0"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -167,9 +167,16 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4"
+                                CornerRadius="10"
                                 SnapsToDevicePixels="True">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ScrollViewer x:Name="PART_ContentHost" Grid.Column="0" Margin="0" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Style="{StaticResource ClearSearchButtonStyle}"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -365,98 +372,110 @@
             <TextBlock x:Name="DebugInfo" Text="DEBUG" Foreground="White" FontSize="12"/>
         </Border>
 
+        <!-- Subtle Top-Left Warm Ambient Glow (Reference Image 2/7/8) -->
+        <Border Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False">
+            <Border.Background>
+                <RadialGradientBrush GradientOrigin="0.05,0.0" Center="0.05,0.0" RadiusX="0.65" RadiusY="0.55">
+                    <GradientStop Color="#26F97316" Offset="0.0"/>
+                    <GradientStop Color="#0AF97316" Offset="0.45"/>
+                    <GradientStop Color="#00000000" Offset="1.0"/>
+                </RadialGradientBrush>
+            </Border.Background>
+        </Border>
+
         <!-- Main Content Area -->
-        <Grid Grid.Row="1" Margin="14,12,14,14">
+        <Grid Grid.Row="1" Margin="28,20,28,16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Command & Filter Bar -->
-            <Border Grid.Row="0" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,10">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Search & Filter Command Bar -->
+            <Grid Grid.Row="0" Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-                    <!-- SearchBox with Placeholder -->
-                    <Grid Grid.Column="0">
-                        <TextBox x:Name="SearchBox"
-                                 Style="{StaticResource ManifestSearchBoxStyle}"
-                                 VerticalAlignment="Center" 
-                                 Margin="0,0,10,0"/>
-                        <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Search games, DLCs, or App IDs..." Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="{x:Null}">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- Category Filter Dropdown -->
-                    <ComboBox Grid.Column="1" x:Name="CategoryFilterComboBox" Width="170" Height="36"
-                              Style="{StaticResource ManifestComboBoxStyle}"
-                              VerticalAlignment="Center" Margin="0,0,8,0"
-                              SelectionChanged="CategoryFilterComboBox_SelectionChanged">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-
-                    <!-- Sort Dropdown -->
-                    <ComboBox Grid.Column="2" x:Name="SortComboBox" Width="130" Height="36"
-                              Style="{StaticResource ManifestComboBoxStyle}"
-                              VerticalAlignment="Center" Margin="0,0,8,0"
-                              SelectionChanged="SortComboBox_SelectionChanged">
-                        <ComboBoxItem Content="Name A-Z" Tag="NameAsc"/>
-                        <ComboBoxItem Content="Name Z-A" Tag="NameDesc"/>
-                        <ComboBoxItem Content="Newest First" Tag="DateDesc"/>
-                        <ComboBoxItem Content="Oldest First" Tag="DateAsc"/>
-                        <ComboBoxItem Content="Category A-Z" Tag="CategoryAsc"/>
-                        <ComboBoxItem Content="Category Z-A" Tag="CategoryDesc"/>
-                    </ComboBox>
-
-                    <!-- Action Buttons -->
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="RefreshButton" Width="36" Height="36" Click="Refresh_Click" Margin="0,0,6,0"
-                                Style="{StaticResource RoundedButtonStyle}"
-                                ToolTip="Refresh Manifests">
-                            <TextBlock x:Name="RefreshText" Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="RequestButton" Width="36" Height="36" Click="RequestButton_Click"
-                                Style="{StaticResource RoundedButtonStyle}"
-                                Background="{DynamicResource AccentBrush}"
-                                BorderThickness="0"
-                                ToolTip="Request New Manifest">
-                            <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                        </Button>
-                        <!-- Hidden Preserved Controls for Code-behind Compatibility -->
-                        <StackPanel Visibility="Collapsed">
-                            <StackPanel x:Name="CategoryTabs"/>
-                            <Button x:Name="BackButton" Click="BackToDashboard_Click">
-                                <TextBlock x:Name="BackButtonText" Text="Back"/>
-                            </Button>
-                        </StackPanel>
+                <!-- SearchBox with Placeholder -->
+                <Grid Grid.Column="0">
+                    <TextBox x:Name="SearchBox"
+                             Style="{StaticResource ManifestSearchBoxStyle}"
+                             VerticalAlignment="Center" 
+                             Margin="0,0,10,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Search for a game by name, DLC, or App ID..." Foreground="{DynamicResource MutedForegroundBrush}" FontSize="13" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </Grid>
-            </Border>
+
+                <!-- Category Filter Dropdown -->
+                <ComboBox Grid.Column="1" x:Name="CategoryFilterComboBox" Width="170" Height="42"
+                          Style="{StaticResource ManifestComboBoxStyle}"
+                          VerticalAlignment="Center" Margin="0,0,8,0"
+                          SelectionChanged="CategoryFilterComboBox_SelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <!-- Sort Dropdown -->
+                <ComboBox Grid.Column="2" x:Name="SortComboBox" Width="140" Height="42"
+                          Style="{StaticResource ManifestComboBoxStyle}"
+                          VerticalAlignment="Center" Margin="0,0,8,0"
+                          SelectionChanged="SortComboBox_SelectionChanged">
+                    <ComboBoxItem Content="Name A-Z" Tag="NameAsc"/>
+                    <ComboBoxItem Content="Name Z-A" Tag="NameDesc"/>
+                    <ComboBoxItem Content="Newest First" Tag="DateDesc"/>
+                    <ComboBoxItem Content="Oldest First" Tag="DateAsc"/>
+                    <ComboBoxItem Content="Category A-Z" Tag="CategoryAsc"/>
+                    <ComboBoxItem Content="Category Z-A" Tag="CategoryDesc"/>
+                </ComboBox>
+
+                <!-- Action Buttons -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RefreshButton" Width="42" Height="42" Click="Refresh_Click" Margin="0,0,8,0"
+                            Style="{StaticResource RoundedButtonStyle}"
+                            ToolTip="Refresh Manifests">
+                        <Path Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource ForegroundBrush}" Data="{StaticResource IconGeometry.Refresh}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Button>
+                    <Button x:Name="RequestButton" Height="42" Padding="14,0" Click="RequestButton_Click"
+                            Style="{StaticResource RoundedButtonStyle}"
+                            Background="{DynamicResource AccentCtaBrush}"
+                            BorderThickness="0"
+                            ToolTip="Request New Manifest">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Request" FontSize="12" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <!-- Hidden Preserved Controls for Code-behind Compatibility -->
+                    <StackPanel Visibility="Collapsed">
+                        <StackPanel x:Name="CategoryTabs"/>
+                        <Button x:Name="BackButton" Click="BackToDashboard_Click">
+                            <TextBlock x:Name="BackButtonText" Text="Back"/>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
 
             <!-- Cards & Pagination Area -->
             <Grid Grid.Row="1">
@@ -476,49 +495,38 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Style="{StaticResource ManifestCardStyle}" ClipToBounds="True" MinWidth="180" Height="276" MouseLeftButtonUp="FileCard_MouseLeftButtonUp" Cursor="Hand" x:Name="CardBorder" Loaded="CardBorder_Loaded" Unloaded="CardBorder_Unloaded" Margin="0,0,14,14">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="134"/>
-                                            <RowDefinition Height="*"/>
-                                        </Grid.RowDefinitions>
-
-                                        <!-- Thumbnail Image Area -->
-                                        <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="7,7,0,0" ClipToBounds="True" Loaded="ThumbnailBorder_Loaded" SizeChanged="ThumbnailBorder_SizeChanged">
-                                            <Grid>
-                                                <!-- Fallback Placeholder Icon -->
-                                                <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="40" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.25"/>
-                                                <!-- Game Thumbnail Image (Loaded via Code-Behind with 280px decode width) -->
-                                                <Image x:Name="ThumbnailImage"
-                                                       Stretch="UniformToFill"
-                                                       RenderOptions.BitmapScalingMode="Linear"
-                                                       VerticalAlignment="Stretch"
-                                                       HorizontalAlignment="Stretch"/>
-                                            </Grid>
-                                        </Border>
-
-                                        <!-- Game Information -->
-                                        <StackPanel Grid.Row="1" VerticalAlignment="Top" Margin="12,10,12,10">
-                                            <!-- Game Name -->
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ForegroundBrush}" FontSize="12.5" Margin="0,0,0,6" MaxHeight="34"/>
-
-                                            <!-- Badges Row -->
-                                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                                <!-- Genre Badge -->
-                                                <Border Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,5,3" HorizontalAlignment="Left" Visibility="{Binding GenreBadgeDisplay, Converter={StaticResource StringToVisibilityConverter}}">
-                                                    <TextBlock Text="{Binding GenreBadgeDisplay}" FontSize="9" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-
-                                                <!-- Download Count Badge -->
-                                                <Border Background="#2010B981" BorderBrush="#3010B981" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,0,3" HorizontalAlignment="Left">
-                                                    <TextBlock Text="{Binding DownloadCountDisplay, StringFormat='Downloads: {0}'}" FontSize="9" Foreground="{DynamicResource SuccessButtonBrush}" FontWeight="SemiBold"/>
-                                                </Border>
-                                            </WrapPanel>
-
-                                            <!-- App ID -->
-                                            <TextBlock Text="{Binding AppId, StringFormat='ID: {0}'}" FontSize="10" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </Grid>
+                                <Border Style="{StaticResource ManifestCardStyle}" CornerRadius="12" ClipToBounds="True" MinWidth="165" Height="255" Margin="0,0,14,14" MouseLeftButtonUp="FileCard_MouseLeftButtonUp" Cursor="Hand" x:Name="CardBorder" Loaded="CardBorder_Loaded" Unloaded="CardBorder_Unloaded" ToolTip="{Binding Name}">
+                                    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="11" ClipToBounds="True" Loaded="ThumbnailBorder_Loaded" SizeChanged="ThumbnailBorder_SizeChanged">
+                                        <Grid>
+                                            <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="40" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.25"/>
+                                            <Image x:Name="ThumbnailImage"
+                                                   Stretch="UniformToFill"
+                                                   RenderOptions.BitmapScalingMode="Linear"
+                                                   VerticalAlignment="Stretch"
+                                                   HorizontalAlignment="Stretch"/>
+                                            <Border VerticalAlignment="Bottom" Height="76" IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                        <GradientStop Color="#0007080C" Offset="0"/>
+                                                        <GradientStop Color="#CC07080C" Offset="0.65"/>
+                                                        <GradientStop Color="#F207080C" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <TextBlock Text="{Binding Name}"
+                                                       FontWeight="Bold"
+                                                       FontSize="12.5"
+                                                       Foreground="White"
+                                                       TextAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxHeight="42"
+                                                       VerticalAlignment="Bottom"
+                                                       HorizontalAlignment="Center"
+                                                       Margin="10,0,10,12"
+                                                       IsHitTestVisible="False"/>
+                                        </Grid>
+                                    </Border>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

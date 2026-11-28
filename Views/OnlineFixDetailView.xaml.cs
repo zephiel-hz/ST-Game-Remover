@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using SteamPluginManager.Models;
+using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Steam;
 using SteamPluginManager.UI.Dialogs;
 
@@ -22,7 +23,7 @@ namespace SteamPluginManager.Views
         private OnlineFixFile? _currentFile;
         private System.Windows.Threading.DispatcherTimer? _validationMonitorTimer;
         private bool _isActionInProgress = false;
-        
+
         public OnlineFixDetailView()
         {
             try
@@ -95,18 +96,18 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (FindName("BackButton") is Button backBtn)
-                {
-                    backBtn.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
-                }
-                if (FindName("DetailContentPanel") is StackPanel contentPanel)
-                {
-                    contentPanel.Margin = isCompact ? new Thickness(14, 12, 14, 16) : new Thickness(24, 20, 24, 24);
-                }
-                if (FindName("ThumbnailBorder") is Border thumbBorder)
-                {
-                    thumbBorder.MaxHeight = isCompact ? 170 : 320;
-                }
+                    if (FindName("HeroContentGrid") is Grid heroGrid)
+                    {
+                        heroGrid.Margin = isCompact ? new Thickness(24, 90, 24, 22) : new Thickness(44, 108, 44, 28);
+                    }
+                    if (FindName("DetailContentPanel") is Grid contentGrid)
+                    {
+                        contentGrid.Margin = isCompact ? new Thickness(24, 18, 24, 28) : new Thickness(44, 24, 44, 44);
+                    }
+                    if (FindName("ThumbnailBorder") is Grid thumbBorder)
+                    {
+                        thumbBorder.MinHeight = isCompact ? 340 : 430;
+                    }
             }
             catch
             {
@@ -127,10 +128,10 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (FindName("AddToLibraryButtonText") is TextBlock addText)
-                    addText.Text = "Apply Online Fix";
-                else if (FindName("AddToLibraryButton") is Button addToLibraryButton)
-                    addToLibraryButton.Content = "Apply Online Fix";
+                if (FindName("AddToLibraryButton") is Button addToLibraryButton)
+                    addToLibraryButton.Content = "APPLY ONLINE FIX";
+                if (FindName("RestoreGameButton") is Button restoreBtn)
+                    restoreBtn.Content = "RESTORE ORIGINAL";
             }
             catch
             {
@@ -147,18 +148,130 @@ namespace SteamPluginManager.Views
                     ModernMessageBox.Show("No file selected", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                     return;
                 }
+
                 _ = LoadBannerAsync();
+                _ = LoadTutorialDetailsAsync();
+
+                string displayName = string.IsNullOrWhiteSpace(_currentFile.Name) ? "Unknown Fix" : _currentFile.Name.Trim();
+
                 if (FindName("GameNameDetail") is TextBlock gameNameDetail)
-                    gameNameDetail.Text = _currentFile.Name ?? "Unknown Fix";
+                gameNameDetail.Text = displayName.ToUpperInvariant();
+
+                if (FindName("HeroCategoryBadge") is TextBlock heroBadge)
+                    heroBadge.Text = $"{displayName.ToUpperInvariant()} · ONLINEFIX";
+
+                if (FindName("CategoryPillText") is TextBlock catPill)
+                    catPill.Text = "ONLINEFIX";
+
+                if (FindName("CategoryDetail") is TextBlock categoryDetail)
+                    categoryDetail.Text = "ONLINEFIX";
+
+                if (FindName("AppIdVerticalBadge") is TextBlock appIdBadge)
+                {
+                    if (_currentFile.AppId.HasValue && _currentFile.AppId.Value > 0)
+                    {
+                        appIdBadge.Text = $"APP {_currentFile.AppId.Value}";
+                        appIdBadge.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        appIdBadge.Visibility = Visibility.Collapsed;
+                    }
+                }
+
                 if (FindName("GenreDetail") is TextBlock genreDetail)
-                    genreDetail.Text = _currentFile.Genre ?? "N/A";
+                {
+                    bool hasGenre = !string.IsNullOrWhiteSpace(_currentFile.Genre);
+                    genreDetail.Text = hasGenre ? _currentFile.Genre : "—";
+                    if (FindName("GenreRowPanel") is FrameworkElement genreRow)
+                        genreRow.Visibility = hasGenre ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                if (FindName("FileSizePillText") is TextBlock sizePill &&
+                    FindName("FileSizePillBorder") is FrameworkElement sizeBorder)
+                {
+                    if (!string.IsNullOrWhiteSpace(_currentFile.FileSize))
+                    {
+                        sizePill.Text = _currentFile.FileSize.ToUpperInvariant();
+                        sizeBorder.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        sizeBorder.Visibility = Visibility.Collapsed;
+                    }
+                }
+
+                bool hasVersion = !string.IsNullOrWhiteSpace(_currentFile.Version);
+                if (FindName("VersionPillText") is TextBlock verPill &&
+                    FindName("VersionPillBorder") is FrameworkElement verPillBorder)
+                {
+                    verPill.Text = hasVersion ? $"V{_currentFile.Version.Trim().TrimStart('v', 'V').ToUpperInvariant()}" : string.Empty;
+                    verPillBorder.Visibility = hasVersion ? Visibility.Visible : Visibility.Collapsed;
+                }
+                if (FindName("VersionDetail") is TextBlock verDetail &&
+                    FindName("VersionRowPanel") is FrameworkElement verRow)
+                {
+                    verDetail.Text = hasVersion ? _currentFile.Version : string.Empty;
+                    verRow.Visibility = hasVersion ? Visibility.Visible : Visibility.Collapsed;
+                }
+
                 if (FindName("DescriptionDetail") is TextBlock descriptionDetail)
-                    descriptionDetail.Text = _currentFile.Description ?? "No description available";
+                {
+                    descriptionDetail.Text = !string.IsNullOrWhiteSpace(_currentFile.Description)
+                        ? _currentFile.Description
+                        : "Select APPLY ONLINE FIX to download and deploy the multiplayer fix files into your game directory.";
+                }
+
                 UpdateAddToLibraryButton();
             }
             catch
             {
                 ModernMessageBox.Show($"Error displaying details.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async Task LoadTutorialDetailsAsync()
+        {
+            try
+            {
+                if (_currentFile?.AppId is not int appId || appId <= 0)
+                    return;
+
+                var tutorial = await CustomLaunchTutorialService.GetTutorialForAppAsync(appId, "ONLINEFIX");
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (FindName("LaunchModePillBorder") is FrameworkElement modePill &&
+                        FindName("LaunchModePillText") is TextBlock modeText)
+                    {
+                        modeText.Text = tutorial != null && !string.IsNullOrWhiteSpace(tutorial.RecommendedExecutable)
+                            ? "CUSTOM EXE LAUNCH"
+                            : "STEAM LAUNCH";
+                        modePill.Visibility = Visibility.Visible;
+                    }
+
+                    if (tutorial == null) return;
+
+                    if (FindName("ExecutableRowPanel") is FrameworkElement exeRow &&
+                        FindName("ExecutableDetail") is TextBlock exeDetail &&
+                        !string.IsNullOrWhiteSpace(tutorial.RecommendedExecutable))
+                    {
+                        exeDetail.Text = string.IsNullOrWhiteSpace(tutorial.RecommendedArguments)
+                            ? tutorial.RecommendedExecutable
+                            : $"{tutorial.RecommendedExecutable} {tutorial.RecommendedArguments}";
+                        exeRow.Visibility = Visibility.Visible;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(_currentFile?.Description) &&
+                        !string.IsNullOrWhiteSpace(tutorial.Notes) &&
+                        FindName("DescriptionDetail") is TextBlock descText)
+                    {
+                        descText.Text = tutorial.Notes;
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[OnlineFixDetailView] LoadTutorialDetailsAsync notice: {ex.Message}");
             }
         }
 
@@ -169,32 +282,16 @@ namespace SteamPluginManager.Views
                 if (_currentFile == null)
                     return;
 
-                if (FindName("AddToLibraryButtonText") is TextBlock addText)
-                {
-                    addText.Text = "Apply Online Fix";
-                }
-                else if (FindName("AddToLibraryButton") is Button addBtn)
-                {
-                    addBtn.Content = "Apply Online Fix";
-                }
-
                 if (FindName("AddToLibraryButton") is Button btn)
                 {
+                    btn.Content = "APPLY ONLINE FIX";
                     btn.IsEnabled = true;
                     btn.ToolTip = null;
                 }
 
-                if (FindName("RestoreGameButtonText") is TextBlock restoreText)
-                {
-                    restoreText.Text = "Restore Original Game";
-                }
-                else if (FindName("RestoreGameButton") is Button restoreBtn)
-                {
-                    restoreBtn.Content = "Restore Original Game";
-                }
-
                 if (FindName("RestoreGameButton") is Button rBtn)
                 {
+                    rBtn.Content = "RESTORE ORIGINAL";
                     rBtn.IsEnabled = true;
                     rBtn.ToolTip = null;
                 }
@@ -216,7 +313,6 @@ namespace SteamPluginManager.Views
 
                 if (isCurrentlyValidating)
                 {
-                    // Hide both buttons while validating so only the validation status badge is displayed
                     if (FindName("AddToLibraryButton") is Button addBtn)
                     {
                         addBtn.Visibility = Visibility.Collapsed;
@@ -238,33 +334,24 @@ namespace SteamPluginManager.Views
                 }
                 else
                 {
-                    // Hide validation status badge
                     if (FindName("ValidationStatusBadge") is Border badge)
                     {
                         badge.Visibility = Visibility.Collapsed;
                     }
 
-                    // Show both buttons and ensure they are active
                     if (FindName("AddToLibraryButton") is Button addBtn)
                     {
                         addBtn.Visibility = Visibility.Visible;
                         addBtn.IsEnabled = true;
+                        addBtn.Content = "APPLY ONLINE FIX";
                         addBtn.ToolTip = null;
-                    }
-
-                    if (FindName("AddToLibraryButtonText") is TextBlock addText)
-                    {
-                        addText.Text = "Apply Online Fix";
-                    }
-                    else if (FindName("AddToLibraryButton") is Button addBtnFallback && addBtnFallback.Content is string)
-                    {
-                        addBtnFallback.Content = "Apply Online Fix";
                     }
 
                     if (FindName("RestoreGameButton") is Button restoreBtn)
                     {
                         restoreBtn.Visibility = Visibility.Visible;
                         restoreBtn.IsEnabled = true;
+                        restoreBtn.Content = "RESTORE ORIGINAL";
                         restoreBtn.ToolTip = null;
                     }
                 }
@@ -333,14 +420,14 @@ namespace SteamPluginManager.Views
                         progressBar.Value = 0;
                         progressBar.IsIndeterminate = true;
                     }
-                    
+
                     // Reset result notification and steps panel
                     if (FindName("ResultNotification") is Border resultBorder)
                         resultBorder.Visibility = Visibility.Collapsed;
-                    
+
                     if (FindName("StepsPanel") is StackPanel stepsPanel)
                         stepsPanel.Visibility = Visibility.Visible;
-                    
+
                     // Reset all step icons to initial state
                     UpdateProgressStep(1);
                 }
@@ -1150,7 +1237,7 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                WindowNavigator.NavigateToOnlineFix();
+                WindowNavigator.NavigateBackFromOnlineFixDetail();
             }
             catch
             {
@@ -1162,303 +1249,58 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (_currentFile == null)
-                {
-                    Logger.Log("[OnlineFixDetailView] CurrentFile is null");
-                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                        thumbnailBorder.Visibility = Visibility.Collapsed;
-                    return;
-                }
-
-                if (_currentFile.AppId == null || _currentFile.AppId == 0)
-                {
-                    Logger.Log($"[OnlineFixDetailView] Invalid AppId: {_currentFile.AppId}");
-                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                        thumbnailBorder.Visibility = Visibility.Collapsed;
-                    return;
-                }
-
-                Logger.Log($"[OnlineFixDetailView] Starting banner load for AppID: {_currentFile.AppId}");
-
-                string cacheFileName = $"{_currentFile.AppId}_detail.jpg";
-                string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-
-                if (File.Exists(cachedPath))
-                {
-                    try
-                    {
-                        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                        bitmap.UriSource = new Uri(cachedPath, UriKind.Absolute);
-                        bitmap.EndInit();
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            if (FindName("GameThumbnail") is Image thumbnailImg)
-                            {
-                                thumbnailImg.Source = bitmap;
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                {
-                                    thumbnailBorder.Visibility = Visibility.Visible;
-                                    Logger.Log($"[OnlineFixDetailView] ✓ Loaded detail image from cache: {cachedPath}");
-                                }
-                            }
-                        });
-
+                    if (_currentFile?.AppId == null || _currentFile.AppId <= 0)
                         return;
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[OnlineFixDetailView] Failed to load cached detail image: {ex.Message}");
-                    }
-                }
 
-                Logger.Log($"[OnlineFixDetailView] Detail cache miss, fetching high-resolution image for AppID: {_currentFile.AppId}");
+                int appId = _currentFile.AppId.Value;
+                var (cachedHero, cachedLogo) = SharedHttpClient.TryGetCachedHeroAndLogoPaths(appId, _thumbnailCacheFolder);
 
-                string[] bannerFormats = new[]
-                {
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_1840x620.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_920x430.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_616x353.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/capsule_467x181.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/capsule.jpg"
-                };
+                if (cachedHero != null)
+                    ApplyHeroImageFromFile(cachedHero, "GameThumbnail");
+                if (cachedLogo != null)
+                    ApplyHeroImageFromFile(cachedLogo, "GameLogo", showElement: true);
 
-                var httpClient = SharedHttpClient.Instance;
-                if (!httpClient.DefaultRequestHeaders.Contains("User-Agent"))
-                {
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0");
-                }
+                if (cachedHero != null && cachedLogo != null)
+                    return;
 
-                byte[]? imageData = null;
+                        var (heroPath, logoPath) = await SharedHttpClient.EnsureHeroAndLogoCachedAsync(appId, _thumbnailCacheFolder);
+                        if (_currentFile?.AppId != appId)
+                            return;
 
-                foreach (var bannerUrl in bannerFormats)
-                {
-                    try
-                    {
-                        Logger.Log($"[OnlineFixDetailView] Trying banner URL: {bannerUrl}");
-                        var response = await httpClient.GetAsync(bannerUrl);
-
-                        Logger.Log($"[OnlineFixDetailView] HTTP Response: {(int)response.StatusCode}");
-
-                        if (response.IsSuccessStatusCode)
-                        {
-                            imageData = await response.Content.ReadAsByteArrayAsync();
-                            Logger.Log($"[OnlineFixDetailView] ✓ Successfully found banner at: {bannerUrl} ({imageData.Length} bytes)");
-                            break;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[OnlineFixDetailView] Skipping {bannerUrl}: {ex.Message}");
-                    }
-                }
-
-                if (imageData != null && imageData.Length > 0)
-                {
-                    try
-                    {
-                        try
-                        {
-                            await File.WriteAllBytesAsync(cachedPath, imageData);
-                            Logger.Log($"[OnlineFixDetailView] Saved banner to cache: {cachedPath}");
-                        }
-                        catch (Exception cacheEx)
-                        {
-                            Logger.Log($"[OnlineFixDetailView] Failed to save banner cache: {cacheEx.Message}");
-                        }
-
-                        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.StreamSource = new MemoryStream(imageData);
-                        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                        bitmap.EndInit();
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            if (FindName("GameThumbnail") is Image thumbnailImg)
-                            {
-                                thumbnailImg.Source = bitmap;
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                {
-                                    thumbnailBorder.Visibility = Visibility.Visible;
-                                    Logger.Log("[OnlineFixDetailView] ✓ Banner border set to visible");
-                                }
-                            }
-                        });
-
-                        Logger.Log($"[OnlineFixDetailView] ✓ Successfully loaded banner for {_currentFile.Name} (AppID: {_currentFile.AppId})");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[OnlineFixDetailView] ✗ Error creating/displaying BitmapImage: {ex.Message}");
-                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                            thumbnailBorder.Visibility = Visibility.Collapsed;
-                    }
-                }
-                else
-                {
-                    Logger.Log($"[OnlineFixDetailView] ✗ No banner found for AppID {_currentFile.AppId} (tried all formats). Trying store page scrape...");
-                    try
-                    {
-                        string storeUrl = $"https://store.steampowered.com/app/{_currentFile.AppId}";
-                        var resp = await httpClient.GetAsync(storeUrl);
-                        if (resp.IsSuccessStatusCode)
-                        {
-                            var html = await resp.Content.ReadAsStringAsync();
-                            var m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                            if (!m.Success)
-                            {
-                                m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                            }
-
-                            if (m.Success && Uri.IsWellFormedUriString(m.Groups[1].Value, UriKind.Absolute))
-                            {
-                                var assetUrl = m.Groups[1].Value;
-                                Logger.Log($"[OnlineFixDetailView] Found store asset URL: {assetUrl}");
-                                try
-                                {
-                                    using var cts2 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
-                                    var assetResp = await httpClient.GetAsync(assetUrl, cts2.Token);
-                                    if (assetResp.IsSuccessStatusCode)
-                                    {
-                                        var bytes = await assetResp.Content.ReadAsByteArrayAsync();
-                                        if (bytes != null && bytes.Length > 0)
-                                        {
-                                            try
-                                            {
-                                                await File.WriteAllBytesAsync(cachedPath, bytes);
-                                                Logger.Log($"[OnlineFixDetailView] Saved store asset banner to cache: {cachedPath}");
-                                            }
-                                            catch (Exception cacheEx)
-                                            {
-                                                Logger.Log($"[OnlineFixDetailView] Failed to save store asset banner cache: {cacheEx.Message}");
-                                            }
-
-                                            var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                                            bitmap.BeginInit();
-                                            bitmap.StreamSource = new MemoryStream(bytes);
-                                            bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                                            bitmap.EndInit();
-
-                                            Dispatcher.Invoke(() =>
-                                            {
-                                                if (FindName("GameThumbnail") is Image thumbnailImg)
-                                                {
-                                                    thumbnailImg.Source = bitmap;
-                                                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                                        thumbnailBorder.Visibility = Visibility.Visible;
-                                                }
-                                            });
-
-                                            Logger.Log($"[OnlineFixDetailView] Downloaded banner from store asset for {_currentFile.Name} (AppID: {_currentFile.AppId})");
-                                        }
-                                    }
-                                    else
-                                    {
-                                        Logger.Log($"[OnlineFixDetailView] Failed to download store asset URL: HTTP {(int)assetResp.StatusCode}");
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    Logger.Log($"[OnlineFixDetailView] Error downloading store asset URL for AppID {_currentFile.AppId}: {ex.Message}");
-                                }
-                            }
-                            else
-                            {
-                                Logger.Log($"[OnlineFixDetailView] No og:image found on store page for AppID {_currentFile.AppId}");
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                    thumbnailBorder.Visibility = Visibility.Collapsed;
-                            }
-                        }
-                        else
-                        {
-                            Logger.Log($"[OnlineFixDetailView] Failed to fetch store page for AppID {_currentFile.AppId}: HTTP {(int)resp.StatusCode}");
-                            if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                thumbnailBorder.Visibility = Visibility.Collapsed;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[OnlineFixDetailView] Error scraping store page for AppID {_currentFile.AppId}: {ex.Message}");
-                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                            thumbnailBorder.Visibility = Visibility.Collapsed;
-                    }
-                }
+                if (heroPath != null && heroPath != cachedHero)
+                    ApplyHeroImageFromFile(heroPath, "GameThumbnail");
+                if (logoPath != null && logoPath != cachedLogo)
+                    ApplyHeroImageFromFile(logoPath, "GameLogo", showElement: true);
             }
             catch (Exception ex)
             {
-                Logger.Log($"[OnlineFixDetailView] ✗ Error in LoadBannerAsync: {ex.Message}");
-                Logger.Log($"[OnlineFixDetailView] Stack trace: {ex.StackTrace}");
-                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                    thumbnailBorder.Visibility = Visibility.Collapsed;
+                Logger.Log($"[OnlineFixDetailView] LoadBannerAsync error: {ex.Message}");
             }
         }
 
-        private void LoadBitmapFromFile(string filePath)
+        private void ApplyHeroImageFromFile(string filePath, string imageName, bool showElement = false)
         {
             try
             {
+                if (!File.Exists(filePath)) return;
                 var bitmap = new System.Windows.Media.Imaging.BitmapImage();
                 bitmap.BeginInit();
                 bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
                 bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
                 bitmap.EndInit();
-
-                Dispatcher.Invoke(() =>
-                {
-                    if (FindName("GameThumbnail") is Image thumbnailImg)
-                    {
-                        thumbnailImg.Source = bitmap;
-                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                            thumbnailBorder.Visibility = Visibility.Visible;
-                    }
-                });
-            }
-            catch
-            {
-                HideThumbnail();
-            }
-        }
-
-        private void LoadBitmapFromMemory(byte[] imageData)
-        {
-            try
-            {
-                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                bitmap.BeginInit();
-                bitmap.StreamSource = new MemoryStream(imageData);
-                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bitmap.EndInit();
                 bitmap.Freeze();
 
-                Dispatcher.Invoke(() =>
+                Dispatcher.InvokeAsync(() =>
                 {
-                    if (FindName("GameThumbnail") is Image thumbnailImg)
-                    {
-                        thumbnailImg.Source = bitmap;
-                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                            thumbnailBorder.Visibility = Visibility.Visible;
-                    }
+                        if (FindName(imageName) is Image img)
+                        {
+                            img.Source = bitmap;
+                            if (showElement)
+                                img.Visibility = Visibility.Visible;
+                        }
                 });
             }
-            catch
-            {
-                HideThumbnail();
-            }
-        }
-
-        private void HideThumbnail()
-        {
-            Dispatcher.Invoke(() =>
-            {
-                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                    thumbnailBorder.Visibility = Visibility.Collapsed;
-                if (FindName("GameThumbnail") is Image thumbnailImg)
-                    thumbnailImg.Source = null;
-            });
+            catch { }
         }
 
         /// <summary>
@@ -1474,14 +1316,14 @@ namespace SteamPluginManager.Views
 
                 // Step 1: Cari .exe files di root folder terlebih dahulu (bukan di subfolder)
                 var rootExeFiles = Directory.GetFiles(gameFolderPath, "*.exe", SearchOption.TopDirectoryOnly);
-                
+
                 if (rootExeFiles.Length > 0)
                 {
                     // Prioritas exe terbesar (main executable biasanya lebih besar)
                     string largestExe = rootExeFiles
                         .OrderByDescending(f => new FileInfo(f).Length)
                         .First();
-                    
+
                     string exeFolder = Path.GetDirectoryName(largestExe);
                     Logger.Log($"[OnlineFixDetailView] Found main game executable at root: {largestExe}");
                     return exeFolder;
@@ -1498,7 +1340,7 @@ namespace SteamPluginManager.Views
                     string largestExe = allExeFiles
                         .OrderByDescending(f => new FileInfo(f).Length)
                         .First();
-                    
+
                     string exeFolder = Path.GetDirectoryName(largestExe);
                     Logger.Log($"[OnlineFixDetailView] Found game executable (non-dlc) at: {largestExe}");
                     return exeFolder;

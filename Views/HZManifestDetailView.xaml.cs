@@ -12,6 +12,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using SteamPluginManager.Models;
 using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Parsing;
@@ -26,6 +28,7 @@ namespace SteamPluginManager.Views
 
         private ManifestFile? _currentFile;
         private UserSystemSpecs? _localSystemSpecs;
+        private static IReadOnlyList<ManifestFile>? _similarGamesCatalog;
         public ObservableCollection<DLCItem> DLCList { get; } = new ObservableCollection<DLCItem>();
 
         private sealed record DownloadResult(string Path, bool DirectToLibrary, IEnumerable<string> DownloadedFiles);
@@ -418,22 +421,7 @@ namespace SteamPluginManager.Views
 
                 if (FindName("MainContentStackPanel") is StackPanel mainStack)
                 {
-                    mainStack.Margin = isCompact ? new Thickness(14, 12, 14, 16) : new Thickness(24, 18, 24, 24);
-                }
-
-                if (FindName("GameThumbnail") is Image thumbnail)
-                {
-                    thumbnail.MaxHeight = isCompact ? 180 : 280;
-                }
-
-                if (FindName("ThumbnailBorder") is Border thumbBorder)
-                {
-                    thumbBorder.MinHeight = isCompact ? 130 : 220;
-                }
-
-                if (FindName("BackButton") is Button backBtn)
-                {
-                    backBtn.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
+                    mainStack.Margin = isCompact ? new Thickness(20, 16, 20, 24) : new Thickness(44, 24, 44, 48);
                 }
             }
             catch { }
@@ -453,7 +441,7 @@ namespace SteamPluginManager.Views
             try
             {
                 if (FindName("AddToLibraryButton") is Button addToLibraryButton)
-                    addToLibraryButton.Content = "Add to Library";
+                    addToLibraryButton.Content = "ADD TO LIBRARY";
             }
             catch (Exception ex)
             {
@@ -858,7 +846,7 @@ namespace SteamPluginManager.Views
                 }
 
                 string[] stepIcons = new[] { "Step1Icon", "Step2Icon", "Step3Icon", "Step4Icon" };
-                
+
                 for (int i = 1; i <= 4; i++)
                 {
                     if (FindName(stepIcons[i - 1]) is TextBlock stepIcon)
@@ -926,40 +914,14 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void ConfigureOverlayForRestartSteam()
+        private sealed class MediaGalleryItem
         {
-            try
-            {
-                var modal = WindowNavigator.GetProgressModal();
-                if (modal != null)
-                {
-                    modal.Configure(
-                        "Restarting Steam...",
-                        "Closing Steam...",
-                        "Starting Steam...",
-                        "Waiting for Steam startup...",
-                        "Finalizing restart...",
-                        "\uE7FC",
-                        gameTitle: _currentFile?.Name,
-                        appId: _currentFile?.AppId?.ToString());
-                    return;
-                }
-
-                if (FindName("ProgressTitle") is TextBlock title)
-                    title.Text = "Restarting Steam...";
-                if (FindName("Step1Text") is TextBlock step1)
-                    step1.Text = "Closing Steam...";
-                if (FindName("Step2Text") is TextBlock step2)
-                    step2.Text = "Starting Steam...";
-                if (FindName("Step3Text") is TextBlock step3)
-                    step3.Text = "Waiting for Steam startup...";
-                if (FindName("Step4Text") is TextBlock step4)
-                    step4.Text = "Finalizing restart...";
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[HZManifestDetailView] Error configuring overlay for restart Steam: {ex.Message}");
-            }
+            public string Title { get; init; } = string.Empty;
+            public string ThumbnailUrl { get; init; } = string.Empty;
+            public string FullUrl { get; init; } = string.Empty;
+            public string VideoUrl { get; init; } = string.Empty;
+            public Visibility VideoVisibility => string.IsNullOrWhiteSpace(VideoUrl) ? Visibility.Collapsed : Visibility.Visible;
+            public Visibility TitleVisibility => string.IsNullOrWhiteSpace(Title) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void DisplayFileDetails()
@@ -972,26 +934,53 @@ namespace SteamPluginManager.Views
                     return;
                 }
 
-                // Display Thumbnail (async)
                 _ = LoadBannerAsync();
+                _ = LoadSteamRichMetadataAsync();
+                _ = LoadRelatedAvailabilityAsync();
+                _ = LoadDlcListAsync();
+                _ = LoadSimilarGamesAsync();
+                ApplyAgeRatingBadge(_currentFile.IsAdult ? 18 : 0);
 
-                // Display Game Name (not file name)
+                string displayName = string.IsNullOrWhiteSpace(_currentFile.Name) ? "Unknown Game" : _currentFile.Name.Trim();
+
                 if (FindName("GameNameDetail") is TextBlock gameNameDetail)
-                    gameNameDetail.Text = _currentFile.Name ?? "Unknown Game";
-                
-                // Display Genre
-                if (FindName("GenreDetail") is TextBlock genreDetail)
-                    genreDetail.Text = _currentFile.Genre ?? "N/A";
+                    gameNameDetail.Text = displayName;
 
-                // Display Download Count
+                if (FindName("GenreDetail") is TextBlock genreDetail)
+                {
+                    if (!string.IsNullOrWhiteSpace(_currentFile.Genre))
+                    {
+                        var genres = _currentFile.Genre.Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(g => g.Trim())
+                            .Where(g => !string.IsNullOrWhiteSpace(g))
+                            .Take(4);
+                        genreDetail.Text = string.Join("\n", genres);
+                    }
+                    else
+                    {
+                        genreDetail.Text = "—";
+                    }
+                }
+
                 if (FindName("DownloadCountDetailText") is TextBlock downloadCountText)
                     downloadCountText.Text = $"Downloads: {_currentFile.DownloadCount ?? 0}";
-                
+
                 // Display Description (full)
+
+                if (FindName("PrimaryMetricLabel") is TextBlock metricLabel &&
+                    FindName("PrimaryMetricValue") is TextBlock metricValue)
+                {
+                    metricLabel.Text = "METACRITIC SCORE";
+                    metricValue.Text = "-";
+                }
+
+                string desc = !string.IsNullOrWhiteSpace(_currentFile.Description)
+                    ? _currentFile.Description
+                    : "No description available for this title.";
+
                 if (FindName("DescriptionDetail") is TextBlock descriptionDetail)
-                    descriptionDetail.Text = _currentFile.Description ?? "No description available";
-                
-                // Display Minimum Requirements
+                    descriptionDetail.Text = desc;
+
                 if (!string.IsNullOrWhiteSpace(_currentFile.MinimumRequirements))
                 {
                     if (FindName("MinimumRequirementsDetail") is TextBlock minReqDetail)
@@ -1001,14 +990,16 @@ namespace SteamPluginManager.Views
                     if (FindName("MinRequirementsEmpty") is TextBlock minReqEmpty)
                         minReqEmpty.Visibility = Visibility.Collapsed;
                 }
-                
+
+
                 if (FindName("MinRequirementsStatusIcon") is TextBlock minStatusIcon &&
                     FindName("MinRequirementsStatusText") is TextBlock minStatusText)
                 {
                     UpdateRequirementStatus(_currentFile.MinimumRequirements, minStatusIcon, minStatusText, false);
                 }
-                
+
                 // Display Recommended Requirements
+
                 if (!string.IsNullOrWhiteSpace(_currentFile.RecommendedRequirements))
                 {
                     if (FindName("RecommendedRequirementsDetail") is TextBlock recReqDetail)
@@ -1018,26 +1009,516 @@ namespace SteamPluginManager.Views
                     if (FindName("RecRequirementsEmpty") is TextBlock recReqEmpty)
                         recReqEmpty.Visibility = Visibility.Collapsed;
                 }
-                
+
+
                 if (FindName("RecRequirementsStatusIcon") is TextBlock recStatusIcon &&
                     FindName("RecRequirementsStatusText") is TextBlock recStatusText)
                 {
                     UpdateRequirementStatus(_currentFile.RecommendedRequirements, recStatusIcon, recStatusText, true);
                 }
 
-                // Check if this game is already in user's library
                 UpdateAddToLibraryButton();
-
-                _ = LoadRelatedAvailabilityAsync();
-                _ = LoadDlcListAsync();
-
-                _ = LoadDlcListAsync();
             }
             catch (Exception ex)
             {
                 Logger.Log($"[HZManifestDetailView] Error displaying details: {ex.Message}");
                 ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        private void SimilarGameCard_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is ManifestFile similarFile)
+            {
+                WindowNavigator.NavigateToHZManifestDetail(similarFile, WindowNavigator.CurrentHZManifestDetailSource);
+            }
+        }
+
+        private void MediaScrollLeftBtn_Click(object sender, RoutedEventArgs e) =>
+            ScrollCarousel(FindName("MediaGalleryScrollViewer") as ScrollViewer, -560);
+
+        private void MediaScrollRightBtn_Click(object sender, RoutedEventArgs e) =>
+            ScrollCarousel(FindName("MediaGalleryScrollViewer") as ScrollViewer, 560);
+
+        private void SimilarScrollLeftBtn_Click(object sender, RoutedEventArgs e) =>
+            ScrollCarousel(FindName("SimilarGamesScrollViewer") as ScrollViewer, -500);
+
+        private void SimilarScrollRightBtn_Click(object sender, RoutedEventArgs e) =>
+            ScrollCarousel(FindName("SimilarGamesScrollViewer") as ScrollViewer, 500);
+
+        private void MediaGalleryScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e) =>
+            UpdateCarouselArrows(sender as ScrollViewer, FindName("MediaScrollLeftBtn") as UIElement, FindName("MediaScrollRightBtn") as UIElement);
+
+        private void SimilarGamesScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e) =>
+            UpdateCarouselArrows(sender as ScrollViewer, FindName("SimilarScrollLeftBtn") as UIElement, FindName("SimilarScrollRightBtn") as UIElement);
+
+        private static void UpdateCarouselArrows(ScrollViewer? sv, UIElement? leftBtn, UIElement? rightBtn)
+        {
+            if (sv == null) return;
+            if (leftBtn != null)
+                leftBtn.Visibility = sv.HorizontalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
+            if (rightBtn != null)
+                rightBtn.Visibility = sv.ScrollableWidth > 1 && sv.HorizontalOffset < sv.ScrollableWidth - 1
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+        }
+
+        private static void ScrollCarousel(ScrollViewer? sv, double delta)
+        {
+            if (sv == null || sv.ScrollableWidth <= 0) return;
+
+            double start = sv.HorizontalOffset;
+            double target = Math.Clamp(start + delta, 0, sv.ScrollableWidth);
+            if (Math.Abs(target - start) < 1) return;
+
+            var startTicks = Stopwatch.GetTimestamp();
+            const double durationSec = 0.22;
+
+            EventHandler? tick = null;
+            tick = (_, _) =>
+            {
+                double t = Math.Clamp((double)(Stopwatch.GetTimestamp() - startTicks) / Stopwatch.Frequency / durationSec, 0.0, 1.0);
+                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                sv.ScrollToHorizontalOffset(start + (target - start) * eased);
+                if (t >= 1.0 || !sv.IsLoaded)
+                    System.Windows.Media.CompositionTarget.Rendering -= tick;
+            };
+            System.Windows.Media.CompositionTarget.Rendering += tick;
+        }
+
+        private async void MediaGalleryItem_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not MediaGalleryItem item)
+                return;
+
+            var overlay = FindName("MediaPreviewOverlay") as Grid;
+            var previewImg = FindName("MediaPreviewImage") as Image;
+            var webView = FindName("TrailerWebView") as WebView2;
+            var titleText = FindName("MediaPreviewTitle") as TextBlock;
+
+            if (overlay == null) return;
+
+            if (titleText != null)
+                titleText.Text = !string.IsNullOrWhiteSpace(item.Title) ? item.Title : (_currentFile?.Name ?? "Media Preview");
+
+            if (!string.IsNullOrWhiteSpace(item.VideoUrl))
+            {
+                if (previewImg != null)
+                {
+                    previewImg.Source = null;
+                    previewImg.Visibility = Visibility.Collapsed;
+                }
+
+                if (webView != null)
+                {
+                    webView.Visibility = Visibility.Visible;
+                    overlay.Visibility = Visibility.Visible;
+
+                    try
+                    {
+                        if (webView.CoreWebView2 == null)
+                        {
+                            string userDataFolder = Path.Combine(
+                                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                "SteamPluginManager",
+                                "WebView2");
+                            var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+                            await webView.EnsureCoreWebView2Async(env);
+                        }
+
+                        string safeVideoJson = System.Text.Json.JsonSerializer.Serialize(item.VideoUrl);
+                        string safePosterJson = System.Text.Json.JsonSerializer.Serialize(item.ThumbnailUrl ?? string.Empty);
+                        bool isHls = item.VideoUrl.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
+
+                        string html = $$"""
+                            <!DOCTYPE html>
+                            <html>
+                            <head>
+                              <meta charset="utf-8" />
+                              <style>
+                                html, body { margin:0; padding:0; width:100%; height:100%; background:#07080C; display:flex; align-items:center; justify-content:center; overflow:hidden; font-family:Segoe UI,sans-serif; }
+                                video { width:100%; height:100%; max-height:100vh; background:#000; outline:none; }
+                              </style>
+                              {{(isHls ? "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>" : "")}}
+                            </head>
+                            <body>
+                              <video id="player" controls autoplay playsinline poster={{safePosterJson}}></video>
+                              <script>
+                                (function() {
+                                  var video = document.getElementById('player');
+                                  var url = {{safeVideoJson}};
+                                  if ({{(isHls ? "true" : "false")}} && window.Hls && Hls.isSupported()) {
+                                    var hls = new Hls();
+                                    hls.loadSource(url);
+                                    hls.attachMedia(video);
+                                    hls.on(Hls.Events.MANIFEST_PARSED, function() { video.play().catch(function(){}); });
+                                  } else {
+                                    video.src = url;
+                                    video.play().catch(function(){});
+                                  }
+                                })();
+                              </script>
+                            </body>
+                            </html>
+                            """;
+
+                        webView.NavigateToString(html);
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"[HZManifestDetailView] Trailer WebView2 playback error: {ex.Message}");
+                    }
+                }
+
+                // Fallback: open Steam store page in external browser if WebView2 fails
+                overlay.Visibility = Visibility.Collapsed;
+                if (_currentFile?.AppId is int appId && appId > 0)
+                {
+                    try { Process.Start(new ProcessStartInfo($"https://store.steampowered.com/app/{appId}") { UseShellExecute = true }); } catch { }
+                }
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.FullUrl) && previewImg != null)
+            {
+                if (webView != null)
+                {
+                    webView.Visibility = Visibility.Collapsed;
+                    try { webView.CoreWebView2?.Navigate("about:blank"); } catch { }
+                }
+
+                try
+                {
+                    var bmp = new System.Windows.Media.Imaging.BitmapImage(new Uri(item.FullUrl, UriKind.Absolute));
+                    previewImg.Source = bmp;
+                    previewImg.Visibility = Visibility.Visible;
+                    overlay.Visibility = Visibility.Visible;
+                }
+                catch { }
+            }
+        }
+
+        private void MediaPreviewCard_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        private void CloseMediaPreview_Click(object sender, RoutedEventArgs e)
+        {
+            if (FindName("MediaPreviewOverlay") is Grid overlay)
+                overlay.Visibility = Visibility.Collapsed;
+            if (FindName("MediaPreviewImage") is Image previewImg)
+            {
+                previewImg.Source = null;
+                previewImg.Visibility = Visibility.Collapsed;
+            }
+            if (FindName("TrailerWebView") is WebView2 webView)
+            {
+                webView.Visibility = Visibility.Collapsed;
+                try { webView.CoreWebView2?.Navigate("about:blank"); } catch { }
+            }
+        }
+
+        private async Task LoadSimilarGamesAsync()
+        {
+            try
+            {
+                var currentFile = _currentFile;
+                if (currentFile == null) return;
+
+                var cached = HZManifestView.GetCachedManifestFiles();
+                if (cached.Count == 0)
+                    cached = _similarGamesCatalog ?? Array.Empty<ManifestFile>();
+
+                if (cached.Count == 0)
+                {
+                    cached = await Task.Run(() =>
+                    {
+                        var diskJson = CacheManager.GetHzmCache("hzm_manifest_data");
+                        return string.IsNullOrWhiteSpace(diskJson)
+                            ? (IReadOnlyList<ManifestFile>)Array.Empty<ManifestFile>()
+                            : SupabaseConfig.ParseManifestFilesFromJson(diskJson);
+                    });
+
+                    if (cached.Count == 0)
+                        cached = await SupabaseConfig.GetMostDownloadedManifestFilesAsync(500);
+
+                    if (cached.Count > 0)
+                        _similarGamesCatalog = cached;
+                }
+
+                if (cached.Count == 0 || _currentFile?.AppId != currentFile.AppId)
+                    return;
+
+                var currentGenres = (currentFile.Genre ?? string.Empty)
+                    .Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(g => g.Trim())
+                    .Where(g => !string.IsNullOrWhiteSpace(g))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                var matches = cached
+                    .Where(m => m.AppId != currentFile.AppId && !string.IsNullOrWhiteSpace(m.Name))
+                    .Select(m =>
+                    {
+                        var mGenres = (m.Genre ?? string.Empty)
+                            .Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(g => g.Trim());
+                        int overlap = currentGenres.Count == 0 ? 0 : mGenres.Count(g => currentGenres.Contains(g));
+                        return new { File = m, Overlap = overlap };
+                    })
+                    .Where(x => currentGenres.Count == 0 || x.Overlap > 0)
+                    .OrderByDescending(x => x.Overlap)
+                    .ThenByDescending(x => x.File.DownloadCount ?? 0)
+                    .Take(10)
+                    .Select(x =>
+                    {
+                        if (x.File.AppId.HasValue && x.File.AppId.Value > 0)
+                        {
+                            string? cachedPortrait = SharedHttpClient.TryGetCachedPortraitUri(x.File.AppId.Value, _thumbnailCacheFolder);
+                            if (!string.IsNullOrEmpty(cachedPortrait))
+                            {
+                                x.File.ThumbnailPath = cachedPortrait;
+                            }
+                            else
+                            {
+                                var targetFile = x.File;
+                                int targetAppId = targetFile.AppId.Value;
+                                _ = Task.Run(async () =>
+                                {
+                                    string? downloadedUri = await SharedHttpClient.EnsurePortraitCoverCachedAsync(targetAppId, _thumbnailCacheFolder);
+                                    if (!string.IsNullOrEmpty(downloadedUri))
+                                    {
+                                        await Dispatcher.InvokeAsync(() => targetFile.ThumbnailPath = downloadedUri);
+                                    }
+                                });
+                            }
+                        }
+                        return x.File;
+                    })
+                    .ToList();
+
+                if (matches.Count > 0 &&
+                    _currentFile?.AppId == currentFile.AppId &&
+                    FindName("SimilarGamesItems") is ItemsControl similarControl &&
+                    FindName("SimilarGamesSection") is FrameworkElement similarSection)
+                {
+                    similarControl.ItemsSource = matches;
+                    similarSection.Visibility = Visibility.Visible;
+                }
+            }
+            catch { }
+        }
+
+        private void ApplyAgeRatingBadge(int age)
+        {
+            if (FindName("AgeRatingText") is not TextBlock ageText ||
+                FindName("AgeRatingBadgeBorder") is not Border ageBorder)
+                return;
+
+            ageText.Text = age > 0 ? $"{age}+" : "ALL";
+            if (age >= 18)
+            {
+                ageBorder.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x45, 0x0A, 0x0A));
+                ageBorder.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xEF, 0x44, 0x44));
+            }
+            else
+            {
+                ageBorder.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1E, 0x3F, 0x1A));
+                ageBorder.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x4A, 0xDE, 0x80));
+            }
+        }
+
+        private async Task LoadSteamRichMetadataAsync()
+        {
+            try
+            {
+                if (_currentFile?.AppId is not int appId || appId <= 0)
+                    return;
+
+                var httpClient = SharedHttpClient.Instance;
+
+                // 1. Fetch Steam appdetails for Metacritic, Platforms, Age Rating, Screenshots & Trailers
+                string detailsUrl = $"https://store.steampowered.com/api/appdetails?appids={appId}&json=1";
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+                using var resp = await httpClient.GetAsync(detailsUrl, cts.Token);
+                if (resp.IsSuccessStatusCode)
+                {
+                    string json = await resp.Content.ReadAsStringAsync(cts.Token);
+                    using var doc = System.Text.Json.JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty(appId.ToString(), out var appEl) &&
+                        appEl.TryGetProperty("success", out var okEl) && okEl.GetBoolean() &&
+                        appEl.TryGetProperty("data", out var dataEl))
+                    {
+                        int? metacriticScore = null;
+                        if (dataEl.TryGetProperty("metacritic", out var metaEl) &&
+                            metaEl.TryGetProperty("score", out var scoreEl) &&
+                            scoreEl.TryGetInt32(out int mcScore))
+                        {
+                            metacriticScore = mcScore;
+                        }
+
+                        bool win = true, mac = false, linux = false;
+                        if (dataEl.TryGetProperty("platforms", out var platEl))
+                        {
+                            win = platEl.TryGetProperty("windows", out var wEl) && wEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                            mac = platEl.TryGetProperty("mac", out var mEl) && mEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                            linux = platEl.TryGetProperty("linux", out var lEl) && lEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                        }
+
+                        int age = 0;
+                        if (dataEl.TryGetProperty("required_age", out var ageEl))
+                        {
+                            if (ageEl.ValueKind == System.Text.Json.JsonValueKind.Number)
+                            {
+                                ageEl.TryGetInt32(out age);
+                            }
+                            else if (ageEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                            {
+                                var ageMatch = Regex.Match(ageEl.GetString() ?? string.Empty, @"\d+");
+                                if (ageMatch.Success)
+                                    int.TryParse(ageMatch.Value, out age);
+                            }
+                        }
+
+                        if (dataEl.TryGetProperty("content_descriptors", out var cdEl) &&
+                            cdEl.TryGetProperty("ids", out var cdIdsEl) &&
+                            cdIdsEl.ValueKind == System.Text.Json.JsonValueKind.Array &&
+                            cdIdsEl.EnumerateArray().Any(idEl => idEl.TryGetInt32(out int id) && id == 3))
+                        {
+                            age = Math.Max(age, 18);
+                        }
+
+                        string? developer = null;
+                        if (dataEl.TryGetProperty("developers", out var devsEl) && devsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        {
+                            developer = string.Join(", ", devsEl.EnumerateArray().Select(d => d.GetString()).Where(s => !string.IsNullOrWhiteSpace(s)).Take(2));
+                        }
+
+                        string? releaseDate = null;
+                        if (dataEl.TryGetProperty("release_date", out var relEl) &&
+                            relEl.TryGetProperty("date", out var relDateEl))
+                        {
+                            releaseDate = relDateEl.GetString();
+                        }
+
+                        var mediaItems = new List<MediaGalleryItem>();
+                        if (dataEl.TryGetProperty("movies", out var moviesEl) && moviesEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        {
+                            foreach (var mv in moviesEl.EnumerateArray().Take(4))
+                            {
+                                string title = mv.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? "TRAILER").ToUpperInvariant() : "TRAILER";
+                                string thumb = mv.TryGetProperty("thumbnail", out var tEl) ? (tEl.GetString() ?? string.Empty) : string.Empty;
+                                string videoUrl = string.Empty;
+                                if (mv.TryGetProperty("mp4", out var mp4El))
+                                {
+                                    if (mp4El.TryGetProperty("max", out var maxEl))
+                                        videoUrl = maxEl.GetString() ?? string.Empty;
+                                    else if (mp4El.TryGetProperty("480", out var p480El))
+                                        videoUrl = p480El.GetString() ?? string.Empty;
+                                }
+                                if (string.IsNullOrWhiteSpace(videoUrl) && mv.TryGetProperty("webm", out var webmEl))
+                                {
+                                    if (webmEl.TryGetProperty("max", out var wMaxEl))
+                                        videoUrl = wMaxEl.GetString() ?? string.Empty;
+                                    else if (webmEl.TryGetProperty("480", out var w480El))
+                                        videoUrl = w480El.GetString() ?? string.Empty;
+                                }
+                                if (string.IsNullOrWhiteSpace(videoUrl) && mv.TryGetProperty("hls_h264", out var hlsEl))
+                                {
+                                    videoUrl = hlsEl.GetString() ?? string.Empty;
+                                }
+
+                                if (!string.IsNullOrWhiteSpace(thumb))
+                                    mediaItems.Add(new MediaGalleryItem { Title = title, ThumbnailUrl = thumb, VideoUrl = videoUrl });
+                            }
+                        }
+
+                        if (dataEl.TryGetProperty("screenshots", out var shotsEl) && shotsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        {
+                            foreach (var sh in shotsEl.EnumerateArray().Take(8))
+                            {
+                                string thumb = sh.TryGetProperty("path_thumbnail", out var thEl) ? (thEl.GetString() ?? string.Empty) : string.Empty;
+                                string full = sh.TryGetProperty("path_full", out var flEl) ? (flEl.GetString() ?? thumb) : thumb;
+                                if (!string.IsNullOrWhiteSpace(thumb))
+                                    mediaItems.Add(new MediaGalleryItem { ThumbnailUrl = thumb, FullUrl = full });
+                            }
+                        }
+
+                        await Dispatcher.InvokeAsync(() =>
+                        {
+                            if (_currentFile?.AppId != appId) return;
+
+                            if (FindName("PrimaryMetricLabel") is TextBlock mLabel &&
+                                FindName("PrimaryMetricValue") is TextBlock mVal)
+                            {
+                                mLabel.Text = "METACRITIC SCORE";
+                                mVal.Text = metacriticScore.HasValue ? metacriticScore.Value.ToString() : "-";
+                            }
+
+                            if ((!string.IsNullOrWhiteSpace(developer) || !string.IsNullOrWhiteSpace(releaseDate)) &&
+                                FindName("StudioMetaGrid") is FrameworkElement studioGrid)
+                            {
+                                if (FindName("DeveloperDetail") is TextBlock devText)
+                                    devText.Text = !string.IsNullOrWhiteSpace(developer) ? developer : "-";
+                                if (FindName("ReleaseDateDetail") is TextBlock relText)
+                                    relText.Text = !string.IsNullOrWhiteSpace(releaseDate) ? releaseDate : "-";
+                                studioGrid.Visibility = Visibility.Visible;
+                            }
+
+                            if (FindName("PlatformWinBadge") is FrameworkElement winB)
+                                winB.Visibility = win ? Visibility.Visible : Visibility.Collapsed;
+                            if (FindName("PlatformMacBadge") is FrameworkElement macB)
+                                macB.Visibility = mac ? Visibility.Visible : Visibility.Collapsed;
+                            if (FindName("PlatformLinuxBadge") is FrameworkElement linB)
+                                linB.Visibility = linux ? Visibility.Visible : Visibility.Collapsed;
+
+                            if (_currentFile?.IsAdult == true && age < 18)
+                                age = 18;
+                            ApplyAgeRatingBadge(age);
+
+                            if (mediaItems.Count > 0 &&
+                                FindName("MediaGalleryItems") is ItemsControl mgItems &&
+                                FindName("MediaGallerySection") is FrameworkElement mgSection)
+                            {
+                                mgItems.ItemsSource = mediaItems;
+                                mgSection.Visibility = Visibility.Visible;
+                            }
+                        });
+                    }
+                }
+
+                // 2. Fetch Steam Store review percentage summary
+                string revUrl = $"https://store.steampowered.com/appreviews/{appId}?json=1&language=all&purchase_type=all";
+                using var revCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var revResp = await httpClient.GetAsync(revUrl, revCts.Token);
+                if (revResp.IsSuccessStatusCode)
+                {
+                    string revJson = await revResp.Content.ReadAsStringAsync(revCts.Token);
+                    using var revDoc = System.Text.Json.JsonDocument.Parse(revJson);
+                    if (revDoc.RootElement.TryGetProperty("query_summary", out var qsEl))
+                    {
+                        int pos = qsEl.TryGetProperty("total_positive", out var pEl) ? pEl.GetInt32() : 0;
+                        int total = qsEl.TryGetProperty("total_reviews", out var totEl) ? totEl.GetInt32() : 0;
+                        if (total > 0)
+                        {
+                            int pct = (int)Math.Round((pos * 100.0) / total);
+                            int starCount = Math.Clamp((int)Math.Round(pct / 20.0), 1, 5);
+                            string stars = new string('★', starCount) + new string('☆', 5 - starCount);
+
+                            await Dispatcher.InvokeAsync(() =>
+                            {
+                                if (_currentFile?.AppId != appId) return;
+                                if (FindName("ReviewStarsText") is TextBlock st) st.Text = stars;
+                                if (FindName("ReviewScoreValue") is TextBlock sv) sv.Text = pct.ToString();
+                                if (FindName("ReviewCountText") is TextBlock rc) rc.Text = $"({total:N0})";
+                                if (FindName("ReviewScorePanel") is FrameworkElement rp) rp.Visibility = Visibility.Visible;
+                            });
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         private async Task LoadRelatedAvailabilityAsync()
@@ -1094,250 +1575,171 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (_currentFile == null)
-                {
-                    Logger.Log("[HZManifestDetailView] CurrentFile is null");
-                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                        thumbnailBorder.Visibility = Visibility.Collapsed;
+                if (_currentFile?.AppId == null || _currentFile.AppId <= 0)
                     return;
+
+                int appId = _currentFile.AppId.Value;
+                string heroCachePath = Path.Combine(_thumbnailCacheFolder, $"{appId}_hero_detail.jpg");
+                string logoCachePath = Path.Combine(_thumbnailCacheFolder, $"{appId}_logo_detail.png");
+
+                if (File.Exists(heroCachePath))
+                    ApplyHeroImageFromBytes(await File.ReadAllBytesAsync(heroCachePath), "GameThumbnail");
+                if (File.Exists(logoCachePath))
+                    ApplyHeroImageFromBytes(await File.ReadAllBytesAsync(logoCachePath), "GameLogoWatermark", showElement: true);
+
+                if (File.Exists(heroCachePath) && File.Exists(logoCachePath))
+                    return;
+
+                var httpClient = SharedHttpClient.Instance;
+                byte[]? heroBytes = File.Exists(heroCachePath) ? await File.ReadAllBytesAsync(heroCachePath) : null;
+                byte[]? logoBytes = File.Exists(logoCachePath) ? await File.ReadAllBytesAsync(logoCachePath) : null;
+
+                if (heroBytes == null)
+                {
+                    foreach (var url in new[]
+                    {
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero_2x.jpg",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_hero.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header_1840x620.jpg"
+                    })
+                    {
+                        heroBytes = await TryDownloadBytesAsync(httpClient, url);
+                        if (heroBytes != null) break;
+                    }
                 }
 
-                if (_currentFile.AppId == null || _currentFile.AppId == 0)
+                if (logoBytes == null)
                 {
-                    Logger.Log($"[HZManifestDetailView] Invalid AppId: {_currentFile.AppId}");
-                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                        thumbnailBorder.Visibility = Visibility.Collapsed;
-                    return;
+                    foreach (var url in new[]
+                    {
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/logo_2x.png",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/logo.png",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/logo.png"
+                    })
+                    {
+                        logoBytes = await TryDownloadBytesAsync(httpClient, url);
+                        if (logoBytes != null) break;
+                    }
                 }
 
-                Logger.Log($"[HZManifestDetailView] Starting banner load for AppID: {_currentFile.AppId}");
-
-                string cacheFileName = $"{_currentFile.AppId}_detail.jpg";
-                string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-
-                if (File.Exists(cachedPath))
+                if (heroBytes == null || logoBytes == null)
                 {
                     try
                     {
-                        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                        bitmap.UriSource = new Uri(cachedPath, UriKind.Absolute);
-                        bitmap.EndInit();
-
-                        Dispatcher.Invoke(() =>
+                        string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        using var resp = await httpClient.GetAsync(apiUrl, cts.Token);
+                        if (resp.IsSuccessStatusCode)
                         {
-                            if (FindName("GameThumbnail") is Image thumbnailImg)
+                            string json = await resp.Content.ReadAsStringAsync(cts.Token);
+                            using var doc = System.Text.Json.JsonDocument.Parse(json);
+                            if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                itemsEl.GetArrayLength() > 0 &&
+                                itemsEl[0].TryGetProperty("assets", out var assetsEl))
                             {
-                                thumbnailImg.Source = bitmap;
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
+                                string? fmt = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
+                                if (!string.IsNullOrWhiteSpace(fmt))
                                 {
-                                    thumbnailBorder.Visibility = Visibility.Visible;
-                                    Logger.Log($"[HZManifestDetailView] ✓ Loaded detail image from cache: {cachedPath}");
-                                }
-                            }
-                        });
-
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[HZManifestDetailView] Failed to load cached detail image: {ex.Message}");
-                    }
-                }
-
-                Logger.Log($"[HZManifestDetailView] Detail cache miss, fetching high-resolution image for AppID: {_currentFile.AppId}");
-
-                // Try multiple banner formats in order of preference
-                string[] bannerFormats = new[]
-                {
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_1840x620.jpg", // Extra large landscape
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_920x430.jpg",  // Large landscape
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_616x353.jpg",  // Medium landscape
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header.jpg",           // Full header
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/capsule_467x181.jpg",  // Medium capsule (fallback)
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/capsule.jpg"          // Full capsule
-                };
-
-                using (var httpClient = new HttpClient())
-                {
-                    httpClient.Timeout = TimeSpan.FromSeconds(10);
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0");
-                    
-                    byte[]? imageData = null;
-                    string? successUrl = null;
-
-                    // Try each banner format
-                    foreach (var bannerUrl in bannerFormats)
-                    {
-                        try
-                        {
-                            Logger.Log($"[HZManifestDetailView] Trying banner URL: {bannerUrl}");
-                            var response = await httpClient.GetAsync(bannerUrl);
-                            
-                            Logger.Log($"[HZManifestDetailView] HTTP Response: {(int)response.StatusCode}");
-
-                            if (response.IsSuccessStatusCode)
-                            {
-                                imageData = await response.Content.ReadAsByteArrayAsync();
-                                successUrl = bannerUrl;
-                                Logger.Log($"[HZManifestDetailView] ✓ Successfully found banner at: {bannerUrl} ({imageData.Length} bytes)");
-                                break;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Log($"[HZManifestDetailView] Skipping {bannerUrl}: {ex.Message}");
-                        }
-                    }
-
-                    // If we got image data, display it
-                    if (imageData != null && imageData.Length > 0)
-                    {
-                        try
-                        {
-                            try
-                            {
-                                await File.WriteAllBytesAsync(cachedPath, imageData);
-                                Logger.Log($"[HZManifestDetailView] Saved banner to cache: {cachedPath}");
-                            }
-                            catch (Exception cacheEx)
-                            {
-                                Logger.Log($"[HZManifestDetailView] Failed to save banner cache: {cacheEx.Message}");
-                            }
-
-                            // Create BitmapImage from byte array
-                            var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                            bitmap.BeginInit();
-                            bitmap.StreamSource = new MemoryStream(imageData);
-                            bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                            bitmap.EndInit();
-                            
-                            Logger.Log("[HZManifestDetailView] BitmapImage created, updating UI...");
-
-                            // Set image source on UI thread
-                            Dispatcher.Invoke(() =>
-                            {
-                                if (FindName("GameThumbnail") is Image thumbnailImg)
-                                {
-                                    thumbnailImg.Source = bitmap;
-                                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
+                                    if (heroBytes == null)
                                     {
-                                        thumbnailBorder.Visibility = Visibility.Visible;
-                                        Logger.Log("[HZManifestDetailView] ✓ Banner border set to visible");
-                                    }
-                                }
-                            });
-
-                            Logger.Log($"[HZManifestDetailView] ✓ Successfully loaded banner for {_currentFile.Name} (AppID: {_currentFile.AppId})");
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Log($"[HZManifestDetailView] ✗ Error creating/displaying BitmapImage: {ex.Message}");
-                            if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                thumbnailBorder.Visibility = Visibility.Collapsed;
-                        }
-                    }
-                    else
-                    {
-                        Logger.Log($"[HZManifestDetailView] ✗ No banner found for AppID {_currentFile.AppId} (tried all formats). Trying store page scrape...");
-                        // Try scraping the store page for og:image
-                        try
-                        {
-                            string storeUrl = $"https://store.steampowered.com/app/{_currentFile.AppId}";
-                            var resp = await httpClient.GetAsync(storeUrl);
-                            if (resp.IsSuccessStatusCode)
-                            {
-                                var html = await resp.Content.ReadAsStringAsync();
-                                var m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                                if (!m.Success)
-                                {
-                                    m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                                }
-
-                                if (m.Success && Uri.IsWellFormedUriString(m.Groups[1].Value, UriKind.Absolute))
-                                {
-                                    var assetUrl = m.Groups[1].Value;
-                                    Logger.Log($"[HZManifestDetailView] Found store asset URL: {assetUrl}");
-                                    try
-                                    {
-                                        using var cts2 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
-                                        var assetResp = await httpClient.GetAsync(assetUrl, cts2.Token);
-                                        if (assetResp.IsSuccessStatusCode)
+                                        foreach (var key in new[] { "library_hero_2x", "library_hero", "raw_page_background", "header_2x", "header" })
                                         {
-                                            var bytes = await assetResp.Content.ReadAsByteArrayAsync();
-                                            if (bytes != null && bytes.Length > 0)
+                                            if (assetsEl.TryGetProperty(key, out var valEl))
                                             {
-                                                try
+                                                string? f = valEl.GetString();
+                                                if (!string.IsNullOrWhiteSpace(f))
                                                 {
-                                                    await File.WriteAllBytesAsync(cachedPath, bytes);
-                                                    Logger.Log($"[HZManifestDetailView] Saved store asset banner to cache: {cachedPath}");
+                                                    heroBytes = await TryDownloadBytesAsync(httpClient, "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", f));
+                                                    if (heroBytes != null) break;
                                                 }
-                                                catch (Exception cacheEx)
-                                                {
-                                                    Logger.Log($"[HZManifestDetailView] Failed to save store asset banner cache: {cacheEx.Message}");
-                                                }
-
-                                                // Create BitmapImage from byte array
-                                                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                                                bitmap.BeginInit();
-                                                bitmap.StreamSource = new MemoryStream(bytes);
-                                                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                                                bitmap.EndInit();
-
-                                                Dispatcher.Invoke(() =>
-                                                {
-                                                    if (FindName("GameThumbnail") is Image thumbnailImg)
-                                                    {
-                                                        thumbnailImg.Source = bitmap;
-                                                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                                            thumbnailBorder.Visibility = Visibility.Visible;
-                                                    }
-                                                });
-
-                                                Logger.Log($"[HZManifestDetailView] Downloaded banner from store asset for {_currentFile.Name} (AppID: {_currentFile.AppId})");
                                             }
                                         }
-                                        else
+                                    }
+                                    if (logoBytes == null)
+                                    {
+                                        foreach (var key in new[] { "library_logo_2x", "library_logo" })
                                         {
-                                            Logger.Log($"[HZManifestDetailView] Failed to download store asset URL: HTTP {(int)assetResp.StatusCode}");
+                                            if (assetsEl.TryGetProperty(key, out var valEl))
+                                            {
+                                                string? f = valEl.GetString();
+                                                if (!string.IsNullOrWhiteSpace(f))
+                                                {
+                                                    logoBytes = await TryDownloadBytesAsync(httpClient, "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", f));
+                                                    if (logoBytes != null) break;
+                                                }
+                                            }
                                         }
                                     }
-                                    catch (Exception ex)
-                                    {
-                                        Logger.Log($"[HZManifestDetailView] Error downloading store asset URL for AppID {_currentFile.AppId}: {ex.Message}");
-                                    }
-                                }
-                                else
-                                {
-                                    Logger.Log($"[HZManifestDetailView] No og:image found on store page for AppID {_currentFile.AppId}");
-                                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                        thumbnailBorder.Visibility = Visibility.Collapsed;
                                 }
                             }
-                            else
-                            {
-                                Logger.Log($"[HZManifestDetailView] Failed to fetch store page for AppID {_currentFile.AppId}: HTTP {(int)resp.StatusCode}");
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                    thumbnailBorder.Visibility = Visibility.Collapsed;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Log($"[HZManifestDetailView] Error scraping store page for AppID {_currentFile.AppId}: {ex.Message}");
-                            if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                thumbnailBorder.Visibility = Visibility.Collapsed;
                         }
                     }
+                    catch { }
+                }
+
+                if (heroBytes == null)
+                    heroBytes = await TryDownloadBytesAsync(httpClient, $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg");
+
+                if (heroBytes != null && !File.Exists(heroCachePath))
+                {
+                    try { await File.WriteAllBytesAsync(heroCachePath, heroBytes); } catch { }
+                    ApplyHeroImageFromBytes(heroBytes, "GameThumbnail");
+                }
+
+                if (logoBytes != null && !File.Exists(logoCachePath))
+                {
+                    try { await File.WriteAllBytesAsync(logoCachePath, logoBytes); } catch { }
+                    ApplyHeroImageFromBytes(logoBytes, "GameLogoWatermark", showElement: true);
                 }
             }
             catch (Exception ex)
             {
-                Logger.Log($"[HZManifestDetailView] ✗ Error in LoadBannerAsync: {ex.Message}");
-                Logger.Log($"[HZManifestDetailView] Stack trace: {ex.StackTrace}");
-                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                    thumbnailBorder.Visibility = Visibility.Collapsed;
+                Logger.Log($"[HZManifestDetailView] LoadBannerAsync error: {ex.Message}");
             }
+        }
+
+        private static async Task<byte[]?> TryDownloadBytesAsync(HttpClient client, string url)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var resp = await client.SendAsync(req, cts.Token);
+                if (!resp.IsSuccessStatusCode) return null;
+                var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
+                return data != null && data.Length > 0 ? data : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ApplyHeroImageFromBytes(byte[] bytes, string imageName, bool showElement = false)
+        {
+            try
+            {
+                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+                bitmap.BeginInit();
+                bitmap.StreamSource = new MemoryStream(bytes);
+                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bitmap.EndInit();
+                bitmap.Freeze();
+
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (FindName(imageName) is Image img)
+                    {
+                        img.Source = bitmap;
+                        if (showElement)
+                            img.Visibility = Visibility.Visible;
+                    }
+                });
+            }
+            catch { }
         }
 
         private void UpdateAddToLibraryButton()
@@ -1347,43 +1749,25 @@ namespace SteamPluginManager.Views
                 if (_currentFile == null || _currentFile.AppId == null || _currentFile.AppId == 0)
                     return;
 
-                // Check if lua file exists in st-plugin folder
                 bool isInLibrary = CheckLuaFileExists(_currentFile.AppId.Value);
 
                 if (FindName("AddToLibraryButton") is Button addBtn)
                 {
                     if (isInLibrary)
                     {
-                        // Lua file already exists - disable button, change text, and set checkmark icon
-                        addBtn.Content = "On Your Library";
-                        addBtn.Tag = FindResource("Icon.Check");
+                        addBtn.Content = "ON YOUR LIBRARY";
                         addBtn.IsEnabled = false;
-                        Logger.Log($"[HZManifestDetailView] Lua file for {_currentFile.Name} (AppID: {_currentFile.AppId}) found in st-plugin folder");
                     }
                     else
                     {
-                        // Lua file not found - enable button and set plus icon
-                        addBtn.Content = "Add to Library";
-                        addBtn.Tag = FindResource("Icon.Plus");
+                        addBtn.Content = "ADD TO LIBRARY";
                         addBtn.IsEnabled = true;
                     }
                 }
 
-                // Show/hide Delete Files button based on lua file existence
                 if (FindName("DeleteFilesButton") is Button deleteBtn)
                 {
-                    if (isInLibrary)
-                    {
-                        // Lua file exists - show delete button
-                        deleteBtn.Visibility = Visibility.Visible;
-                        Logger.Log($"[HZManifestDetailView] Showing Delete Files button for {_currentFile.Name}");
-                    }
-                    else
-                    {
-                        // Lua file not found - hide delete button
-                        deleteBtn.Visibility = Visibility.Collapsed;
-                        Logger.Log($"[HZManifestDetailView] Hiding Delete Files button for {_currentFile.Name}");
-                    }
+                    deleteBtn.Visibility = isInLibrary ? Visibility.Visible : Visibility.Collapsed;
                 }
             }
             catch (Exception ex)
@@ -1415,7 +1799,7 @@ namespace SteamPluginManager.Views
                 // Check if lua file with AppId name exists (e.g., "123456.lua")
                 string luaFilePath = System.IO.Path.Combine(pluginPath, $"{appId}.lua");
                 bool exists = File.Exists(luaFilePath);
-                
+
                 Logger.Log($"[HZManifestDetailView] Checking lua file: {luaFilePath} - {(exists ? "FOUND" : "NOT FOUND")}");
                 return exists;
             }
@@ -1481,7 +1865,7 @@ namespace SteamPluginManager.Views
 
                 Logger.Log($"[HZManifestDetailView] Starting add to library process for: {_currentFile.Name} (AppID: {_currentFile.AppId})");
                 Logger.Log($"[HZManifestDetailView] StorageType: '{_currentFile.StorageType}', FolderPath raw: '{_currentFile.FolderPath}', FileName: '{_currentFile.FileName}'");
-                
+
                 // Pre-check: Verify file or folder storage is accessible before starting download
                 Logger.Log($"[HZManifestDetailView] Pre-check: Verifying file availability...");
                 bool storageAccessible = false;
@@ -1567,15 +1951,15 @@ namespace SteamPluginManager.Views
                         }
                     }
                 }
-                
+
                 if (!storageAccessible)
                 {
                     Logger.Log($"[HZManifestDetailView] File storage is not accessible: {_currentFile.FileUrl}");
-                    
+
                     // Show error notification
                     ShowResultNotification(false, $"✗ File not available in storage.\n\nPlease contact administrator.");
                     await Task.Delay(1500);
-                    
+
                     // Hide loading state and re-enable button on error
                     ShowLoadingState(false);
                     if (FindName("AddToLibraryButton") is Button btn3)
@@ -1590,7 +1974,7 @@ namespace SteamPluginManager.Views
                 {
                     modal.SetProgress(20, 100, true);
                 }
-                
+
                 // Step 2: Download file or folder contents
                 string downloadedFilePath;
                 IEnumerable<string>? downloadedFiles = null;
@@ -1615,7 +1999,7 @@ namespace SteamPluginManager.Views
                     ShowLoadingState(true, $"Downloading '{_currentFile.FileName}'...", "Retrieving archive package...");
                     downloadedFilePath = await DownloadFileAsync(_currentFile.FileUrl, _currentFile.FileName);
                 }
-                
+
                 if (string.IsNullOrEmpty(downloadedFilePath) || !Directory.Exists(downloadedFilePath) && !File.Exists(downloadedFilePath))
                 {
                     Logger.Log($"[HZManifestDetailView] Download failed for {_currentFile.Name}");
@@ -1636,7 +2020,7 @@ namespace SteamPluginManager.Views
                 Logger.Log($"[HZManifestDetailView] Step 3: Extracting file");
                 ShowLoadingState(true, "Extracting package contents...", "Unpacking Lua and manifest files...");
                 string extractedFolderPath = await ExtractFileAsync(downloadedFilePath);
-                
+
                 if (string.IsNullOrEmpty(extractedFolderPath) || !Directory.Exists(extractedFolderPath))
                 {
                     Logger.Log($"[HZManifestDetailView] Extraction failed for {_currentFile.Name}");
@@ -1677,7 +2061,7 @@ namespace SteamPluginManager.Views
                 {
                     Logger.Log($"[HZManifestDetailView] Direct library save completed, skipping MoveToLibraryAsync");
                 }
-                
+
                 if (!moveSuccess)
                 {
                     Logger.Log($"[HZManifestDetailView] Move failed for {_currentFile.Name}");
@@ -1763,17 +2147,17 @@ namespace SteamPluginManager.Views
                 try
                 {
                     Logger.Log($"[HZManifestDetailView] Getting MainWindow instance...");
-                    
+
                     // Method 1: Try to get from Application.Current.MainWindow
                     var mainWindow = Application.Current.MainWindow as MainWindow;
                     Logger.Log($"[HZManifestDetailView] MainWindow from Application.Current.MainWindow: {(mainWindow != null ? "FOUND" : "NULL")}");
-                    
+
                     if (mainWindow == null)
                     {
                         // Method 2: Try to get from window owner chain
                         var currentWindow = Window.GetWindow(this);
                         Logger.Log($"[HZManifestDetailView] Current window: {currentWindow?.GetType().Name}");
-                        
+
                         // Walk up the window ownership chain
                         while (currentWindow != null && !(currentWindow is MainWindow))
                         {
@@ -1785,24 +2169,24 @@ namespace SteamPluginManager.Views
                             }
                             currentWindow = currentWindow.Owner;
                         }
-                        
+
                         if (currentWindow is MainWindow mw)
                         {
                             mainWindow = mw;
                         }
                     }
-                    
+
                     Logger.Log($"[HZManifestDetailView] MainWindow instance: {(mainWindow != null ? "FOUND" : "NULL")}");
-                    
+
                     if (mainWindow != null)
                     {
                         // Get the plugin path and verify the lua file exists before refreshing
                         string steamPath = SteamHelper.GetSteamPath();
                         string pluginPath = System.IO.Path.Combine(steamPath, "config", "stplug-in");
                         string targetLuaFile = System.IO.Path.Combine(pluginPath, $"{_currentFile.AppId.Value}.lua");
-                        
+
                         Logger.Log($"[HZManifestDetailView] Target Lua file: {targetLuaFile}");
-                        
+
                         // Wait and verify that the file actually exists on disk
                         int retryCount = 0;
                         int maxRetries = 10; // Maximum 5 seconds (10 * 500ms)
@@ -1812,7 +2196,7 @@ namespace SteamPluginManager.Views
                             await Task.Delay(500);
                             retryCount++;
                         }
-                        
+
                         if (!File.Exists(targetLuaFile))
                         {
                             Logger.Log($"[HZManifestDetailView] WARNING: Lua file still not found after waiting: {targetLuaFile}");
@@ -1821,15 +2205,15 @@ namespace SteamPluginManager.Views
                         {
                             Logger.Log($"[HZManifestDetailView] ✓ Lua file confirmed on disk after {retryCount * 500}ms");
                         }
-                        
+
                         Logger.Log($"[HZManifestDetailView] === CALLING mainWindow.RefreshGameList() ===");
                         mainWindow.RefreshGameList();
                         Logger.Log($"[HZManifestDetailView] ✓ mainWindow.RefreshGameList() completed");
-                        
+
                         // Also refresh the GameLibraryView if the shell is active and currently showing it
                         WindowNavigator.RefreshGameLibraryView();
                         Logger.Log($"[HZManifestDetailView] WindowNavigator.RefreshGameLibraryView() called");
-                        
+
                         // Also refresh the GameLibraryView collection view explicitly if it's currently shown
                         // Try to find GameLibraryView in MainShell ContentArea
                         Logger.Log($"[HZManifestDetailView] Attempting to refresh GameLibraryView if visible...");
@@ -1845,7 +2229,7 @@ namespace SteamPluginManager.Views
                                     Logger.Log($"[HZManifestDetailView] GameLibraryView is currently visible, refreshing it");
                                     gameLibraryView.RefreshCollectionView();
                                     Logger.Log($"[HZManifestDetailView] ✓ GameLibraryView UI refreshed");
-                                    
+
                                     // Log the addition to activity log
                                     string appIdStr = _currentFile.AppId.HasValue ? $" (AppID: {_currentFile.AppId})" : "";
                                     gameLibraryView.UpdateActivityLog($"Added '{_currentFile.Name}' to library{appIdStr}");
@@ -1884,11 +2268,11 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[HZManifestDetailView] Add to library error: {ex.Message}");
                 Logger.Log($"[HZManifestDetailView] Stack trace: {ex.StackTrace}");
-                
+
                 // Show error notification
                 ShowResultNotification(false, $"✗ Error: {ex.Message}");
                 await Task.Delay(1500); // Wait for user to see the error
-                
+
                 // Hide loading state and re-enable button on error
                 ShowLoadingState(false);
                 if (FindName("AddToLibraryButton") is Button btnError)
@@ -1901,7 +2285,7 @@ namespace SteamPluginManager.Views
             try
             {
                 Logger.Log($"[HZManifestDetailView] Verifying URL: {fileUrl}");
-                
+
                 var httpClient = SharedHttpClient.Instance;
                 if (!httpClient.DefaultRequestHeaders.Contains("User-Agent"))
                 {
@@ -1911,25 +2295,25 @@ namespace SteamPluginManager.Views
                     // Try HEAD first, then fallback to GET if HEAD doesn't work
                     var headRequest = new HttpRequestMessage(HttpMethod.Head, fileUrl);
                     var headResponse = await httpClient.SendAsync(headRequest);
-                    
+
                     Logger.Log($"[HZManifestDetailView] HEAD request status: HTTP {(int)headResponse.StatusCode}");
-                    
+
                     if (headResponse.IsSuccessStatusCode)
                     {
                         return true;
                     }
-                    
+
                     // If HEAD fails with 405 (Method Not Allowed) or 404, try GET
-                    if (headResponse.StatusCode == System.Net.HttpStatusCode.MethodNotAllowed || 
+                    if (headResponse.StatusCode == System.Net.HttpStatusCode.MethodNotAllowed ||
                         headResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
                     {
                         Logger.Log($"[HZManifestDetailView] HEAD failed, trying GET request...");
-                        
+
                         var getRequest = new HttpRequestMessage(HttpMethod.Get, fileUrl);
                         var getResponse = await httpClient.SendAsync(getRequest);
-                        
+
                         Logger.Log($"[HZManifestDetailView] GET request status: HTTP {(int)getResponse.StatusCode}");
-                        
+
                         if (getResponse.IsSuccessStatusCode)
                         {
                             // Read a small portion to verify file exists
@@ -1938,7 +2322,7 @@ namespace SteamPluginManager.Views
                             return content != null && content.Length > 0;
                         }
                     }
-                    
+
                     return false;
                 }
             }
@@ -1957,7 +2341,7 @@ namespace SteamPluginManager.Views
                 string tempFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                     "SteamPluginManager", "Downloads");
-                
+
                 Directory.CreateDirectory(tempFolder);
                 string filePath = Path.Combine(tempFolder, fileName);
 
@@ -1973,13 +2357,13 @@ namespace SteamPluginManager.Views
                     // Downloading file
 
                     var response = await httpClient.GetAsync(fileUrl);
-                    
+
                     // Log detailed error info for debugging
                     if (!response.IsSuccessStatusCode)
                     {
                         Logger.Log($"[HZManifestDetailView] Download failed: HTTP {(int)response.StatusCode}");
                         Logger.Log($"[HZManifestDetailView] Content Type: {response.Content.Headers.ContentType}");
-                        
+
                         // Try to read response content for error details
                         try
                         {
@@ -1990,19 +2374,19 @@ namespace SteamPluginManager.Views
                             }
                         }
                         catch { }
-                        
+
                         // If 404, file doesn't exist in bucket
                         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
                         {
                             throw new Exception($"File not found in Supabase storage bucket. URL: {fileUrl}");
                         }
-                        
+
                         // If 403, might need authentication or different access
                         if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                         {
                             throw new Exception($"Access denied to file. The bucket might require authentication.");
                         }
-                        
+
                         throw new Exception($"Download failed with HTTP {(int)response.StatusCode}");
                     }
 
@@ -2017,7 +2401,7 @@ namespace SteamPluginManager.Views
                 {
                     throw new Exception("File was not created after download");
                 }
-                
+
                 var fileInfo = new FileInfo(filePath);
                 if (fileInfo.Length == 0)
                 {
@@ -2165,7 +2549,7 @@ namespace SteamPluginManager.Views
                             string targetLuaFileOld = Path.Combine(luaPath, $"{appId}.lua");
 
                             Logger.Log($"[HZManifestDetailView] Copying lua file: {sourceLuaFile} -> {targetLuaFile} and {targetLuaFileOld}");
-                            
+
                             // Copy file with explicit flush to ensure it's written to disk
                             using (var sourceStream = File.OpenRead(sourceLuaFile))
                             using (var targetStream = File.Create(targetLuaFile))
@@ -2181,7 +2565,7 @@ namespace SteamPluginManager.Views
                                 targetStream.Flush();
                                 targetStream.Flush(flushToDisk: true);
                             }
-                            
+
                             // Verify files were written
                             if (!File.Exists(targetLuaFile))
                             {
@@ -2191,7 +2575,7 @@ namespace SteamPluginManager.Views
                             {
                                 throw new Exception($"File copy verification failed: {targetLuaFileOld} does not exist after copy");
                             }
-                            
+
                             Logger.Log($"[HZManifestDetailView] ✓ Lua file copied and verified successfully");
                             luaFileCopied = true;
                         }
@@ -2212,7 +2596,7 @@ namespace SteamPluginManager.Views
                                 string targetManifestFileOld = Path.Combine(depotCachePathOld, manifestFileName);
 
                                 Logger.Log($"[HZManifestDetailView] Copying manifest file: {sourceManifestFile} -> {targetManifestFile} and {targetManifestFileOld}");
-                                
+
                                 // Copy file to new path with explicit flush
                                 using (var sourceStream = File.OpenRead(sourceManifestFile))
                                 using (var targetStream = File.Create(targetManifestFile))
@@ -2221,7 +2605,7 @@ namespace SteamPluginManager.Views
                                     targetStream.Flush();
                                     targetStream.Flush(flushToDisk: true);
                                 }
-                                
+
                                 // Copy file to old path with explicit flush
                                 using (var sourceStream = File.OpenRead(sourceManifestFile))
                                 using (var targetStream = File.Create(targetManifestFileOld))
@@ -2230,7 +2614,7 @@ namespace SteamPluginManager.Views
                                     targetStream.Flush();
                                     targetStream.Flush(flushToDisk: true);
                                 }
-                                
+
                                 // Verify both files were written
                                 if (!File.Exists(targetManifestFile))
                                 {
@@ -2240,7 +2624,7 @@ namespace SteamPluginManager.Views
                                 {
                                     throw new Exception($"File copy verification failed: {targetManifestFileOld} does not exist after copy");
                                 }
-                                
+
                                 Logger.Log($"[HZManifestDetailView] ✓ Manifest file copied and verified in both paths: {manifestFileName}");
                                 manifestFileCopied = true;
                             }
@@ -2355,7 +2739,7 @@ namespace SteamPluginManager.Views
                         string depotCachePathOld = Path.Combine(steamPath, "config", "depotcache");
 
                         int filesDeleted = 0;
-                        
+
                         // First, read lua file to find related manifest files
                         var relatedManifestFiles = new List<string>();
                         string luaFilePath = Path.Combine(pluginPath, $"{appId}.lua");
@@ -2372,12 +2756,12 @@ namespace SteamPluginManager.Views
                             {
                                 string luaContent = File.ReadAllText(luaFilePath);
                                 Logger.Log($"[HZManifestDetailView] Reading lua file: {luaFilePath}");
-                                
+
                                 // Extract manifest files from lua file using regex: setManifestid(depotId,"manifestId",...)
                                 // Format: depotId_manifestId.manifest
                                 var regex = new System.Text.RegularExpressions.Regex(@"setManifestid\((\d+),\s*""(\d+)""");
                                 var matches = regex.Matches(luaContent);
-                                
+
                                 foreach (System.Text.RegularExpressions.Match match in matches)
                                 {
                                     if (match.Groups.Count > 2)
@@ -2434,7 +2818,7 @@ namespace SteamPluginManager.Views
                                     }
                                 }
                             }
-                            
+
                             // Delete from old path
                             if (Directory.Exists(depotCachePathOld))
                             {
@@ -2514,202 +2898,6 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private async void RestartSteam_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                // Confirm restart
-                var result = ModernMessageBox.Show(
-                    "Restart Steam to apply changes?\n\n" +
-                    "This will:\n" +
-                    "• Close Steam if it's running\n" +
-                    "• Wait for Steam to fully close\n" +
-                    "• Restart Steam\n\n" +
-                    "Make sure to save your work in any Steam games first.",
-                    "Restart Steam",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (result != MessageBoxResult.Yes)
-                    return;
-
-                // Disable button during operation
-                if (FindName("RestartSteamButton") is Button restartBtn)
-                    restartBtn.IsEnabled = false;
-
-                // Show loading state
-                ConfigureOverlayForRestartSteam();
-                ShowLoadingState(true, "Restarting Steam...");
-
-                await Task.Run(async () =>
-                {
-                    try
-                    {
-                        Logger.Log("[HZManifestDetailView] Starting Steam restart process...");
-
-                        // Step 1: Close Steam gracefully
-                        Logger.Log("[HZManifestDetailView] Step 1: Closing Steam...");
-                        Dispatcher.Invoke(() =>
-                        {
-                            ShowLoadingState(true, "Closing Steam...");
-                            UpdateProgressStep(1);
-                        });
-
-                        // Try to close Steam gracefully first
-                        var steamProcesses = Process.GetProcessesByName("steam");
-                        if (steamProcesses.Length > 0)
-                        {
-                            Logger.Log($"[HZManifestDetailView] Found {steamProcesses.Length} Steam process(es), attempting graceful close...");
-
-                            // Send close message to Steam
-                            foreach (var process in steamProcesses)
-                            {
-                                try
-                                {
-                                    if (!process.HasExited)
-                                    {
-                                        process.CloseMainWindow(); // Try graceful close first
-                                        Logger.Log($"[HZManifestDetailView] Sent close message to Steam process {process.Id}");
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    Logger.Log($"[HZManifestDetailView] Error closing Steam process {process.Id}: {ex.Message}");
-                                }
-                            }
-
-                            // Wait for Steam to close (max 3 seconds)
-                            int waitCount = 0;
-                            const int maxWait = 3; // 3 seconds
-                            while (Process.GetProcessesByName("steam").Length > 0 && waitCount < maxWait)
-                            {
-                                await Task.Delay(1000);
-                                waitCount++;
-                                Logger.Log($"[HZManifestDetailView] Waiting for Steam to close... ({waitCount}/{maxWait}s)");
-                            }
-
-                            // Force kill if still running
-                            steamProcesses = Process.GetProcessesByName("steam");
-                            if (steamProcesses.Length > 0)
-                            {
-                                Logger.Log("[HZManifestDetailView] Steam still running after graceful close, force killing...");
-                                foreach (var process in steamProcesses)
-                                {
-                                    try
-                                    {
-                                        if (!process.HasExited)
-                                        {
-                                            process.Kill();
-                                            Logger.Log($"[HZManifestDetailView] Force killed Steam process {process.Id}");
-                                        }
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Logger.Log($"[HZManifestDetailView] Error force killing Steam process {process.Id}: {ex.Message}");
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Logger.Log("[HZManifestDetailView] Steam is not currently running");
-                        }
-
-                        // Wait a bit more to ensure Steam is fully closed
-                        await Task.Delay(2000);
-
-                        // Step 2: Start Steam
-                        Logger.Log("[HZManifestDetailView] Step 2: Starting Steam...");
-                        Dispatcher.Invoke(() =>
-                        {
-                            ShowLoadingState(true, "Starting Steam...");
-                            UpdateProgressStep(2);
-                        });
-
-                        // Get Steam executable path
-                        string? steamPath = SteamHelper.GetSteamPath();
-                        if (string.IsNullOrEmpty(steamPath))
-                        {
-                            throw new Exception("Steam installation path not found. Please check Steam settings.");
-                        }
-
-                        string steamExePath = System.IO.Path.Combine(steamPath, "steam.exe");
-                        if (!File.Exists(steamExePath))
-                        {
-                            throw new Exception($"Steam executable not found at: {steamExePath}");
-                        }
-
-                        Logger.Log($"[HZManifestDetailView] Starting Steam from: {steamExePath}");
-
-                        // Start Steam process with silent startup to avoid additional Steam UI overlays
-                        var startInfo = new ProcessStartInfo
-                        {
-                            FileName = steamExePath,
-                            Arguments = "-silent",
-                            UseShellExecute = false,
-                            CreateNoWindow = true,
-                            WindowStyle = ProcessWindowStyle.Minimized,
-                            WorkingDirectory = steamPath
-                        };
-
-                        var steamProcess = System.Diagnostics.Process.Start(startInfo);
-                        if (steamProcess != null)
-                        {
-                            Logger.Log($"[HZManifestDetailView] Steam started successfully (PID: {steamProcess.Id})");
-                        }
-                        else
-                        {
-                            Logger.Log("[HZManifestDetailView] Warning: Steam process start returned null");
-                        }
-
-                        // Wait a moment for Steam to start
-                        await Task.Delay(3000);
-
-                        Logger.Log("[HZManifestDetailView] Steam restart process completed");
-
-                        // Show success message
-                        Dispatcher.Invoke(() =>
-                        {
-                            ShowLoadingState(false);
-                            if (FindName("RestartSteamButton") is Button btn)
-                                btn.IsEnabled = true;
-
-                            ModernMessageBox.Show(
-                                "Steam has been restarted successfully!\n\n" +
-                                "The manifest changes should now be applied.\n\n" +
-                                "Note: Steam may take a few moments to fully load.",
-                                "Restart Complete",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Information);
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[HZManifestDetailView] Error in Steam restart process: {ex.Message}");
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            ShowLoadingState(false);
-                            if (FindName("RestartSteamButton") is Button btn)
-                                btn.IsEnabled = true;
-
-                            ModernMessageBox.Show(
-                                $"Error restarting Steam:\n{ex.Message}\n\n" +
-                                "You may need to restart Steam manually.",
-                                "Restart Error",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Error);
-                        });
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[HZManifestDetailView] RestartSteam_Click error: {ex.Message}");
-                ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
         private void ShowButtonLoadingState(bool isLoading)
         {
             try
@@ -2721,7 +2909,7 @@ namespace SteamPluginManager.Views
                 {
                     if (buttonText != null)
                         buttonText.Visibility = Visibility.Collapsed;
-                    
+
                     if (loadingGrid != null)
                         loadingGrid.Visibility = Visibility.Visible;
 
@@ -2734,7 +2922,7 @@ namespace SteamPluginManager.Views
                 {
                     if (buttonText != null)
                         buttonText.Visibility = Visibility.Visible;
-                    
+
                     if (loadingGrid != null)
                         loadingGrid.Visibility = Visibility.Collapsed;
 

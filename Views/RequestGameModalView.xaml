@@ -142,7 +142,7 @@
                        Foreground="{DynamicResource DangerButtonBrush}"
                        FontSize="11.5" Margin="0,8,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
 
-            <!-- Collapsible Request Flow Guide Card -->
+            <!-- Collapsible Request Error List Card -->
             <Border x:Name="RequestFlowGuideCard"
                     Background="{DynamicResource ButtonBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
@@ -171,96 +171,60 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock Grid.Column="1" Text="Automated Request Workflow Guide" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" Text="Request Error Codes &amp; Explanations" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="2" x:Name="GuideToggleChevron" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <!-- Collapsible Guide Details -->
+                    <!-- Collapsible Error Code Reference List -->
                     <Border x:Name="RequestFlowGuideContent"
                             Visibility="Collapsed"
                             BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="0,1,0,0"
-                            Padding="14,12"
+                            Padding="12,10"
                             Background="{DynamicResource InputBackgroundBrush}"
                             CornerRadius="0,0,6,6">
-                        <StackPanel>
-                            <!-- Step 1 -->
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="28"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0">
-                                    <TextBlock Text="1" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                    <TextBlock Text="Steam Store &amp; SteamDB Validation" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                    <TextBlock Text="Verifies official AppID authenticity and fetches game metadata and artwork." FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Step 2 -->
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="28"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0">
-                                    <TextBlock Text="2" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                    <TextBlock Text="Hubcap Session &amp; Denuvo DRM Detection" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                    <TextBlock Text="Authenticates Hubcap session early and detects live Denuvo DRM status via Hubcap curator and Steam Store." FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Step 3 -->
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="28"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0">
-                                    <TextBlock Text="3" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                    <TextBlock Text="Repository Search (ManifestHub &amp; Hubcap)" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                    <TextBlock Text="Automatically downloads .lua (Non-Denuvo) or .lua + .manifest (Denuvo) from ManifestHub and Hubcap archives." FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Step 4 -->
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="28"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0">
-                                    <TextBlock Text="4" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                    <TextBlock Text="Deploy Manifest &amp; Lua to Catalog" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                    <TextBlock Text="Uploads .lua and .manifest to cloud catalog. If unavailable, submits request ticket to Discord Admin." FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Step 5 -->
-                            <Grid Margin="0,0,0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="28"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0">
-                                    <TextBlock Text="5" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                    <TextBlock Text="Online-Fix Automated Processing" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                    <TextBlock Text="Searches Online-Fix, decrypts archive with password, repacks to {appId}.zip, and uploads to Cloudflare R2." FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
+                        <ScrollViewer MaxHeight="210" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                            <ItemsControl x:Name="ErrorGuideItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    Background="#24EF4444"
+                                                    BorderBrush="#66EF4444"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="7,3"
+                                                    VerticalAlignment="Top"
+                                                    Margin="0,1,10,0">
+                                                <TextBlock Text="{Binding Code}"
+                                                           FontFamily="Consolas"
+                                                           FontSize="10.5"
+                                                           FontWeight="Bold"
+                                                           Foreground="#FCA5A5"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ForegroundBrush}"
+                                                           TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Description}"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </Border>
                 </StackPanel>
             </Border>
@@ -289,7 +253,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Stage 1: Duplicate request check -->
+                        <!-- Stage 1: Profile check -->
                         <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                             <Border x:Name="Stage1Circle" Width="26" Height="26" CornerRadius="13"
                                     Background="{DynamicResource InputBackgroundBrush}"
@@ -299,7 +263,7 @@
                                            Foreground="{DynamicResource MutedForegroundBrush}"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock x:Name="Stage1Label" Text="Queue" FontSize="9.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="Stage1Label" Text="Profile" FontSize="9.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource MutedForegroundBrush}"
                                        HorizontalAlignment="Center" Margin="0,4,0,0"/>
                         </StackPanel>

@@ -90,13 +90,13 @@ namespace SteamPluginManager.Views
 
         public string Category { get; set; } = "OTHERS";
 
-        
+
 
         private string? _thumbnailPath = null;
 
-        public string? ThumbnailPath 
+        public string? ThumbnailPath
 
-        { 
+        {
 
             get => string.IsNullOrWhiteSpace(_thumbnailPath) ? null : _thumbnailPath;
 
@@ -120,7 +120,7 @@ namespace SteamPluginManager.Views
 
         }
 
-        
+
 
         private bool _isSelected = false;
 
@@ -148,7 +148,7 @@ namespace SteamPluginManager.Views
 
         }
 
-        
+
 
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
@@ -181,15 +181,15 @@ namespace SteamPluginManager.Views
 
         public ObservableCollection<BypassFile> Files { get; set; }
 
-        
+
 
         private System.ComponentModel.ICollectionView _filesView;
 
-        
+
 
         private readonly HttpClient _httpClient = new();
 
-        
+
 
         private readonly string _thumbnailCacheFolder = Path.Combine(
 
@@ -197,7 +197,7 @@ namespace SteamPluginManager.Views
 
             "SteamPluginManager", "ThumbnailCache");
 
-        
+
 
         private List<BypassFile> _allFiles = new();
 
@@ -209,7 +209,7 @@ namespace SteamPluginManager.Views
 
         private List<BypassFile> _lastFilteredFiles = new();
 
-        private string _selectedCategory = "ALL";
+        private string _selectedCategory = string.Empty;
 
         private string _currentSortOrder = "NameAsc";
 
@@ -491,7 +491,7 @@ namespace SteamPluginManager.Views
 
         };
 
-        
+
 
         // Debounce timer for SizeChanged to prevent multiple rapid refreshes during window state transitions
 
@@ -537,19 +537,19 @@ namespace SteamPluginManager.Views
 
             }
 
-            
+
 
             Files = new ObservableCollection<BypassFile>();
 
             LogDebug("Files collection initialized");
 
-            
+
 
             DataContext = this;
 
             LogDebug("DataContext set");
 
-            
+
 
             _filesView = CollectionViewSource.GetDefaultView(Files);
 
@@ -557,13 +557,13 @@ namespace SteamPluginManager.Views
 
             LogDebug("ICollectionView setup completed for search filtering");
 
-            
+
 
             Directory.CreateDirectory(_thumbnailCacheFolder);
 
             LogDebug($"Thumbnail cache folder initialized: {_thumbnailCacheFolder}");
 
-            
+
 
             Loaded += GameBypassView_Loaded;
 
@@ -763,33 +763,18 @@ namespace SteamPluginManager.Views
 
             {
 
-                // Wait for any view transition animation to complete (fade animation duration)
-
-                // This prevents layout changes during the transition, which causes glitches
-
-                await Task.Delay(200);
-
-                
-
                 var loadingOverlay = FindName("LoadingOverlay") as Grid;
-
                 if (loadingOverlay != null)
-
                 {
-
-                    loadingOverlay.Visibility = Visibility.Visible;
-
-                    StartContinuousLoadingAnimation();
-
-                    UpdateLoadingStatus("Loading files...");
-
+                    StopContinuousLoadingAnimation();
+                    loadingOverlay.Visibility = Visibility.Collapsed;
                 }
 
-                
+
 
                 LogDebug("[GameBypassView_Loaded] View loaded");
 
-                
+
 
                 var debugInfo = FindName("DebugInfo") as TextBlock;
 
@@ -797,11 +782,11 @@ namespace SteamPluginManager.Views
 
                     debugInfo.Text = $"DEBUG: Files count before load = {Files.Count}";
 
-                
+
 
                 RegisterTextElements();
 
-                
+
 
                 if (FindName("SortComboBox") is ComboBox sortComboBox)
 
@@ -825,7 +810,7 @@ namespace SteamPluginManager.Views
 
                 }
 
-                
+
 
                 if (FindName("SearchBox") is TextBox searchBox)
 
@@ -835,7 +820,7 @@ namespace SteamPluginManager.Views
 
                 }
 
-                
+
 
                 // Prepare scroll handlers for restore/caching
 
@@ -855,29 +840,21 @@ namespace SteamPluginManager.Views
 
                 bool forceRefresh = _forceRefreshOnNextLoad;
                 _forceRefreshOnNextLoad = false;
-                await LoadFilesFromSource(forceRefresh);
+                if (_isCategoryRevealed && (!_hasLoadedBypassData || forceRefresh))
+                {
+                    await EnsureBypassDataLoadedAsync(forceRefresh);
+                }
+                else if (forceRefresh && _hasLoadedBypassData)
+                {
+                    _hasLoadedBypassData = false;
+                }
+                else if (_isCategoryRevealed && _hasLoadedBypassData)
+                {
+                    RecalculateActiveLayout();
+                    RestoreScrollPosition();
+                }
 
-                
-
-                if (debugInfo != null)
-
-                    debugInfo.Text = $"DEBUG: Files count after load = {Files.Count}";
-
-                
-
-                SetupLazyThumbnailLoading();
-
-                
-
-                LogDebug($"GameBypassView_Loaded completed. Files in collection: {Files.Count}");
-
-                
-
-                // Wait until layout is stable before hiding the overlay to avoid
-
-                // a brief width-jump when the WrapPanel measures for the first time.
-
-                HideLoadingOverlayWhenLayoutReady();
+                LogDebug($"GameBypassView_Loaded completed. Instant ready (revealed={_isCategoryRevealed}).");
 
             }
 
@@ -889,7 +866,7 @@ namespace SteamPluginManager.Views
 
                 Logger.Log($"[GameBypassView] Error: {ex.Message}");
 
-                
+
 
                 var debugInfo = FindName("DebugInfo") as TextBlock;
 
@@ -897,7 +874,7 @@ namespace SteamPluginManager.Views
 
                     debugInfo.Text = $"ERROR: {ex.Message}";
 
-                
+
 
                 var loadingOverlay = FindName("LoadingOverlay") as Grid;
 
@@ -939,7 +916,7 @@ namespace SteamPluginManager.Views
 
 
 
-                if (FindName("CardsScrollViewer") is not ScrollViewer viewer)
+                if (!_isCategoryRevealed || FindName("CardsScrollViewer") is not ScrollViewer viewer || viewer.Visibility != Visibility.Visible)
 
                 {
 
@@ -1107,36 +1084,118 @@ namespace SteamPluginManager.Views
 
 
 
-        private void CategoryFilter_Checked(object sender, RoutedEventArgs e)
+        private bool _isCategoryRevealed = false;
+        private bool _hasLoadedBypassData = false;
+        private bool _isLoadingBypassData = false;
 
+        private async void CategoryFilter_Checked(object sender, RoutedEventArgs e)
         {
-
             try
-
             {
-
                 if (sender is RadioButton rb && rb.Tag is string tag)
-
                 {
-
                     _selectedCategory = tag.ToUpperInvariant();
-
                     LogDebug($"Category selected: {_selectedCategory}");
 
-                    ApplyFilters();
+                    RevealCategoryList();
 
+                    if (_hasLoadedBypassData)
+                    {
+                        ApplyFilters();
+                    }
+                    else
+                    {
+                        await EnsureBypassDataLoadedAsync();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebug($"CategoryFilter_Checked error: {ex.Message}");
+            }
+        }
+
+        private async Task EnsureBypassDataLoadedAsync(bool forceRefresh = false)
+        {
+            if (_isLoadingBypassData) return;
+            _isLoadingBypassData = true;
+
+            try
+            {
+                if (InlineListLoadingPanel != null)
+                {
+                    InlineListLoadingPanel.Visibility = Visibility.Visible;
+                    var spin = new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+                    {
+                        RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever
+                    };
+                    InlineSpinnerRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, spin);
                 }
 
+                await LoadFilesFromSource(forceRefresh);
+                _hasLoadedBypassData = true;
+                ApplyFilters();
+                SetupLazyThumbnailLoading();
             }
-
             catch (Exception ex)
-
             {
+                Logger.Log($"[GameBypassView] EnsureBypassDataLoadedAsync error: {ex.Message}");
+            }
+            finally
+            {
+                if (InlineListLoadingPanel != null)
+                {
+                    InlineSpinnerRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, null);
+                    InlineListLoadingPanel.Visibility = Visibility.Collapsed;
+                }
+                _isLoadingBypassData = false;
+            }
+        }
 
-                LogDebug($"CategoryFilter_Checked error: {ex.Message}");
+        private void RevealCategoryList()
+        {
+            if (_isCategoryRevealed) return;
+            _isCategoryRevealed = true;
 
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+
+            if (ProviderShowcaseGrid != null)
+            {
+                Grid.SetRowSpan(ProviderShowcaseGrid, 1);
+                ProviderShowcaseGrid.VerticalAlignment = VerticalAlignment.Top;
+
+                var slideUp = new System.Windows.Media.Animation.DoubleAnimation(150, 0, TimeSpan.FromMilliseconds(260))
+                {
+                    EasingFunction = ease
+                };
+                ProviderShowcaseTranslate?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, slideUp);
             }
 
+            if (BypassSearchBar != null)
+            {
+                BypassSearchBar.Visibility = Visibility.Visible;
+                var fadeBar = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(160)
+                };
+                BypassSearchBar.BeginAnimation(OpacityProperty, fadeBar);
+            }
+
+            if (BypassListGrid != null)
+            {
+                BypassListGrid.Visibility = Visibility.Visible;
+                var fadeList = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(160)
+                };
+                var slideList = new System.Windows.Media.Animation.DoubleAnimation(16, 0, TimeSpan.FromMilliseconds(240))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(160),
+                    EasingFunction = ease
+                };
+                BypassListGrid.BeginAnimation(OpacityProperty, fadeList);
+                BypassListTranslate?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, slideList);
+            }
         }
 
 
@@ -1436,8 +1495,8 @@ namespace SteamPluginManager.Views
 
 
         private void ApplyFilters()
-
         {
+            if (!_isCategoryRevealed) return;
 
             try
 
@@ -1445,7 +1504,7 @@ namespace SteamPluginManager.Views
 
                 string searchText = SearchBox?.Text?.Trim().ToLowerInvariant() ?? "";
 
-                
+
 
                 var query = _allFiles.AsEnumerable();
 
@@ -1453,7 +1512,7 @@ namespace SteamPluginManager.Views
 
                 // 1. Filter by Category
 
-                if (!string.Equals(_selectedCategory, "ALL", StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrWhiteSpace(_selectedCategory))
 
                 {
 
@@ -1469,7 +1528,7 @@ namespace SteamPluginManager.Views
 
                 {
 
-                    query = query.Where(f => 
+                    query = query.Where(f =>
 
                         (f.Name?.ToLowerInvariant().Contains(searchText) ?? false) ||
 
@@ -1559,7 +1618,7 @@ namespace SteamPluginManager.Views
 
             _currentSortOrder = sortOrder;
 
-            _selectedCategory = "ALL";
+            _selectedCategory = string.Empty;
 
             _currentPage = 0;
 
@@ -1599,12 +1658,31 @@ namespace SteamPluginManager.Views
 
 
 
-            if (FindName("CategoryAll") is RadioButton categoryAll)
-
+            _isCategoryRevealed = false;
+            _selectedCategory = string.Empty;
+            foreach (var name in new[] { "CategoryDenuvo", "CategoryUbisoft", "CategoryEA", "CategoryRockstar", "CategoryOthers" })
             {
-
-                categoryAll.IsChecked = true;
-
+                if (FindName(name) is RadioButton rb)
+                    rb.IsChecked = false;
+            }
+            if (ProviderShowcaseGrid != null)
+            {
+                Grid.SetRowSpan(ProviderShowcaseGrid, 3);
+                ProviderShowcaseGrid.VerticalAlignment = VerticalAlignment.Center;
+                ProviderShowcaseTranslate?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, null);
+                if (ProviderShowcaseTranslate != null) ProviderShowcaseTranslate.Y = 0;
+            }
+            if (BypassSearchBar != null)
+            {
+                BypassSearchBar.Visibility = Visibility.Collapsed;
+                BypassSearchBar.BeginAnimation(OpacityProperty, null);
+                BypassSearchBar.Opacity = 0;
+            }
+            if (BypassListGrid != null)
+            {
+                BypassListGrid.Visibility = Visibility.Collapsed;
+                BypassListGrid.BeginAnimation(OpacityProperty, null);
+                BypassListGrid.Opacity = 0;
             }
 
 
@@ -1669,10 +1747,6 @@ namespace SteamPluginManager.Views
 
                     bypassSubtitle.Text = "DRM Protection Bypass Tools";
 
-                if (FindName("RefreshText") is TextBlock refreshText)
-
-                    refreshText.Text = "Refresh";
-
                 if (FindName("BackButtonText") is TextBlock backButtonText)
 
                     backButtonText.Text = "Back";
@@ -1707,7 +1781,7 @@ namespace SteamPluginManager.Views
 
                 // Check if we have valid cached data
 
-                bool hasValidCache = !forceRefresh && _cachedFiles != null && 
+                bool hasValidCache = !forceRefresh && _cachedFiles != null &&
 
                                    (DateTime.Now - _lastFetchTime) < _cacheDuration;
 
@@ -1727,7 +1801,7 @@ namespace SteamPluginManager.Views
 
                     ApplyFilters();
 
-                    
+
 
                     var debugInfoCache = FindName("DebugInfo") as TextBlock;
 
@@ -1735,7 +1809,7 @@ namespace SteamPluginManager.Views
 
                         debugInfoCache.Text = $"DEBUG: Loaded {Files.Count} files from cache ✓";
 
-                    
+
 
                     LogDebug($"Final result: {Files.Count} files loaded from cache");
 
@@ -1767,169 +1841,87 @@ namespace SteamPluginManager.Views
 
                 var r2Files = await SteamPluginManager.R2Config.ListFilesAsync(forceRefresh: forceRefresh);
 
-                // Ambil metadata dari Supabase
-
-                var supabaseRecords = await SteamPluginManager.SteamDataUpdater.GetAllRecordsAsync();
-
-                LogDebug($"[SUPABASE] Total records: {supabaseRecords.Count}");
-
-                foreach (var rec in supabaseRecords)
-
+                string thumbFolder = _thumbnailCacheFolder;
+                var loadedFiles = await Task.Run(async () =>
                 {
+                    var r2Task = SteamPluginManager.R2Config.ListFilesAsync(forceRefresh: forceRefresh);
+                    var supaTask = SteamPluginManager.SteamDataUpdater.GetAllRecordsAsync();
+                    await Task.WhenAll(r2Task, supaTask);
 
-                    LogDebug($"[SUPABASE] id={rec.Id}, app_id={rec.AppId}, file_name='{rec.FileName}', name='{rec.Name}'");
+                    var r2Files = r2Task.Result;
+                    var supabaseRecords = supaTask.Result;
 
-                }
-
-                Files.Clear();
-
-                _allFiles.Clear();
-
-
-
-                foreach (var r2file in r2Files)
-
-                {
-
-                    if (string.IsNullOrWhiteSpace(r2file.Key) || r2file.Key.EndsWith("/") || !r2file.Key.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-
-                        continue;
-
-
-
-                    string r2FileName = System.IO.Path.GetFileName(r2file.Key);
-
-                    int? appId = SteamPluginManager.SteamManifestHelper.ExtractAppIdFromFilename(r2FileName);
-
-
-
-                    // Extract category directly from R2 subfolder structure (e.g., gamebypass/UBISOFT/3159330.zip -> "UBISOFT")
-
-                    string category = "OTHERS";
-
-                    var pathParts = r2file.Key.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
-
-                    if (pathParts.Length >= 3 && string.Equals(pathParts[0], "gamebypass", StringComparison.OrdinalIgnoreCase))
-
+                    var byAppId = new Dictionary<int, SteamPluginManager.SteamDataUpdater.Record>();
+                    var byFileName = new Dictionary<string, SteamPluginManager.SteamDataUpdater.Record>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var rec in supabaseRecords)
                     {
-
-                        category = pathParts[1].Trim().ToUpperInvariant();
-
+                        if (rec.AppId > 0 && !byAppId.ContainsKey(rec.AppId))
+                            byAppId[rec.AppId] = rec;
+                        if (!string.IsNullOrWhiteSpace(rec.FileName) && !byFileName.ContainsKey(rec.FileName))
+                            byFileName[rec.FileName] = rec;
                     }
 
-                    else if (pathParts.Length == 2 && !string.Equals(pathParts[0], "gamebypass", StringComparison.OrdinalIgnoreCase))
-
+                    var result = new List<BypassFile>(r2Files.Count);
+                    foreach (var r2file in r2Files)
                     {
+                        if (string.IsNullOrWhiteSpace(r2file.Key) || r2file.Key.EndsWith("/") || !r2file.Key.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                            continue;
 
-                        category = pathParts[0].Trim().ToUpperInvariant();
+                        string r2FileName = System.IO.Path.GetFileName(r2file.Key);
+                        int? appId = SteamPluginManager.SteamManifestHelper.ExtractAppIdFromFilename(r2FileName);
 
-                    }
+                        string category = "OTHERS";
+                        var pathParts = r2file.Key.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (pathParts.Length >= 3 && string.Equals(pathParts[0], "gamebypass", StringComparison.OrdinalIgnoreCase))
+                            category = pathParts[1].Trim().ToUpperInvariant();
+                        else if (pathParts.Length == 2 && !string.Equals(pathParts[0], "gamebypass", StringComparison.OrdinalIgnoreCase))
+                            category = pathParts[0].Trim().ToUpperInvariant();
 
+                        SteamPluginManager.SteamDataUpdater.Record? meta = null;
+                        if (appId.HasValue && byAppId.TryGetValue(appId.Value, out var mById))
+                            meta = mById;
+                        else if (byFileName.TryGetValue(r2FileName, out var mByName))
+                            meta = mByName;
+                        else if (byFileName.TryGetValue(r2file.Key, out var mByKey))
+                            meta = mByKey;
 
+                        if (meta != null && meta.AppId > 0)
+                            appId = meta.AppId;
 
-                    // Cari metadata: by app_id (jika ada) atau file_name
-
-                    var meta = supabaseRecords.FirstOrDefault(m => 
-
-                        (appId != null && m.AppId == appId) || 
-
-                        string.Equals(m.FileName, r2FileName, StringComparison.OrdinalIgnoreCase) ||
-
-                        string.Equals(m.FileName, r2file.Key, StringComparison.OrdinalIgnoreCase));
-
-
-
-                    string metaLog;
-
-                    if (meta != null)
-
-                    {
-
-                        if (appId != null && meta.AppId == appId)
-
-                            metaLog = $"[MATCH] Metadata ditemukan untuk '{r2file.Key}' berdasarkan app_id: {appId} (meta.Name: '{meta.Name}')";
-
-                        else if (string.Equals(meta.FileName, r2FileName, StringComparison.OrdinalIgnoreCase) || string.Equals(meta.FileName, r2file.Key, StringComparison.OrdinalIgnoreCase))
-
-                            metaLog = $"[MATCH] Metadata ditemukan untuk '{r2file.Key}' berdasarkan file_name: '{meta.FileName}' (meta.Name: '{meta.Name}')";
-
-                        else
-
-                            metaLog = $"[MATCH] Metadata ditemukan untuk '{r2file.Key}' (meta.Name: '{meta.Name}')";
-
-                    }
-
-                    else
-
-                    {
-
-                        metaLog = $"[NO MATCH] Metadata TIDAK ditemukan untuk '{r2file.Key}' (app_id: {appId})";
-
-                    }
-
-                    LogDebug(metaLog);
-
-                    if (meta != null && meta.AppId > 0)
-
-                        appId = meta.AppId;
-
-                    var bypassFile = new BypassFile
-
-                    {
-
-                        FileName = r2file.Key,
-
-                        FileUrl = r2file.Url,
-
-                        Name = !string.IsNullOrWhiteSpace(meta?.Name) && !long.TryParse(meta.Name.Trim(), out _) && !meta.Name.StartsWith("App ") 
-
-                            ? meta.Name 
-
-                            : (appId.HasValue && !string.IsNullOrWhiteSpace(CacheManager.GetGameName(appId.Value)) 
-
-                                ? CacheManager.GetGameName(appId.Value)! 
-
-                                : System.IO.Path.GetFileNameWithoutExtension(r2FileName)),
-
-                        AppId = appId,
-
-                        Id = meta?.Id,
-
-                        Description = meta?.Description ?? string.Empty,
-
-                        Genre = meta?.Genre ?? string.Empty,
-
-                        Category = category,
-
-                        CreatedAt = r2file.LastModified
-
-                    };
-
-
-
-                    if (appId.HasValue && appId.Value > 0)
-
-                    {
-
-                        string cacheFileName = $"{appId.Value}_header.jpg";
-
-                        string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-
-                        if (File.Exists(cachedPath))
-
+                        string? cachedGameName = appId.HasValue ? CacheManager.GetGameName(appId.Value) : null;
+                        var bypassFile = new BypassFile
                         {
+                            FileName = r2file.Key,
+                            FileUrl = r2file.Url,
+                            Name = !string.IsNullOrWhiteSpace(meta?.Name) && !long.TryParse(meta.Name.Trim(), out _) && !meta.Name.StartsWith("App ")
+                                        ? meta.Name
+                                        : (!string.IsNullOrWhiteSpace(cachedGameName)
+                                            ? cachedGameName
+                                            : System.IO.Path.GetFileNameWithoutExtension(r2FileName)),
+                            AppId = appId,
+                            Id = meta?.Id,
+                            Description = meta?.Description ?? string.Empty,
+                            Genre = meta?.Genre ?? string.Empty,
+                            Category = category,
+                            CreatedAt = r2file.LastModified
+                        };
 
-                            bypassFile.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
+                        if (appId.HasValue && appId.Value > 0)
+                        {
+                            string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbFolder);
+                            if (!string.IsNullOrEmpty(portraitUri))
+                                bypassFile.ThumbnailPath = portraitUri;
                         }
 
+                        result.Add(bypassFile);
                     }
 
+                    return result;
+                });
 
-
-                    _allFiles.Add(bypassFile);
-
-                }
+                Files.Clear();
+                _allFiles.Clear();
+                _allFiles.AddRange(loadedFiles);
 
 
 
@@ -2019,7 +2011,7 @@ namespace SteamPluginManager.Views
 
         }
 
-        
+
 
         private async Task<bool> FetchAndCacheSteamThumbnailWithRetry(BypassFile file, int maxRetries = 2)
 
@@ -2039,7 +2031,7 @@ namespace SteamPluginManager.Views
 
                     if (result) return true;
 
-                    
+
 
                     if (attempt < maxRetries)
 
@@ -2087,120 +2079,114 @@ namespace SteamPluginManager.Views
 
 
 
-                string cacheFileName = $"{file.AppId}_header.jpg";
-
+                string cacheFileName = $"{file.AppId}_portrait.jpg";
                 string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
 
-
-
-                // Return cached file if exists
-
-                if (File.Exists(cachedPath))
-
+                // Return cached portrait file immediately if already on disk
+                string? existingUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                if (!string.IsNullOrEmpty(existingUri))
                 {
-
-                    file.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-
+                    file.ThumbnailPath = existingUri;
                     return true;
-
                 }
 
-
-
                 bool success = await SharedHttpClient.RunThrottledThumbnailFetchAsync(cacheFileName, async () =>
-
                 {
-
                     if (File.Exists(cachedPath))
-
                     {
-
                         return true;
-
                     }
 
-
-
                     string[] imageFormats = new[]
-
                     {
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_292x136.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_616x353.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_1840x620.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule_231x87.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule_467x181.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header.jpg",
-
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{file.AppId}/library_600x900_2x.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900_2x.jpg",
                         $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule.jpg",
-
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/logo.png"
-
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{file.AppId}/library_capsule.jpg"
                     };
-
-
 
                     byte[]? downloadedData = null;
 
-                    
-
                     foreach (var steamImageUrl in imageFormats)
-
                     {
-
                         try
-
                         {
-
                             using var request = new HttpRequestMessage(HttpMethod.Get, steamImageUrl);
-
                             request.Headers.Add("User-Agent", "Mozilla/5.0");
-
-                            
-
-                            using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8)))
-
-                            using (var response = await _httpClient.SendAsync(request, cts.Token))
-
+                            using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
+                            using var response = await _httpClient.SendAsync(request, cts.Token);
+                            if (response.IsSuccessStatusCode)
                             {
-
-                                if (response.IsSuccessStatusCode)
-
-                                {
-
-                                    downloadedData = await response.Content.ReadAsByteArrayAsync();
-
-                                    if (downloadedData != null && downloadedData.Length > 0)
-
-                                    {
-
-                                        LogDebug($"✓ Downloaded thumbnail for {file.Name} (AppID: {file.AppId})");
-
-                                        break;
-
-                                    }
-
-                                }
-
+                                downloadedData = await response.Content.ReadAsByteArrayAsync();
+                                if (downloadedData != null && downloadedData.Length > 0)
+                                    break;
                             }
-
                         }
+                        catch { }
+                    }
 
-                        catch
-
+                    if (downloadedData == null || downloadedData.Length == 0)
+                    {
+                        try
                         {
-
-                            continue;
-
+                            string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{file.AppId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                            using var apiCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
+                            using var apiResp = await _httpClient.GetAsync(apiUrl, apiCts.Token);
+                            if (apiResp.IsSuccessStatusCode)
+                            {
+                                string json = await apiResp.Content.ReadAsStringAsync(apiCts.Token);
+                                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                    respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                    itemsEl.GetArrayLength() > 0 &&
+                                    itemsEl[0].TryGetProperty("assets", out var assetsEl))
+                                {
+                                    string? format = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
+                                    if (!string.IsNullOrWhiteSpace(format))
+                                    {
+                                        string[] candidateKeys = { "library_capsule_2x", "library_capsule", "hero_capsule_2x", "hero_capsule", "header_2x", "header" };
+                                        foreach (var key in candidateKeys)
+                                        {
+                                            if (assetsEl.TryGetProperty(key, out var valEl))
+                                            {
+                                                string? assetFile = valEl.GetString();
+                                                if (!string.IsNullOrWhiteSpace(assetFile))
+                                                {
+                                                    string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", assetFile);
+                                                    using var imgCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                                                    using var imgResp = await _httpClient.GetAsync(resolvedUrl, imgCts.Token);
+                                                    if (imgResp.IsSuccessStatusCode)
+                                                    {
+                                                        downloadedData = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token);
+                                                        if (downloadedData != null && downloadedData.Length > 0)
+                                                            break;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
+                        catch { }
+                    }
 
+                    if (downloadedData == null || downloadedData.Length == 0)
+                    {
+                        try
+                        {
+                            using var fbCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            using var fbResp = await _httpClient.GetAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header.jpg", fbCts.Token);
+                            if (fbResp.IsSuccessStatusCode)
+                                downloadedData = await fbResp.Content.ReadAsByteArrayAsync(fbCts.Token);
+                        }
+                        catch { }
+                    }
+
+
+                    if (downloadedData != null && downloadedData.Length > 0)
+                    {
+                        LogDebug($"✓ Downloaded thumbnail for {file.Name} (AppID: {file.AppId})");
                     }
 
 
@@ -2493,11 +2479,21 @@ namespace SteamPluginManager.Views
 
 
 
+                        if (file.AppId.HasValue && file.AppId.Value > 0)
+                        {
+                            string? cachedPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                            if (!string.IsNullOrEmpty(cachedPortraitUri) &&
+                                !string.Equals(file.ThumbnailPath, cachedPortraitUri, StringComparison.OrdinalIgnoreCase))
+                            {
+                                file.ThumbnailPath = cachedPortraitUri;
+                            }
+                        }
+
                         LoadThumbnailImage(file, thumbnailImage);
 
-
-
-                        if (string.IsNullOrEmpty(file.ThumbnailPath) && file.AppId.HasValue && file.AppId.Value > 0)
+                        if ((string.IsNullOrEmpty(file.ThumbnailPath) ||
+                             !file.ThumbnailPath.EndsWith("_portrait.jpg", StringComparison.OrdinalIgnoreCase)) &&
+                            file.AppId.HasValue && file.AppId.Value > 0)
 
                         {
 
@@ -2618,6 +2614,15 @@ namespace SteamPluginManager.Views
 
 
                 string? path = file.ThumbnailPath;
+                if (file.AppId.HasValue && file.AppId.Value > 0)
+                {
+                    string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                    if (!string.IsNullOrEmpty(portraitUri))
+                    {
+                        path = portraitUri;
+                        file.ThumbnailPath = portraitUri;
+                    }
+                }
 
                 if (!string.IsNullOrEmpty(path))
 
@@ -2726,11 +2731,10 @@ namespace SteamPluginManager.Views
 
 
         private static void ApplyThumbnailClip(Border border, double width, double height)
-
         {
-
-            ThumbnailClipHelper.ApplyTopRoundedClip(border, width, height, 9);
-
+            var geom = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, width, height), 11, 11);
+            geom.Freeze();
+            border.Clip = geom;
         }
 
 
@@ -2943,7 +2947,7 @@ namespace SteamPluginManager.Views
 
                 }
 
-                
+
 
                 // Debounce timer for smooth resize
 
@@ -2955,7 +2959,7 @@ namespace SteamPluginManager.Views
 
                 };
 
-                
+
 
                 _sizeChangeDebounceTimer.Tick += (s, args) =>
 
@@ -2981,7 +2985,7 @@ namespace SteamPluginManager.Views
 
                 };
 
-                
+
 
                 _sizeChangeDebounceTimer.Start();
 
@@ -3181,7 +3185,7 @@ namespace SteamPluginManager.Views
 
                 }
 
-                
+
 
                 LogDebug("Layout recalculated without data reload");
 
@@ -3237,7 +3241,7 @@ namespace SteamPluginManager.Views
 
                 const double cardMarginRight = 14;
 
-                const double targetCardWidth = 230;
+                const double targetCardWidth = 165;
 
                 const double rightClearance = 36; // Accounts for scrollbar, padding, and drop shadow projection
 
@@ -3253,7 +3257,7 @@ namespace SteamPluginManager.Views
 
                 CardPanel.ItemWidth = computedWidth;
 
-                CardPanel.ItemHeight = 274; // 260 card height + 14 bottom margin
+                CardPanel.ItemHeight = 269; // 255 card height + 14 bottom margin
 
                 if (pageSizeChanged)
                 {

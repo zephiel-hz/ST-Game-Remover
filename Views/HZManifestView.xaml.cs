@@ -242,6 +242,9 @@ namespace SteamPluginManager.Views
 
         private static HZManifestView? _activeManifestView;
 
+        public static IReadOnlyList<ManifestFile> GetCachedManifestFiles()
+            => (IReadOnlyList<ManifestFile>?)_cachedFiles ?? Array.Empty<ManifestFile>();
+
         public HZManifestView()
         {
             try
@@ -381,9 +384,21 @@ namespace SteamPluginManager.Views
             try
             {
                 LogDebug($"[Allow18PlusContentPreferences_Changed] Setting changed to: {isEnabled}");
-                // Refresh display with new filter
-                DisplayCurrentPage();
-                LogDebug("[Allow18PlusContentPreferences_Changed] Display refreshed");
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (!IsLoaded)
+                        return;
+
+                    if (!isEnabled && string.Equals(_currentFilterCategory, "Adult", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _currentCategory = "All";
+                        _currentFilterCategory = "All";
+                    }
+
+                    SetupCategoryTabs();
+                    DisplayCurrentPage();
+                    LogDebug("[Allow18PlusContentPreferences_Changed] Display refreshed");
+                });
             }
             catch (Exception ex)
             {
@@ -432,12 +447,12 @@ namespace SteamPluginManager.Views
 
                 // Show loading overlay only if fetching fresh data or displaying empty collection
                 var loadingOverlay = FindName("LoadingOverlay") as Grid;
-                    if (loadingOverlay != null && (shouldForceRefresh || !hasCachedData))
-                    {
-                        loadingOverlay.Visibility = Visibility.Visible;
-                        StartContinuousLoadingAnimation();
-                        UpdateLoadingStatus("Loading...");
-                    }
+                if (loadingOverlay != null && (shouldForceRefresh || !hasCachedData))
+                {
+                    loadingOverlay.Visibility = Visibility.Visible;
+                    StartContinuousLoadingAnimation();
+                    UpdateLoadingStatus("Loading...");
+                }
 
                 if (_requiresDeviceVerificationOnLoad)
                 {
@@ -496,13 +511,6 @@ namespace SteamPluginManager.Views
                 if (debugInfo != null)
                     debugInfo.Text = $"DEBUG: Files count after load = {Files.Count}";
 
-                // Setup lazy loading untuk thumbnails (tidak load semuanya)
-                // Ini akan load thumbnail hanya saat user scroll/view
-                SetupLazyThumbnailLoading();
-
-                // Setup category tabs after data is loaded
-                SetupCategoryTabs();
-
                 LogDebug($"HZManifestView_Loaded completed. Files in collection: {Files.Count}");
 
                 // Hide loading overlay
@@ -510,6 +518,12 @@ namespace SteamPluginManager.Views
                 {
                     StopContinuousLoadingAnimation();
                     loadingOverlay.Visibility = Visibility.Collapsed;
+                }
+
+                // If loaded cleanly from cache, silently check for newly added manifests in background
+                if (!shouldForceRefresh && _allFiles.Count > 0)
+                {
+                    _ = CheckForNewManifestsAsync();
                 }
 
                 // Start auto-detection for newly added lua/manifest files
@@ -823,12 +837,28 @@ namespace SteamPluginManager.Views
                     "Split Screen"
                 };
 
+                bool allow18Plus = Allow18PlusContentPreferences.IsAllow18PlusContentEnabled();
+                if (!allow18Plus && string.Equals(_currentFilterCategory, "Adult", StringComparison.OrdinalIgnoreCase))
+                {
+                    _currentFilterCategory = "All";
+                    _currentCategory = "All";
+                }
+
+                if (allow18Plus)
+                {
+                    predefinedCategories.Add("Adult");
+                }
+
+                var visibleFiles = allow18Plus
+                    ? _allFiles
+                    : _allFiles.Where(f => !Is18PlusContent(f)).ToList();
+
                 // Add "All" to filter dropdown
                 _categoryFilterItems.Add(new CategoryFilterItem
                 {
                     Category = "All",
-                    DisplayName = $"All Categories ({_allFiles.Count})",
-                    Count = _allFiles.Count
+                    DisplayName = $"All Categories ({visibleFiles.Count})",
+                    Count = visibleFiles.Count
                 });
 
                 // Sort categories alphabetically
@@ -837,17 +867,18 @@ namespace SteamPluginManager.Views
                 // Add predefined categories to filter dropdown
                 foreach (var category in sortedCategories)
                 {
-                    var count = _allFiles.Count(f => GenreMatchesCategory(f.Genre, category));
+                    bool isAdultCategory = string.Equals(category, "Adult", StringComparison.OrdinalIgnoreCase);
+                    var count = visibleFiles.Count(f => MatchesCategory(f, category));
 
-                    if (count > 0) // Only add categories that have files
-                    {
-                        _categoryFilterItems.Add(new CategoryFilterItem
+                        if (count > 0 || isAdultCategory) // Only add categories that have files (always show Adult when 18+ mode is on)
                         {
-                            Category = category,
-                            DisplayName = $"{category} ({count})",
-                            Count = count
-                        });
-                    }
+                            _categoryFilterItems.Add(new CategoryFilterItem
+                            {
+                                Category = category,
+                                DisplayName = $"{category} ({count})",
+                                Count = count
+                            });
+                        }
                 }
 
                 // Setup dropdown (don't change current selection)
@@ -882,7 +913,7 @@ namespace SteamPluginManager.Views
                 // Add All button
                 var allButton = new Button
                 {
-                    Content = $"All ({_allFiles.Count})",
+                    Content = $"All ({visibleFiles.Count})",
                     MinWidth = 80,
                     Height = 28,
                     Background = Application.Current.TryFindResource("AccentBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.DarkOrange,
@@ -892,40 +923,41 @@ namespace SteamPluginManager.Views
                     Margin = new Thickness(0, 0, 6, 0),
                     Cursor = System.Windows.Input.Cursors.Hand,
                     Style = Application.Current.TryFindResource("RoundedButtonStyle") as Style,
-                    ToolTip = $"All categories ({_allFiles.Count} items)"
+                    ToolTip = $"All categories ({visibleFiles.Count} items)"
                 };
                 allButton.Click += CategoryButton_Click;
                 categoryTabs.Children.Add(allButton);
                 _categoryButtons["All"] = allButton;
 
-                // Create category buttons for each predefined category
-                foreach (var category in sortedCategories)
+                // Create category buttons reusing computed counts from _categoryFilterItems
+                foreach (var filterItem in _categoryFilterItems)
                 {
-                    var count = _allFiles.Count(f => GenreMatchesCategory(f.Genre, category));
+                    if (filterItem.Category == "All")
+                        continue;
 
-                    if (count > 0) // Only create buttons for categories that have files
+                    var category = filterItem.Category;
+                    var count = filterItem.Count;
+                    var displayText = category.Length > 16 ? category.Substring(0, 14) + "..." : category;
+                    var buttonText = $"{displayText} ({count})";
+
+                    var categoryButton = new Button
                     {
-                        var displayText = category.Length > 16 ? category.Substring(0, 14) + "..." : category;
-                        var buttonText = $"{displayText} ({count})";
-
-                        var categoryButton = new Button
-                        {
-                            Content = buttonText,
-                            MinWidth = 90,
-                            Height = 28,
-                            Background = Application.Current.TryFindResource("CardBackgroundBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Transparent,
-                            Foreground = Application.Current.TryFindResource("ForegroundBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White,
-                            FontWeight = FontWeights.Normal,
-                            FontSize = 10.5,
-                            Margin = new Thickness(0, 0, 6, 0),
-                            Cursor = System.Windows.Input.Cursors.Hand,
-                            Style = Application.Current.TryFindResource("RoundedButtonStyle") as Style,
-                            ToolTip = $"{category} ({count} items)"
-                        };
-                        categoryButton.Click += CategoryButton_Click;
-                        categoryTabs.Children.Add(categoryButton);
-                        _categoryButtons[category] = categoryButton;
+                        Content = buttonText,
+                        MinWidth = 90,
+                        Height = 28,
+                        Background = Application.Current.TryFindResource("CardBackgroundBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Transparent,
+                        Foreground = Application.Current.TryFindResource("ForegroundBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White,
+                        FontWeight = FontWeights.Normal,
+                        FontSize = 10.5,
+                        Margin = new Thickness(0, 0, 6, 0),
+                        Cursor = System.Windows.Input.Cursors.Hand,
+                        Style = Application.Current.TryFindResource("RoundedButtonStyle") as Style,
+                        ToolTip = $"{category} ({count} items)"
                     }
+            ;
+                    categoryButton.Click += CategoryButton_Click;
+                    categoryTabs.Children.Add(categoryButton);
+                    _categoryButtons[category] = categoryButton;
                 }
 
                 // Set initial selection based on previous state if available
@@ -1113,6 +1145,17 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private static bool MatchesCategory(ManifestFile file, string category)
+        {
+            if (string.IsNullOrWhiteSpace(category) || string.Equals(category, "All", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (string.Equals(category, "Adult", StringComparison.OrdinalIgnoreCase))
+                return file.IsAdult || GenreMatchesCategory(file.Genre, category);
+
+            return GenreMatchesCategory(file.Genre, category);
+        }
+
         private static bool GenreMatchesCategory(string? genre, string category)
         {
             if (string.IsNullOrWhiteSpace(genre) || string.IsNullOrWhiteSpace(category))
@@ -1130,8 +1173,8 @@ namespace SteamPluginManager.Views
             if (obj is not ManifestFile file)
                 return false;
 
-            if (_currentFilterCategory != "All" && !GenreMatchesCategory(file.Genre, _currentFilterCategory))
-                return false;
+                if (_currentFilterCategory != "All" && !MatchesCategory(file, _currentFilterCategory))
+                    return false;
 
             if (FindName("SearchBox") is not TextBox searchBox)
                 return true;
@@ -1153,8 +1196,6 @@ namespace SteamPluginManager.Views
                     manifestTitle.Text = Application.Current.FindResource("Dashboard.HZManifest")?.ToString() ?? "HZ Manifest";
                 if (FindName("ManifestSubtitle") is TextBlock manifestSubtitle)
                     manifestSubtitle.Text = "Download lua scripts and manifest files";
-                if (FindName("RefreshText") is TextBlock refreshText)
-                    refreshText.Text = "Refresh";
                 if (FindName("BackButtonText") is TextBlock backButtonText)
                     backButtonText.Text = "Back";
             }
@@ -1245,6 +1286,15 @@ namespace SteamPluginManager.Views
 
                     if (!IsLoaded || generation != Volatile.Read(ref _refreshGeneration))
                         return false;
+
+                        // If this view instance already has the cached list & matching category tabs built, skip redundant rebuilds
+                        bool allow18Plus = Allow18PlusContentPreferences.IsAllow18PlusContentEnabled();
+                    bool hasAdultOption = _categoryFilterItems.Any(item => string.Equals(item.Category, "Adult", StringComparison.OrdinalIgnoreCase));
+                    if (_allFiles.Count == _cachedFiles!.Count && Files.Count > 0 && _categoryButtons.Count > 0 && hasAdultOption == allow18Plus)
+                    {
+                        SetupLazyThumbnailLoading();
+                        return true;
+                    }
 
                     // Load from cache and reapply current sort/filter before display
                     _allFiles.Clear();
@@ -1614,27 +1664,25 @@ namespace SteamPluginManager.Views
                 if (!file.AppId.HasValue || file.AppId.Value <= 0)
                     return false;
 
-                if (!string.IsNullOrEmpty(file.ThumbnailPath))
-                {
-                    return true;
-                }
-
-                string cacheFileName = $"{file.AppId}_header.jpg";
+                string cacheFileName = $"{file.AppId}_portrait.jpg";
                 string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
 
-                // Check if already cached
-                if (File.Exists(cachedPath))
+                // Prioritize portrait disk cache first before any network fetch
+                string? existingPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                if (!string.IsNullOrEmpty(existingPortraitUri))
                 {
-                    // Convert to file:// URI for Image binding
-                    file.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
+                    file.ThumbnailPath = existingPortraitUri;
                     success = true;
                     return true;
                 }
 
-                // Try multiple thumbnail formats in order of preference
-                // Steam CDN URL - use smaller resolution (hemat 94% storage)
-                // Full header.jpg: ~500KB per image
-                // header_292x136.jpg: ~30KB per image (preferred)
+                if (!string.IsNullOrEmpty(file.ThumbnailPath) &&
+                    file.ThumbnailPath.EndsWith("_portrait.jpg", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                // Prefer Steam 600x900 vertical library cover art for portrait cards
                 success = await SharedHttpClient.RunThrottledThumbnailFetchAsync(cacheFileName, async () =>
                 {
                     if (File.Exists(cachedPath))
@@ -1644,27 +1692,21 @@ namespace SteamPluginManager.Views
 
                     string[] imageFormats = new[]
                     {
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_292x136.jpg",  // Small header (preferred)
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_616x353.jpg",  // Medium header
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header_1840x620.jpg", // Large header
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule_231x87.jpg",   // Small capsule
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule_467x181.jpg",  // Medium capsule
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header.jpg",           // Full header
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900.jpg",  // Library portrait
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/capsule.jpg",          // Full capsule (last resort)
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/logo.png"              // Logo if nothing else
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{file.AppId}/library_600x900_2x.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900_2x.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900.jpg",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{file.AppId}/library_capsule.jpg"
                     };
 
                     byte[]? downloadedData = null;
 
-                    // Try each format
+                    // Try each portrait format
                     foreach (var steamImageUrl in imageFormats)
                     {
                         try
                         {
                             using var request = new HttpRequestMessage(HttpMethod.Get, steamImageUrl);
-
-                            // Add timeout untuk thumbnail fetch (5 detik)
+                            request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
                             using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5)))
                             using (var response = await _httpClient.SendAsync(request, cts.Token))
                             {
@@ -1673,17 +1715,75 @@ namespace SteamPluginManager.Views
                                     downloadedData = await response.Content.ReadAsByteArrayAsync();
                                     if (downloadedData != null && downloadedData.Length > 0)
                                     {
-                                        LogDebug($"Downloaded thumbnail for {file.Name} (AppID: {file.AppId}) from {steamImageUrl.Split('/').Last()}");
-                                        break; // Success, exit loop
+                                        LogDebug($"Downloaded portrait cover for {file.Name} (AppID: {file.AppId}) from {steamImageUrl.Split('/').Last()}");
+                                        break;
                                     }
                                 }
                             }
                         }
                         catch
                         {
-                            // Try next format
                             continue;
                         }
+                    }
+
+                    // Fallback to Steam IStoreBrowseService hashed asset URLs (library_capsule_2x / library_capsule / hero_capsule / header)
+                    if (downloadedData == null || downloadedData.Length == 0)
+                    {
+                        try
+                        {
+                            string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{file.AppId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                            using var apiCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
+                            using var apiResp = await _httpClient.GetAsync(apiUrl, apiCts.Token);
+                            if (apiResp.IsSuccessStatusCode)
+                            {
+                                string json = await apiResp.Content.ReadAsStringAsync(apiCts.Token);
+                                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                    respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                    itemsEl.GetArrayLength() > 0 &&
+                                    itemsEl[0].TryGetProperty("assets", out var assetsEl))
+                                {
+                                    string? format = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
+                                    if (!string.IsNullOrWhiteSpace(format))
+                                    {
+                                        foreach (var key in new[] { "library_capsule_2x", "library_capsule", "hero_capsule_2x", "hero_capsule", "header_2x", "header" })
+                                        {
+                                            if (assetsEl.TryGetProperty(key, out var valEl))
+                                            {
+                                                string? assetFile = valEl.GetString();
+                                                if (!string.IsNullOrWhiteSpace(assetFile))
+                                                {
+                                                    string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", assetFile);
+                                                    using var imgCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                                                    using var imgResp = await _httpClient.GetAsync(resolvedUrl, imgCts.Token);
+                                                    if (imgResp.IsSuccessStatusCode)
+                                                    {
+                                                        downloadedData = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token);
+                                                        if (downloadedData != null && downloadedData.Length > 0)
+                                                            break;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    // Fallback to standard header.jpg
+                    if (downloadedData == null || downloadedData.Length == 0)
+                    {
+                        try
+                        {
+                            using var fbCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            using var fbResp = await _httpClient.GetAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header.jpg", fbCts.Token);
+                            if (fbResp.IsSuccessStatusCode)
+                                downloadedData = await fbResp.Content.ReadAsByteArrayAsync(fbCts.Token);
+                        }
+                        catch { }
                     }
 
                     // If we got image data, save and return true
@@ -1788,19 +1888,16 @@ namespace SteamPluginManager.Views
             {
                 LogDebug("=== STARTING FETCH FROM SUPABASE TABLE ===");
 
-                // Log cache status
                 string cacheStatus = CacheManager.GetHzmCacheStatus("hzm_manifest_data");
                 LogDebug($"Cache Status: {cacheStatus}");
 
-                // Bypass cache jika forceRefresh = true
                 if (!forceRefresh)
                 {
-                    // Coba ambil dari cache dulu
                     var cachedData = CacheManager.GetHzmCache("hzm_manifest_data");
                     if (cachedData != null)
                     {
                         LogDebug("✓ Found HZM data in cache. Parsing cached data...");
-                        bool parsed = ParseSupabaseTableResponse(cachedData, generation);
+                        bool parsed = await ParseSupabaseTableResponseAsync(cachedData, generation);
                         if (parsed)
                         {
                             LogDebug("✓ Successfully parsed cached HZM data.");
@@ -1816,108 +1913,93 @@ namespace SteamPluginManager.Views
 
                 LogDebug($"Endpoint: {SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_files");
 
-                // Fetch ALL data dengan offset pagination
                 List<string> allJsonArrays = new();
-                int offset = 0;
-                int limit = 1000;
-                int batchCount = 0;
-                bool hasMoreData = true;
+                const int limit = 1000;
 
-                while (hasMoreData)
+                async Task<(bool Ok, string Content, int? TotalCount)> FetchBatchAsync(int batchOffset)
                 {
-                    if (generation.HasValue && (!IsLoaded || generation.Value != Volatile.Read(ref _refreshGeneration)))
-                    {
-                        LogDebug($"[CONCURRENCY] Aborting FetchStorageFiles pagination: superseded or view unloaded (gen {generation.Value}, current {_refreshGeneration}, IsLoaded={IsLoaded})");
-                        return false;
-                    }
-
-                    batchCount++;
-                    LogDebug($"Fetching batch {batchCount}: offset={offset}, limit={limit}");
-
-                    string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_files?select=*&order=id.asc&limit={limit}&offset={offset}";
-
-                    var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_files?select=*&order=id.asc&limit={limit}&offset={batchOffset}";
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
                     request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
                     request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
                     request.Headers.Add("Prefer", "count=exact");
 
-                    LogDebug($"URL: {url}");
+                    using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    using var response = await _httpClient.SendAsync(request, cts.Token);
+                    string content = await response.Content.ReadAsStringAsync();
 
-                    // Create a cancellation token with timeout
-                    using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                    int? totalCount = null;
+                    if (response.Content.Headers.TryGetValues("Content-Range", out var rangeValues))
                     {
-                        var response = await _httpClient.SendAsync(request, cts.Token);
-                        string content = await response.Content.ReadAsStringAsync();
+                        var parts = (rangeValues.FirstOrDefault() ?? string.Empty).Split('/');
+                        if (parts.Length == 2 && int.TryParse(parts[1], out int parsedTotal))
+                            totalCount = parsedTotal;
+                    }
 
-                        LogDebug($"Batch {batchCount} - Response Status: {(int)response.StatusCode}");
-                        LogDebug($"Batch {batchCount} - Response Length: {content.Length} bytes");
+                    return (response.IsSuccessStatusCode, content, totalCount);
+                }
 
-                        if (response.Content.Headers.TryGetValues("Content-Range", out var rangeValues))
+                var firstBatch = await FetchBatchAsync(0);
+                if (!firstBatch.Ok)
+                {
+                    LogDebug("Batch 1 failed, attempting cache fallback...");
+                    var fallbackCache = CacheManager.GetHzmCache("hzm_manifest_data");
+                    if (fallbackCache != null)
+                    {
+                        LogDebug("✓ Using fallback cache due to API failure");
+                        return await ParseSupabaseTableResponseAsync(fallbackCache, generation);
+                    }
+                    return false;
+                }
+
+                if (string.IsNullOrWhiteSpace(firstBatch.Content) || firstBatch.Content == "[]")
+                    return false;
+
+                allJsonArrays.Add(firstBatch.Content);
+                int firstItemCount;
+                using (var firstDoc = JsonDocument.Parse(firstBatch.Content))
+                    firstItemCount = firstDoc.RootElement.GetArrayLength();
+
+                if (firstItemCount >= limit)
+                {
+                    if (firstBatch.TotalCount.HasValue && firstBatch.TotalCount.Value > limit)
+                    {
+                        var remainingOffsets = new List<int>();
+                        for (int off = limit; off < firstBatch.TotalCount.Value; off += limit)
+                            remainingOffsets.Add(off);
+
+                        var parallelResults = await Task.WhenAll(remainingOffsets.Select(FetchBatchAsync));
+                        foreach (var batch in parallelResults)
                         {
-                            LogDebug($"Batch {batchCount} - Content-Range: {string.Join(", ", rangeValues)}");
+                            if (batch.Ok && !string.IsNullOrWhiteSpace(batch.Content) && batch.Content != "[]")
+                                allJsonArrays.Add(batch.Content);
                         }
-
-                        if (!response.IsSuccessStatusCode)
+                    }
+                    else
+                    {
+                        int offset = limit;
+                        while (true)
                         {
-                            LogDebug($"✗ Batch {batchCount} failed - Response: {content.Substring(0, Math.Min(500, content.Length))}");
-
-                            if (batchCount == 1)
-                            {
-                                LogDebug("Attempting to fall back to cache...");
-                                var fallbackCache = CacheManager.GetHzmCache("hzm_manifest_data");
-                                if (fallbackCache != null)
-                                {
-                                    LogDebug("✓ Using fallback cache due to API failure");
-                                    bool fallbackParsed = ParseSupabaseTableResponse(fallbackCache, generation);
-                                    return fallbackParsed;
-                                }
-                            }
-
-                            if (allJsonArrays.Count > 0)
-                            {
-                                LogDebug($"⚠️ Batch {batchCount} failed but we have {allJsonArrays.Count} batch(es) already");
-                                hasMoreData = false;
-                            }
-                            else
-                            {
+                            if (generation.HasValue && (!IsLoaded || generation.Value != Volatile.Read(ref _refreshGeneration)))
                                 return false;
-                            }
-                        }
-                        else
-                        {
-                            if (string.IsNullOrWhiteSpace(content) || content == "[]")
-                            {
-                                LogDebug($"Batch {batchCount} - No data returned, stopping pagination");
-                                hasMoreData = false;
-                            }
-                            else
-                            {
-                                try
-                                {
-                                    var jsonDoc = JsonDocument.Parse(content);
-                                    int itemCount = jsonDoc.RootElement.GetArrayLength();
-                                    LogDebug($"✓ Batch {batchCount} - Got {itemCount} items");
 
-                                    allJsonArrays.Add(content);
-                                    offset += limit;
+                            var nextBatch = await FetchBatchAsync(offset);
+                            if (!nextBatch.Ok || string.IsNullOrWhiteSpace(nextBatch.Content) || nextBatch.Content == "[]")
+                                break;
 
-                                    if (itemCount < limit)
-                                    {
-                                        LogDebug($"Batch {batchCount} - Got less than {limit} items, this is the last batch");
-                                        hasMoreData = false;
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    LogDebug($"Batch {batchCount} - Error parsing JSON: {ex.Message}");
-                                    hasMoreData = false;
-                                }
-                            }
+                            allJsonArrays.Add(nextBatch.Content);
+                            int count;
+                            using (var nextDoc = JsonDocument.Parse(nextBatch.Content))
+                                count = nextDoc.RootElement.GetArrayLength();
+                            if (count < limit)
+                                break;
+
+                            offset += limit;
                         }
                     }
                 }
 
-                LogDebug($"✓ Pagination complete - fetched {batchCount} batches");
+                LogDebug($"✓ Pagination complete - fetched {allJsonArrays.Count} batches");
 
                 if (allJsonArrays.Count == 0)
                 {
@@ -1931,12 +2013,12 @@ namespace SteamPluginManager.Views
                     return false;
                 }
 
-                string mergedContent = MergeJsonArrays(allJsonArrays);
+                string mergedContent = await Task.Run(() => MergeJsonArrays(allJsonArrays));
                 LogDebug($"✓ Merged {allJsonArrays.Count} batches into single JSON response");
                 LogDebug($"✓ Merged content length: {mergedContent.Length} bytes");
 
                 LogDebug("✓ SUCCESS! Parsing merged response...");
-                bool parsedResponse = ParseSupabaseTableResponse(mergedContent, generation);
+                bool parsedResponse = await ParseSupabaseTableResponseAsync(mergedContent, generation);
                 LogDebug($"Parse result: {parsedResponse}, items loaded: {_totalFiles}");
 
                 if (parsedResponse)
@@ -1953,13 +2035,11 @@ namespace SteamPluginManager.Views
                 LogDebug($"Request timed out after 15 seconds: {ex.Message}");
                 LogDebug("Attempting to fall back to cache...");
 
-                // If timeout, try to use cache
                 var cachedData = CacheManager.GetHzmCache("hzm_manifest_data");
                 if (cachedData != null)
                 {
                     LogDebug("✓ Using cache due to timeout");
-                    bool parsed = ParseSupabaseTableResponse(cachedData, generation);
-                    return parsed;
+                    return await ParseSupabaseTableResponseAsync(cachedData, generation);
                 }
 
                 LogDebug("✗ No cache available to use as fallback");
@@ -1971,182 +2051,123 @@ namespace SteamPluginManager.Views
                 LogDebug($"Type: {ex.GetType().Name}");
                 LogDebug($"Message: {ex.Message}");
 
-                // Try cache as fallback
                 LogDebug("Attempting to use cache as fallback...");
                 var fallbackData = CacheManager.GetHzmCache("hzm_manifest_data");
                 if (fallbackData != null)
                 {
                     LogDebug("✓ Using cache due to exception");
-                    bool parsed = ParseSupabaseTableResponse(fallbackData, generation);
-                    return parsed;
+                    return await ParseSupabaseTableResponseAsync(fallbackData, generation);
                 }
 
                 return false;
             }
         }
 
-        private bool ParseSupabaseTableResponse(string content, long? generation = null)
+        private async Task<bool> ParseSupabaseTableResponseAsync(string content, long? generation = null)
         {
             try
             {
-                LogDebug("=== PARSING SUPABASE TABLE RESPONSE ===");
-                LogDebug($"Response content length: {content.Length} bytes");
-
                 if (string.IsNullOrWhiteSpace(content))
                 {
                     LogDebug("✗ Empty response content");
                     return false;
                 }
 
-                var jsonDoc = JsonDocument.Parse(content);
-                var root = jsonDoc.RootElement;
-
-                // Expect array of objects
-                if (root.ValueKind != JsonValueKind.Array)
+                var sortedFiles = await Task.Run(() =>
                 {
-                    LogDebug($"✗ Expected array, got {root.ValueKind}");
+                    using var jsonDoc = JsonDocument.Parse(content);
+                    var root = jsonDoc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Array)
+                        return null;
+
+                    var parsed = new List<ManifestFile>(root.GetArrayLength());
+                    foreach (var item in root.EnumerateArray())
+                    {
+                        try
+                        {
+                            var dbName = item.TryGetProperty("name", out var nameElement) ? nameElement.GetString() ?? "" : "";
+                            var appId = item.TryGetProperty("app_id", out var appIdElement) && appIdElement.TryGetInt32(out int aid) ? aid : 0;
+                            var description = item.TryGetProperty("description", out var descElement) ? descElement.GetString() ?? "" : "";
+                            var genre = item.TryGetProperty("genre", out var genreElement) ? genreElement.GetString() ?? "" : "";
+
+                            bool isAdult = false;
+                            if (item.TryGetProperty("is_adult", out var isAdultElement))
+                            {
+                                if (isAdultElement.ValueKind == JsonValueKind.True)
+                                    isAdult = true;
+                                else if (isAdultElement.ValueKind == JsonValueKind.String)
+                                    isAdult = string.Equals(isAdultElement.GetString(), "true", StringComparison.OrdinalIgnoreCase);
+                            }
+
+                            string storageType = "zip";
+                            if (item.TryGetProperty("storage_type", out var storageTypeElement))
+                            {
+                                if (storageTypeElement.ValueKind == JsonValueKind.String)
+                                    storageType = storageTypeElement.GetString() ?? "zip";
+                                else if (storageTypeElement.ValueKind == JsonValueKind.True || storageTypeElement.ValueKind == JsonValueKind.False)
+                                    storageType = storageTypeElement.GetBoolean() ? "true" : "false";
+                            }
+
+                            string folderPath = item.TryGetProperty("folder_path", out var folderPathElement) && folderPathElement.ValueKind == JsonValueKind.String
+                                ? (folderPathElement.GetString() ?? string.Empty)
+                                : string.Empty;
+
+                            var file = new ManifestFile
+                            {
+                                Id = item.TryGetProperty("id", out var idElement) && idElement.TryGetInt32(out int id) ? id : null,
+                                AppId = appId,
+                                FileName = item.TryGetProperty("file_name", out var fnElement) ? fnElement.GetString() ?? "" : "",
+                                Name = dbName,
+                                Description = description,
+                                Genre = genre,
+                                MinimumRequirements = item.TryGetProperty("minimum_requirements", out var minReqElement) ? minReqElement.GetString() ?? "" : "",
+                                RecommendedRequirements = item.TryGetProperty("recommended_requirements", out var recReqElement) ? recReqElement.GetString() ?? "" : "",
+                                IsAdult = isAdult,
+                                FileSize = item.TryGetProperty("file_size", out var sizeElement) ? sizeElement.GetString() ?? "Unknown" : "Unknown",
+                                FileUrl = item.TryGetProperty("url", out var urlElement) ? urlElement.GetString() ?? "" : "",
+                                StorageType = storageType,
+                                FolderPath = folderPath,
+                                DownloadCount = item.TryGetProperty("download_count", out var downloadCountElement) && downloadCountElement.TryGetInt32(out int downloadCount) ? downloadCount : 0
+                            };
+
+                            if (item.TryGetProperty("created_at", out var createdAtElement) &&
+                                DateTime.TryParse(createdAtElement.GetString(), out var createdAt))
+                            {
+                                file.CreatedAt = createdAt;
+                                file.UpdatedDate = createdAt.ToString("yyyy-MM-dd");
+                            }
+                            else if (item.TryGetProperty("updated_at", out var updatedAtElement) &&
+                    DateTime.TryParse(updatedAtElement.GetString(), out var updatedAt))
+                            {
+                                file.CreatedAt = updatedAt;
+                                file.UpdatedDate = updatedAt.ToString("yyyy-MM-dd");
+                            }
+
+                            parsed.Add(file);
+                        }
+                        catch { }
+                    }
+
+                    return parsed.OrderBy(f => f.Name ?? "").ToList();
+                });
+
+                if (sortedFiles == null)
                     return false;
-                }
 
-                // Count total items in JSON before processing
-                int totalItemsInJson = root.GetArrayLength();
-                LogDebug($"✓ Total items in JSON response: {totalItemsInJson}");
-
-                int fileCount = 0;
-                List<ManifestFile> allParsedFiles = new();
-
-                foreach (var item in root.EnumerateArray())
-                {
-                    try
-                    {
-                        var dbName = item.TryGetProperty("name", out var nameElement) ? nameElement.GetString() ?? "" : "";
-                        var appId = item.TryGetProperty("app_id", out var appIdElement) && appIdElement.TryGetInt32(out int aid) ? aid : 0;
-                        var description = item.TryGetProperty("description", out var descElement) ? descElement.GetString() ?? "" : "";
-                        var genre = item.TryGetProperty("genre", out var genreElement) ? genreElement.GetString() ?? "" : "";
-
-                        // Parse is_adult field - can be boolean OR string "true"/"false"
-                        bool isAdult = false;
-                        if (item.TryGetProperty("is_adult", out var isAdultElement))
-                        {
-                            if (isAdultElement.ValueKind == System.Text.Json.JsonValueKind.True)
-                            {
-                                // Handle JSON boolean true
-                                isAdult = true;
-                            }
-                            else if (isAdultElement.ValueKind == System.Text.Json.JsonValueKind.String)
-                            {
-                                // Handle string "true" or "false" from Supabase
-                                string isAdultStr = isAdultElement.GetString()?.ToLower() ?? "false";
-                                isAdult = isAdultStr == "true";
-                            }
-                            else if (isAdultElement.ValueKind == System.Text.Json.JsonValueKind.False)
-                            {
-                                // Handle JSON boolean false
-                                isAdult = false;
-                            }
-                        }
-
-                        // Debug logging for is_adult field
-                        if (fileCount < 5 || isAdult) // Log first 5 files and all adult files
-                        {
-                            LogDebug($"[Parse] File: {dbName} (AppID: {appId}) - is_adult field exists: {item.TryGetProperty("is_adult", out _)}, is_adult value: {isAdult}");
-                        }
-
-                        string storageType = "zip";
-                        if (item.TryGetProperty("storage_type", out var storageTypeElement))
-                        {
-                            if (storageTypeElement.ValueKind == JsonValueKind.String)
-                                storageType = storageTypeElement.GetString() ?? "zip";
-                            else if (storageTypeElement.ValueKind == JsonValueKind.True || storageTypeElement.ValueKind == JsonValueKind.False)
-                                storageType = storageTypeElement.GetBoolean() ? "true" : "false";
-                        }
-
-                        string folderPath = string.Empty;
-                        if (item.TryGetProperty("folder_path", out var folderPathElement))
-                        {
-                            if (folderPathElement.ValueKind == JsonValueKind.String)
-                                folderPath = folderPathElement.GetString() ?? string.Empty;
-                            // Ignore non-string folder_path values that may come from schema mismatch
-                        }
-
-                        string? initialThumbnailPath = null;
-                        if (appId > 0)
-                        {
-                            string cachedPath = Path.Combine(_thumbnailCacheFolder, $"{appId}_header.jpg");
-                            if (File.Exists(cachedPath))
-                            {
-                                initialThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
-                            }
-                        }
-
-                        var file = new ManifestFile
-                        {
-                            Id = item.TryGetProperty("id", out var idElement) && idElement.TryGetInt32(out int id) ? id : null,
-                            AppId = appId,
-                            FileName = item.TryGetProperty("file_name", out var fnElement) ? fnElement.GetString() ?? "" : "",
-                            Name = dbName,  // Use real game name from database (now updated with actual Steam names)
-                            Description = description,  // Steam game description
-                            Genre = genre,  // Steam genres
-                            MinimumRequirements = item.TryGetProperty("minimum_requirements", out var minReqElement) ? minReqElement.GetString() ?? "" : "",
-                            RecommendedRequirements = item.TryGetProperty("recommended_requirements", out var recReqElement) ? recReqElement.GetString() ?? "" : "",
-                            IsAdult = isAdult,  // Adult content flag from database
-                            FileSize = item.TryGetProperty("file_size", out var sizeElement) ? sizeElement.GetString() ?? "Unknown" : "Unknown",
-                            FileUrl = item.TryGetProperty("url", out var urlElement) ? urlElement.GetString() ?? "" : "",
-                            StorageType = storageType,
-                            FolderPath = folderPath,
-                            ThumbnailPath = initialThumbnailPath,
-                            DownloadCount = item.TryGetProperty("download_count", out var downloadCountElement) && downloadCountElement.TryGetInt32(out int downloadCount) ? downloadCount : 0
-                        };
-
-                        // Parse updated_at if exists
-                        if (item.TryGetProperty("created_at", out var createdAtElement) &&
-                            DateTime.TryParse(createdAtElement.GetString(), out var createdAt))
-                        {
-                            file.CreatedAt = createdAt;
-                            file.UpdatedDate = createdAt.ToString("yyyy-MM-dd");
-                        }
-                        else if (item.TryGetProperty("updated_at", out var updatedAtElement) &&
-                                 DateTime.TryParse(updatedAtElement.GetString(), out var updatedAt))
-                        {
-                            file.CreatedAt = updatedAt;
-                            file.UpdatedDate = updatedAt.ToString("yyyy-MM-dd");
-                        }
-
-                        // Keep entries visible even if the database record has no download URL.
-                        // This is important for manifest items that are stored as folders or otherwise
-                        // rely on metadata-only records.
-                        allParsedFiles.Add(file);
-                        fileCount++;
-                        LogDebug($"[{fileCount}] Parsed file: {file.Name ?? file.FileName} (AppID: {file.AppId}, hasUrl: {!string.IsNullOrWhiteSpace(file.FileUrl)}, isFolderStorage: {file.IsFolderStorage})");
-                    }
-                    catch (Exception ex)
-                    {
-                        LogDebug($"Error parsing item: {ex.Message}");
-                    }
-                }
-
-                LogDebug($"✓ Successfully parsed {fileCount} files");
-
-                // Lifecycle & generation guard before mutating state and UI
                 if (generation.HasValue && (!IsLoaded || generation.Value != Volatile.Read(ref _refreshGeneration)))
                 {
                     LogDebug($"[CONCURRENCY] Discarding parsed manifests: superseded or view unloaded (gen {generation.Value}, current {_refreshGeneration}, IsLoaded={IsLoaded})");
                     return false;
                 }
 
-                // Sort files by Name (A-Z)
-                _allFiles = allParsedFiles.OrderBy(f => f.Name ?? "").ToList();
-                LogDebug($"✓ Files sorted alphabetically (A-Z)");
-
-                // Set total count dan reset ke page 0
+                _allFiles = sortedFiles;
                 _totalFiles = _allFiles.Count;
                 _currentPage = 0;
-                LogDebug($"✓ Pagination initialized: {_totalFiles} total files, {_pageSize} per page");
+                LogDebug($"✓ Parsed and sorted {_totalFiles} files off-thread");
 
-                // Display first page
                 DisplayCurrentPage();
 
-                return fileCount > 0;
+                return _totalFiles > 0;
             }
             catch (Exception ex)
             {
@@ -2298,21 +2319,24 @@ namespace SteamPluginManager.Views
                         file.PropertyChanged += thumbnailChangedHandler;
                         thumbnailImage.Tag = Tuple.Create(file, thumbnailChangedHandler);
 
-                        // If thumbnail path is not yet set, check local disk cache first
-                        if (string.IsNullOrEmpty(file.ThumbnailPath) && file.AppId.HasValue && file.AppId.Value > 0)
+                        // Prioritize local portrait disk cache first (even if stale non-portrait path was set)
+                        if (file.AppId.HasValue && file.AppId.Value > 0)
                         {
-                            string cachedPath = Path.Combine(_thumbnailCacheFolder, $"{file.AppId.Value}_header.jpg");
-                            if (File.Exists(cachedPath))
+                            string? cachedPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                            if (!string.IsNullOrEmpty(cachedPortraitUri) &&
+                                !string.Equals(file.ThumbnailPath, cachedPortraitUri, StringComparison.OrdinalIgnoreCase))
                             {
-                                file.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
+                                file.ThumbnailPath = cachedPortraitUri;
                             }
                         }
 
                         // Load image jika sudah ada path
                         LoadThumbnailImage(file, thumbnailImage);
 
-                        // If thumbnail path is still not populated, fetch or load from cache using deduplication key
-                        if (string.IsNullOrEmpty(file.ThumbnailPath) && file.AppId.HasValue && file.AppId.Value > 0)
+                        // If portrait thumbnail path is still not populated, fetch and cache it
+                        if ((string.IsNullOrEmpty(file.ThumbnailPath) ||
+                             !file.ThumbnailPath.EndsWith("_portrait.jpg", StringComparison.OrdinalIgnoreCase)) &&
+                            file.AppId.HasValue && file.AppId.Value > 0)
                         {
                             string thumbnailKey = GetThumbnailKey(file);
                             if (!string.IsNullOrEmpty(thumbnailKey) &&
@@ -2379,7 +2403,7 @@ namespace SteamPluginManager.Views
 
         private static void ApplyThumbnailClip(Border border, double width, double height)
         {
-            ThumbnailClipHelper.ApplyTopRoundedClip(border, width, height, 7);
+            border.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(0, 0, width, height), 11, 11);
         }
 
         private void LoadThumbnailImage(ManifestFile file, Image thumbnailImage)
@@ -2401,14 +2425,13 @@ namespace SteamPluginManager.Views
                 thumbnailImage.VerticalAlignment = VerticalAlignment.Stretch;
 
                 string? path = file.ThumbnailPath;
-                if (string.IsNullOrEmpty(path) && file.AppId.HasValue && file.AppId.Value > 0)
+                if (file.AppId.HasValue && file.AppId.Value > 0)
                 {
-                    string cacheFileName = $"{file.AppId.Value}_header.jpg";
-                    string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-                    if (File.Exists(cachedPath))
+                    string? cachedPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                    if (!string.IsNullOrEmpty(cachedPortraitUri))
                     {
-                        path = new Uri(cachedPath, UriKind.Absolute).ToString();
-                        file.ThumbnailPath = path;
+                        path = cachedPortraitUri;
+                        file.ThumbnailPath = cachedPortraitUri;
                     }
                 }
 
@@ -2434,7 +2457,7 @@ namespace SteamPluginManager.Views
                             bitmap.BeginInit();
                             bitmap.UriSource = new Uri(path, UriKind.Absolute);
                             bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                            bitmap.DecodePixelWidth = 280;
+                            bitmap.DecodePixelWidth = 300;
                             bitmap.EndInit();
                             bitmap.Freeze();
 
@@ -2627,6 +2650,11 @@ namespace SteamPluginManager.Views
             {
                 // Determine search and filter states
                 bool allow18Plus = Allow18PlusContentPreferences.IsAllow18PlusContentEnabled();
+                if (!allow18Plus && string.Equals(_currentFilterCategory, "Adult", StringComparison.OrdinalIgnoreCase))
+                {
+                    _currentFilterCategory = "All";
+                    _currentCategory = "All";
+                }
                 var searchText = _currentSearchText;
                 LogDebug($"[DisplayCurrentPage] FILTER STATUS: Allow18Plus = {allow18Plus}");
                 LogDebug($"[DisplayCurrentPage] Total files in _allFiles: {_allFiles.Count}");
@@ -2648,8 +2676,8 @@ namespace SteamPluginManager.Views
                     if (_showNewManifestsOnly && (!file.Id.HasValue || !_newManifestIds.Contains(file.Id.Value)))
                         continue;
 
-                    if (_currentFilterCategory != "All" && !GenreMatchesCategory(file.Genre, _currentFilterCategory))
-                        continue;
+                        if (_currentFilterCategory != "All" && !MatchesCategory(file, _currentFilterCategory))
+                            continue;
 
                     if (hasSearch)
                     {
@@ -2684,10 +2712,15 @@ namespace SteamPluginManager.Views
                 int startIndex = isPagedMode ? _currentPage * _pageSize : 0;
                 int endIndex = isPagedMode ? Math.Min(startIndex + _pageSize, filesToDisplay.Count) : filesToDisplay.Count;
 
-                var pageItems = new List<ManifestFile>();
+                var pageItems = new List<ManifestFile>(endIndex - startIndex);
                 for (int i = startIndex; i < endIndex; i++)
                 {
-                    pageItems.Add(filesToDisplay[i]);
+                    var item = filesToDisplay[i];
+                    if (string.IsNullOrEmpty(item.ThumbnailPath) && item.AppId is int aid && aid > 0)
+                    {
+                        item.ThumbnailPath = SharedHttpClient.TryGetCachedPortraitUri(aid, _thumbnailCacheFolder);
+                    }
+                    pageItems.Add(item);
                 }
 
                 // Fast update: only modify Files collection if items changed to avoid redundant layout passes
@@ -2889,7 +2922,7 @@ namespace SteamPluginManager.Views
                     return;
 
                 const double cardMarginRight = 14;
-                const double targetCardWidth = 230;
+                const double targetCardWidth = 165;
                 const double rightClearance = 36; // Accounts for scrollbar, padding, and drop shadow projection
 
                 double usableWidth = Math.Max(targetCardWidth + cardMarginRight, availableWidth - rightClearance);
@@ -2897,7 +2930,7 @@ namespace SteamPluginManager.Views
                 double computedWidth = Math.Floor(Math.Max(usableWidth, availableWidth) / columns);
 
                 CardPanel.ItemWidth = computedWidth;
-                CardPanel.ItemHeight = 290; // 276 card height + 14 bottom margin
+                CardPanel.ItemHeight = 269; // 255 portrait card height + 14 bottom margin
 
                 int previousPageSize = _pageSize;
 

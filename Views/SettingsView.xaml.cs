@@ -17,7 +17,7 @@ namespace SteamPluginManager.Views
 {
     public partial class SettingsView : UserControl
     {
-        
+
         private bool _isInitialized = false;
         private bool _isLoadingSettings = false;
         private bool _isSteamtoolsInstalled = false;
@@ -104,15 +104,15 @@ namespace SteamPluginManager.Views
             try
             {
                 Logger.Log("[SettingsView] Starting RegisterTextElements");
-                
+
                 // Settings title
                 LanguageHelper.RegisterTextBlock(SettingsTitle, "Settings.Title");
-                
+
                 // Performance section
                 LanguageHelper.RegisterTextBlock(SettingsPerformanceTitle, "Settings.Performance");
                 LanguageHelper.RegisterTextBlock(SettingsHardwareAccelLabel, "Settings.HardwareAccel");
                 LanguageHelper.RegisterTextBlock(SettingsHardwareAccelDesc, "Settings.HardwareAccelDesc");
-                
+
                 // Auto-update section
                 LanguageHelper.RegisterTextBlock(SettingsAutoUpdateTitle, "Settings.AutoUpdate");
                 LanguageHelper.RegisterTextBlock(SettingsAutoUpdateLabel, "Settings.AutoUpdateLabel");
@@ -123,19 +123,19 @@ namespace SteamPluginManager.Views
                 LanguageHelper.RegisterTextBlock(SettingsCloseToTrayDesc, "Settings.CloseToTrayDesc");
                 LanguageHelper.RegisterTextBlock(SettingsTrayNotificationLabel, "Settings.TrayNotificationLabel");
                 LanguageHelper.RegisterTextBlock(SettingsTrayNotificationDesc, "Settings.TrayNotificationDesc");
-                
+
                 // Cache section
                 LanguageHelper.RegisterTextBlock(SettingsCacheTitle, "Settings.Cache");
                 LanguageHelper.RegisterTextBlock(SettingsCacheDesc, "Settings.CacheInfo");
-                
+
                 // Theme section
                 LanguageHelper.RegisterTextBlock(SettingsThemeTitle, "Settings.Theme");
                 LanguageHelper.RegisterTextBlock(SettingsThemeDesc, "Settings.ThemeDesc");
-                
+
                 // Language section
                 LanguageHelper.RegisterTextBlock(SettingsLanguageTitle, "Settings.Language");
                 LanguageHelper.RegisterTextBlock(SettingsLanguageDesc, "Settings.LanguageDesc");
-                
+
                 // Button texts
                 if (ClearCacheButtonText != null)
                     LanguageHelper.RegisterTextBlock(ClearCacheButtonText, "Settings.ClearCache");
@@ -143,14 +143,14 @@ namespace SteamPluginManager.Views
                 // Steamtools section
                 LanguageHelper.RegisterTextBlock(SettingsSteamtoolsTitle, "Settings.SteamtoolsTitle");
                 LanguageHelper.RegisterTextBlock(SteamtoolsActionButtonText, "Settings.SteamtoolsAction");
-                
+
                 // Allow 18+ Content section
                 LanguageHelper.RegisterTextBlock(SettingsAllow18PlusTitle, "Settings.Allow18Plus");
                 LanguageHelper.RegisterTextBlock(SettingsAllow18PlusLabel, "Settings.Allow18PlusLabel");
                 LanguageHelper.RegisterTextBlock(SettingsAllow18PlusDesc, "Settings.Allow18PlusDesc");
-                
+
                 Logger.Log("[SettingsView] All elements registered, calling RefreshLanguageUI");
-                
+
                 // Apply current language
                 RefreshLanguageUI();
             }
@@ -169,7 +169,7 @@ namespace SteamPluginManager.Views
 
                 // Load hardware acceleration setting
                 LoadHardwareAccelerationSetting();
-                
+
                 // Load auto-update setting
                 LoadAutoUpdateSetting();
 
@@ -178,18 +178,19 @@ namespace SteamPluginManager.Views
 
                 // Load tray notification setting
                 LoadTrayNotificationSetting();
-                
+
                 // Load 18+ content setting
                 LoadAllow18PlusSetting();
-                
+
                 // Load theme preference
                 LoadThemePreference();
-                
+
                 // Load language preference
                 LoadLanguagePreference();
 
                 // Check steamtools install status
-                Task.Run(() => {
+                Task.Run(() =>
+                {
                     try
                     {
                         var installed = CheckSteamtoolsInstalled();
@@ -571,7 +572,7 @@ namespace SteamPluginManager.Views
                             _overlayWindow.Owner = Window.GetWindow(this);
                             _overlayWindow.SetTitle("Uninstalling Steamtools...");
                             _overlayWindow.SetStatus("Starting...");
-                            
+
                             // Disable owner window and show overlay non-modally to allow async operations
                             var ownerWindow = Window.GetWindow(this);
                             if (ownerWindow != null) ownerWindow.IsEnabled = false;
@@ -645,7 +646,7 @@ namespace SteamPluginManager.Views
                             {
                                 _overlayWindow?.SetStepInProgress(3);
                                 _overlayWindow?.SetStatus("Cleaning registry...");
-                                
+
                                 // Remove entire Steamtools registry key
                                 try
                                 {
@@ -979,19 +980,19 @@ namespace SteamPluginManager.Views
             try
             {
                 if (ThemeSelector == null) return;
-                
+
                 // First detach any existing handler
                 ThemeSelector.SelectionChanged -= ThemeSelector_SelectionChanged;
-                
+
                 // Get saved theme preference
                 var savedTheme = ThemePreferences.GetSavedThemePreference();
-                
+
                 var themeNames = ThemePreferences.AvailableThemes;
                 var selectedTheme = savedTheme ?? "Dark";
                 var selectedIndex = Array.IndexOf(themeNames, selectedTheme);
                 ThemeSelector.SelectedIndex = selectedIndex >= 0 ? selectedIndex : 0;
                 Logger.Log($"[LoadThemePreference] Set to {themeNames[ThemeSelector.SelectedIndex]} theme");
-                
+
                 // Re-attach event handler AFTER setting initial value
                 ThemeSelector.SelectionChanged += ThemeSelector_SelectionChanged;
                 Logger.Log($"[LoadThemePreference] Event handler re-attached");
@@ -1007,7 +1008,7 @@ namespace SteamPluginManager.Views
             try
             {
                 if (LangSelector == null) return;
-                
+
                 LangSelector.SelectionChanged -= LangSelector_SelectionChanged;
                 LangSelector.SelectedIndex = 0; // English (default)
                 LangSelector.SelectionChanged += LangSelector_SelectionChanged;
@@ -1039,7 +1040,7 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[ThemeSelector] Selection changed event fired");
                 Logger.Log($"[ThemeSelector] SelectedIndex: {ThemeSelector.SelectedIndex}");
-                
+
                 if (ThemeSelector.SelectedIndex >= 0)
                 {
                     var themeNames = ThemePreferences.AvailableThemes;
@@ -1098,7 +1099,7 @@ namespace SteamPluginManager.Views
                 }
 
                 Logger.Log("Language changed to: English");
-                
+
                 // Raise event to notify all views about language change
                 App.RaiseLanguageChanged();
             }
@@ -1141,18 +1142,18 @@ namespace SteamPluginManager.Views
                 // Load and add new theme resource
                 string themeFileName = $"Themes/{themeName}.xaml";
                 Logger.Log($"[Theme Switch] Loading new theme file: {themeFileName}");
-                
+
                 ResourceDictionary newDict = new ResourceDictionary { Source = new Uri(themeFileName, UriKind.Relative) };
                 app.Resources.MergedDictionaries.Add(newDict);
                 App.SetThemeIcon(themeName);
                 App.RaiseThemeChanged();
-                
+
                 Logger.Log($"[Theme Switch] Added new theme dict. New count: {app.Resources.MergedDictionaries.Count}");
 
                 // Save theme preference
                 ThemePreferences.SaveThemePreference(themeName);
                 Logger.Log($"[Theme Switch] Saved theme preference: {themeName}");
-                
+
                 Logger.Log($"Theme changed to: {themeName}");
             }
             catch (Exception ex)
@@ -1169,7 +1170,7 @@ namespace SteamPluginManager.Views
                 var savedPreference = HardwareAccelerationPreferences.GetSavedHardwareAccelerationPreference();
                 // Default to true (enabled) if no preference is saved
                 HardwareAccelerationCheckBox.IsChecked = savedPreference ?? true;
-                
+
                 // Add event handler after loading to prevent firing on initial load
                 HardwareAccelerationCheckBox.Checked += HardwareAccelerationCheckBox_Changed;
                 HardwareAccelerationCheckBox.Unchecked += HardwareAccelerationCheckBox_Changed;
@@ -1185,24 +1186,24 @@ namespace SteamPluginManager.Views
             try
             {
                 _isLoadingSettings = true;
-                
+
                 // Load saved auto-update preference from file
                 string appDataPath = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "SteamPluginManager"
                 );
                 string autoUpdateFile = Path.Combine(appDataPath, "autoupdate.txt");
-                
+
                 bool autoUpdateEnabled = true; // Default to true
                 if (File.Exists(autoUpdateFile))
                 {
                     string content = File.ReadAllText(autoUpdateFile).Trim().ToLower();
                     autoUpdateEnabled = (content == "true" || content == "1");
                 }
-                
+
                 AutoUpdateCheckBox.IsChecked = autoUpdateEnabled;
                 Logger.Log($"[LoadAutoUpdateSetting] Auto-update setting loaded: {autoUpdateEnabled}");
-                
+
                 _isLoadingSettings = false;
             }
             catch (Exception ex)
@@ -1219,7 +1220,7 @@ namespace SteamPluginManager.Views
             {
                 bool isEnabled = HardwareAccelerationCheckBox.IsChecked ?? true;
                 HardwareAccelerationPreferences.SaveHardwareAccelerationPreference(isEnabled);
-                
+
                 ModernMessageBox.Show(
                     "Hardware acceleration setting saved.\nPlease restart the application for changes to take effect.",
                     "Settings Saved",
@@ -1239,24 +1240,24 @@ namespace SteamPluginManager.Views
             // Don't show message when initially loading settings
             if (_isLoadingSettings)
                 return;
-                
+
             try
             {
                 bool isEnabled = AutoUpdateCheckBox.IsChecked ?? true;
-                
+
                 // Save auto-update preference to file
                 string appDataPath = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "SteamPluginManager"
                 );
                 Directory.CreateDirectory(appDataPath);
-                
+
                 string autoUpdateFile = Path.Combine(appDataPath, "autoupdate.txt");
                 File.WriteAllText(autoUpdateFile, isEnabled.ToString());
-                
+
                 Logger.Log($"[AutoUpdateCheckBox_Changed] Auto-update setting saved: {isEnabled}");
                 ModernMessageBox.Show(
-                    isEnabled ? "Auto-update enabled. The app will check for updates automatically." 
+                    isEnabled ? "Auto-update enabled. The app will check for updates automatically."
                               : "Auto-update disabled. You can still check for updates manually.",
                     "Settings Saved",
                     MessageBoxButton.OK,
@@ -1425,7 +1426,7 @@ namespace SteamPluginManager.Views
                 {
                     // Use CacheManager.ClearCache() to handle cache clearing properly
                     CacheManager.ClearCache();
-                    
+
                     // Show result
                     int cacheSize = CacheManager.GetCacheSize();
                     ModernMessageBox.Show(
@@ -1651,6 +1652,23 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private void SettingsView_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key != System.Windows.Input.Key.Escape)
+                return;
+
+            if (ChangelogModalOverlay.Visibility == Visibility.Visible)
+            {
+                ChangelogModalOverlay.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+            }
+            else if (BugReportPopupOverlay.Visibility == Visibility.Visible)
+            {
+                HideBugReportPopup();
+                e.Handled = true;
+            }
+        }
+
         private void ShowBugReportPopup_Click(object sender, RoutedEventArgs e)
         {
             BugReportValidationText.Visibility = Visibility.Collapsed;
@@ -1754,16 +1772,16 @@ namespace SteamPluginManager.Views
             try
             {
                 _isLoadingSettings = true;
-                
+
                 var savedPreference = Allow18PlusContentPreferences.GetSavedAllow18PlusContentPreference();
                 // Default to false (disabled) if no preference is saved
                 Allow18PlusCheckBox.IsChecked = savedPreference ?? false;
-                
+
                 // Event handlers are already defined in XAML (Checked and Unchecked attributes)
                 // No need to subscribe again here
-                
+
                 Logger.Log($"[LoadAllow18PlusSetting] 18+ content setting loaded: {savedPreference ?? false}");
-                
+
                 _isLoadingSettings = false;
             }
             catch (Exception ex)
@@ -1779,21 +1797,21 @@ namespace SteamPluginManager.Views
             // Don't show message when initially loading settings
             if (_isLoadingSettings)
                 return;
-                
+
             try
             {
                 bool isEnabled = Allow18PlusCheckBox.IsChecked ?? false;
                 Allow18PlusContentPreferences.SaveAllow18PlusContentPreference(isEnabled);
-                
+
                 ModernMessageBox.Show(
-                    isEnabled 
-                        ? "18+ content filter is now enabled.\n\nManifest files with nudity and sexual content are now visible." 
+                    isEnabled
+                        ? "18+ content filter is now enabled.\n\nManifest files with nudity and sexual content are now visible."
                         : "18+ content filter is now disabled.\n\nManifest files with nudity and sexual content are hidden.",
                     "18+ Content Setting",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information
                 );
-                
+
                 Logger.Log($"[Allow18PlusCheckBox_Changed] Setting changed to: {isEnabled}");
             }
             catch (Exception ex)
@@ -1970,6 +1988,7 @@ namespace SteamPluginManager.Views
         private void ClearChangelogSearchButton_Click(object sender, RoutedEventArgs e)
         {
             ChangelogSearchTextBox.Text = string.Empty;
+            ChangelogSearchTextBox.Focus();
         }
 
         private void OpenGitHubReleases_Click(object sender, RoutedEventArgs e)

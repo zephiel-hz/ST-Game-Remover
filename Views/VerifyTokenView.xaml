@@ -4,29 +4,29 @@
              Background="{DynamicResource BackgroundBrush}"
              Foreground="{DynamicResource ForegroundBrush}">
     <UserControl.Resources>
-        <!-- Modern Premium Button Style -->
+        <!-- Primary Pill CTA Button -->
         <Style x:Key="ModernVerifyButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="13.5"/>
-            <Setter Property="Height" Value="48"/>
+            <Setter Property="Height" Value="46"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="border"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="4"
+                                CornerRadius="23"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.92"/>
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.82"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.86"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="border" Property="Opacity" Value="0.55"/>
@@ -37,15 +37,50 @@
             </Setter>
         </Style>
 
-        <!-- Modern Token Input Style with Left & Right Action clearance -->
+        <!-- Secondary Outline Pill Button -->
+        <Style x:Key="OutlinePillButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="22"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Pill Token Input Style -->
         <Style x:Key="ModernTokenTextBoxStyle" TargetType="TextBox">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontFamily" Value="Consolas, Segoe UI"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="50"/>
-            <Setter Property="Padding" Value="40,0,95,0"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="18,0,104,0"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="Template">
@@ -61,250 +96,355 @@
     </UserControl.Resources>
 
     <Grid>
-        <!-- Centered Card Container -->
+        <!-- Split Showcase Card (Matches Two-Column Modern Login Layout) -->
         <Border HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                Width="500"
-                MaxWidth="500"
-                CornerRadius="8"
+                MaxWidth="980"
+                MinWidth="760"
+                MinHeight="560"
+                MaxHeight="660"
+                Margin="36,24"
+                CornerRadius="6"
                 Background="{DynamicResource CardBackgroundBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
                 ClipToBounds="True">
             <Grid>
-                <!-- Top Accent Line -->
-                <Border Height="3" Background="{DynamicResource AccentBrush}" VerticalAlignment="Top"/>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" MinWidth="390"/>
+                    <ColumnDefinition Width="1.05*"/>
+                </Grid.ColumnDefinitions>
 
-                <StackPanel Margin="36,32,36,28">
-                    <!-- Brand Avatar with Glowing Aura -->
-                    <Border Width="68"
-                            Height="68"
-                            CornerRadius="8"
-                            HorizontalAlignment="Center"
-                            Margin="0,0,0,16"
-                            Background="{DynamicResource ButtonBackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1.5">
-                        <Image x:Name="VerifyLogoImage" Source="/Config/SGR.ico" Width="36" Height="36" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                    </Border>
+                <!-- Left Pane: Authorization Form -->
+                <ScrollViewer Grid.Column="0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="48,38,48,30" MinHeight="490">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
 
-                    <!-- Header Typography & Security Badge -->
-                    <StackPanel HorizontalAlignment="Center" Margin="0,0,0,12">
-                        <Border Background="{DynamicResource InputBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="4"
-                                Padding="10,3"
-                                Margin="0,0,0,10"
-                                HorizontalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                                <TextBlock FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Text="DEVICE AUTHORIZATION"/>
+                        <!-- Main Centered Form Stack -->
+                        <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                            <!-- Subtle Brand Row -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                                <Image x:Name="VerifyLogoImage"
+                                       Source="/Config/SGR.ico"
+                                       Width="22"
+                                       Height="22"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,9,0"/>
+                                <TextBlock Text="DEVICE AUTHORIZATION"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center"/>
                             </StackPanel>
-                        </Border>
-                        <TextBlock FontSize="22" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center">
-                            <Run Text="Verify Your "/>
-                            <Run Text="Token" Foreground="{DynamicResource AccentBrush}"/>
-                        </TextBlock>
-                    </StackPanel>
 
-                    <!-- Subtitle -->
-                    <TextBlock Text="Enter your device authorization token below to unlock full access to game manifests and library features."
-                               FontSize="12"
-                               Foreground="{DynamicResource MutedForegroundBrush}"
-                               TextAlignment="Center"
-                               TextWrapping="Wrap"
-                               Margin="0,0,0,14"
-                               LineHeight="17"/>
+                            <!-- Large Left-Aligned Heading -->
+                            <TextBlock Text="Verify Token"
+                                       FontSize="30"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource ForegroundBrush}"
+                                       Margin="0,0,0,6"/>
 
-                    <!-- Device ID Chip -->
-                    <Border Background="{DynamicResource ButtonBackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="4"
-                            Padding="10,5"
-                            HorizontalAlignment="Center"
-                            Margin="0,0,0,16">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE770;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <TextBlock x:Name="DeviceIdBadgeText" Text="Hardware ID: Detecting..." FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Token Input Box with Left Icon, Watermark & Right Actions -->
-                    <Border x:Name="TokenInputBorder"
-                            Background="{DynamicResource InputBackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="6"
-                            Height="50"
-                            Margin="0,0,0,14">
-                        <Grid>
-                            <!-- Left Key Icon -->
-                            <TextBlock Text="&#xE8D7;"
-                                       FontFamily="Segoe MDL2 Assets"
-                                       FontSize="14"
-                                       Foreground="{DynamicResource AccentBrush}"
-                                       VerticalAlignment="Center"
-                                       Margin="14,0,0,0"
-                                       HorizontalAlignment="Left"
-                                       IsHitTestVisible="False"/>
-
-                            <!-- Watermark / Placeholder -->
-                            <TextBlock Text="Paste your access token here..."
-                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                            <!-- Concise Subtitle -->
+                            <TextBlock Text="Authorize your device to unlock game manifests, bypasses, and library tools."
                                        FontSize="12.5"
-                                       Margin="40,0,95,0"
-                                       VerticalAlignment="Center"
-                                       IsHitTestVisible="False">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18"
+                                       Margin="0,0,0,22"/>
+
+                            <!-- Secondary Outline Pill Action (Matches Reference Pill Button) -->
+                            <Button Style="{StaticResource OutlinePillButtonStyle}"
+                                    Click="OnClickHere"
+                                    Margin="0,0,0,20"
+                                    ToolTip="Open the token generator to get an access token">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE8D7;"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,9,0"/>
+                                    <TextBlock Text="Get Access Token" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Field 1: Hardware ID (Read-Only Pill) -->
+                            <TextBlock Text="Hardware ID"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ForegroundBrush}"
+                                       Margin="6,0,0,6"/>
+                            <Border Background="{DynamicResource InputBackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="22"
+                                    Height="44"
+                                    Padding="18,0"
+                                    Margin="0,0,0,14">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE770;"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource MutedForegroundBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,10,0"/>
+                                    <TextBlock x:Name="DeviceIdBadgeText"
+                                               Text="Hardware ID: Detecting..."
+                                               FontSize="12"
+                                               Foreground="{DynamicResource MutedForegroundBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Field 2: Access Token* Pill Input -->
+                            <TextBlock FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ForegroundBrush}"
+                                       Margin="6,0,0,6">
+                                <Run Text="Access Token"/>
+                                <Run Text="*" Foreground="{DynamicResource AccentBrush}"/>
+                            </TextBlock>
+
+                            <Border x:Name="TokenInputBorder"
+                                    Background="{DynamicResource InputBackgroundBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="22"
+                                    Height="44"
+                                    Margin="0,0,0,22">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="{x:Null}">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                            <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=TokenInput}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                                </Border.Style>
+                                <Grid>
+                                    <!-- Placeholder -->
+                                    <TextBlock Text="Paste your access token here..."
+                                               Foreground="{DynamicResource MutedForegroundBrush}"
+                                               FontSize="12.5"
+                                               Margin="18,0,104,0"
+                                               VerticalAlignment="Center"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
 
-                            <!-- Actual TextBox -->
-                            <TextBox x:Name="TokenInput" Style="{StaticResource ModernTokenTextBoxStyle}"/>
+                                    <!-- Text Input -->
+                                    <TextBox x:Name="TokenInput"
+                                             Style="{StaticResource ModernTokenTextBoxStyle}"
+                                             KeyDown="TokenInput_KeyDown"/>
 
-                            <!-- Right Actions (Clear & Paste) -->
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
-                                <!-- Clear Button -->
-                                <Button Click="ClearButton_Click"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Cursor="Hand"
-                                        Padding="6,4"
-                                        ToolTip="Clear token input"
-                                        Foreground="{DynamicResource MutedForegroundBrush}">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                    <Button.Style>
-                                        <Style TargetType="Button">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="{x:Null}">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock Text="✕" FontSize="11" FontWeight="Bold"/>
-                                </Button>
+                                    <!-- Right Actions: Clear (X) & Quick Paste -->
+                                    <StackPanel Orientation="Horizontal"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Margin="0,0,8,0">
+                                        <Button Click="ClearButton_Click"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Cursor="Hand"
+                                                Width="24"
+                                                Height="24"
+                                                Focusable="False"
+                                                ToolTip="Clear token input"
+                                                Foreground="{DynamicResource MutedForegroundBrush}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="12">
+                                                        <TextBlock Text="&#xE711;"
+                                                                   FontFamily="Segoe MDL2 Assets"
+                                                                   FontSize="9.5"
+                                                                   Foreground="{TemplateBinding Foreground}"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=TokenInput}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
 
-                                <!-- Quick Paste Button -->
-                                <Button Click="PasteButton_Click"
-                                        Background="{DynamicResource ButtonBackgroundBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1"
-                                        Cursor="Hand"
-                                        Padding="8,5"
-                                        Margin="2,0,0,0"
-                                        ToolTip="Paste token from clipboard">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE77F;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                        <TextBlock Text="Paste" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                                        <Button Click="PasteButton_Click"
+                                                Background="{DynamicResource ButtonBackgroundBrush}"
+                                                BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1"
+                                                Cursor="Hand"
+                                                Padding="10,4"
+                                                Margin="4,0,0,0"
+                                                Focusable="False"
+                                                ToolTip="Paste token from clipboard">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd"
+                                                            Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                            CornerRadius="14"
+                                                            Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE77F;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource AccentBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,4,0"/>
+                                                <TextBlock Text="Paste"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ForegroundBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
                                     </StackPanel>
-                                </Button>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                                </Grid>
+                            </Border>
 
-                    <!-- Verify Action Button -->
-                    <Button x:Name="VerifyButton"
-                            Click="VerifyButton_Click"
-                            Style="{StaticResource ModernVerifyButtonStyle}"
-                            Margin="0,0,0,12">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock Text="&#xE73E;"
-                                       FontFamily="Segoe MDL2 Assets"
-                                       FontSize="13"
-                                       Margin="0,0,8,0"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="Verify &amp; Activate Device" VerticalAlignment="Center"/>
+                            <!-- Primary Verify Pill CTA -->
+                            <Button x:Name="VerifyButton"
+                                    Click="VerifyButton_Click"
+                                    Style="{StaticResource ModernVerifyButtonStyle}"
+                                    Content="Verify Token"
+                                    Margin="0,0,0,12"/>
+
+                            <!-- Animated Loading State -->
+                            <Grid x:Name="LoadingGrid"
+                                  Visibility="Collapsed"
+                                  HorizontalAlignment="Center"
+                                  Margin="0,2,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Canvas Grid.Column="0" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <Canvas.RenderTransform>
+                                        <RotateTransform x:Name="VerifySpinnerRotate" Angle="0"/>
+                                    </Canvas.RenderTransform>
+                                    <Ellipse Width="16" Height="16" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5" StrokeDashArray="28 100"/>
+                                </Canvas>
+                                <TextBlock x:Name="LoadingText"
+                                           Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           FontWeight="SemiBold"
+                                           FontSize="11.5"/>
+                            </Grid>
+
+                            <!-- Status / Error / Success Message -->
+                            <TextBlock x:Name="StatusMessage"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource DangerButtonBrush}"
+                                       Margin="0,2,0,0"
+                                       TextAlignment="Center"/>
                         </StackPanel>
-                    </Button>
 
-                    <!-- Animated Loading State -->
-                    <Grid x:Name="LoadingGrid"
-                          Visibility="Collapsed"
-                          HorizontalAlignment="Center"
-                          Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Canvas Grid.Column="0" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                            <Canvas.RenderTransform>
-                                <RotateTransform x:Name="VerifySpinnerRotate" Angle="0"/>
-                            </Canvas.RenderTransform>
-                            <Ellipse Width="16" Height="16" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5" StrokeDashArray="28 100"/>
-                        </Canvas>
-                        <TextBlock x:Name="LoadingText"
-                                   Grid.Column="1"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource AccentBrush}"
-                                   FontWeight="SemiBold"
-                                   FontSize="11.5"/>
-                    </Grid>
-
-                    <!-- Status / Error / Success Message -->
-                    <TextBlock x:Name="StatusMessage"
-                               FontSize="11.5"
-                               FontWeight="SemiBold"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource DangerButtonBrush}"
-                               Margin="0,0,0,12"
-                               TextAlignment="Center"/>
-
-                    <!-- Footer Link -->
-                    <Border Margin="0,4,0,0"
-                            Padding="0,14,0,0"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="0,1,0,0">
-                        <TextBlock HorizontalAlignment="Center"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource MutedForegroundBrush}">
-                            <Run Text="Don't have a token yet? "/>
+                        <!-- Bottom Footer -->
+                        <TextBlock Grid.Row="1"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                   Margin="0,18,0,0">
+                            <Run Text="Need a new token? "/>
                             <Hyperlink Click="OnClickHere" Foreground="{DynamicResource AccentBrush}" TextDecorations="None" Cursor="Hand">
-                                <Run Text="Get a token here →" FontWeight="SemiBold"/>
+                                <Run Text="Open Token Generator →" FontWeight="SemiBold"/>
                             </Hyperlink>
                         </TextBlock>
+                    </Grid>
+                </ScrollViewer>
+
+                <!-- Right Pane: Random Database Game Cover Showcase (Fallback: 3D Geometric Art) -->
+                <Grid Grid.Column="1" Background="#141821" ClipToBounds="True">
+                    <Image x:Name="CoverArtworkImage"
+                           Source="pack://application:,,,/Config/verify-hero.jpg"
+                           Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                    <!-- Subtle Left Seam Shadow, Bottom Readability Scrim & Soft Theme Accent Tint -->
+                    <Border IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0.5" EndPoint="0.18,0.5">
+                                <GradientStop Color="#4407080C" Offset="0"/>
+                                <GradientStop Color="#0007080C" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
                     </Border>
-                </StackPanel>
+                    <Border IsHitTestVisible="False" VerticalAlignment="Bottom" Height="110">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#0007080C" Offset="0"/>
+                                <GradientStop Color="#CC07080C" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Border IsHitTestVisible="False" Background="{DynamicResource AccentBrush}" Opacity="0.06"/>
+
+                    <!-- Subtle Game Title Caption -->
+                    <Border x:Name="CoverCaptionBorder"
+                            Visibility="Collapsed"
+                            VerticalAlignment="Bottom"
+                            HorizontalAlignment="Left"
+                            Margin="18,0,18,16"
+                            Padding="10,5"
+                            CornerRadius="12"
+                            Background="#990B0E14"
+                            BorderBrush="#33FFFFFF"
+                            BorderThickness="1"
+                            IsHitTestVisible="False">
+                        <TextBlock x:Name="CoverTitleText"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="White"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="360"/>
+                    </Border>
+                </Grid>
             </Grid>
         </Border>
     </Grid>

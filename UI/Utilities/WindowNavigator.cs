@@ -78,7 +78,7 @@ namespace SteamPluginManager
         public static void NavigateToGameLibrary()
         {
             _mainShellInstance?.NavigateToGameLibrary();
-            
+
             // Update MainWindow title
             if (_mainWindowInstance != null)
             {
@@ -176,20 +176,14 @@ namespace SteamPluginManager
         public static void NavigateToHZManifestDetail(ManifestFile file, string source = "HZManifest")
         {
             CurrentHZManifestDetailSource = source;
-
-            if (_mainShellInstance != null)
-            {
-                var detailView = new HZManifestDetailView();
-                detailView.SetFile(file);
-                _mainShellInstance.OpenInspector(detailView, file?.FileName);
-            }
+            _mainShellInstance?.NavigateToHZManifestDetail(file, source);
         }
 
         public static void NavigateBackFromHZManifestDetail()
         {
             if (_mainShellInstance != null)
             {
-                _mainShellInstance.CloseInspector();
+                _mainShellInstance.NavigateBackFromHZManifestDetail();
                 return;
             }
 
@@ -235,22 +229,34 @@ namespace SteamPluginManager
 
         public static void NavigateToGameBypassDetail(BypassFile file)
         {
+            _mainShellInstance?.NavigateToGameBypassDetail(file);
+        }
+
+        public static void NavigateBackFromGameBypassDetail()
+        {
             if (_mainShellInstance != null)
             {
-                var detailView = new GameBypassDetailView();
-                detailView.SetFile(file);
-                _mainShellInstance.OpenInspector(detailView, file?.FileName);
+                _mainShellInstance.NavigateBackFromGameBypassDetail();
+                return;
             }
+
+            NavigateToGameBypass();
         }
 
         public static void NavigateToOnlineFixDetail(OnlineFixFile file)
         {
+            _mainShellInstance?.NavigateToOnlineFixDetail(file);
+        }
+
+        public static void NavigateBackFromOnlineFixDetail()
+        {
             if (_mainShellInstance != null)
             {
-                var detailView = new OnlineFixDetailView();
-                detailView.SetFile(file);
-                _mainShellInstance.OpenInspector(detailView, file?.FileName);
+                _mainShellInstance.NavigateBackFromOnlineFixDetail();
+                return;
             }
+
+            NavigateToOnlineFix();
         }
 
         /// <summary>
@@ -291,7 +297,7 @@ namespace SteamPluginManager
 
         public static MainWindow? GetMainWindow()
         {
-            return _mainWindowInstance 
+            return _mainWindowInstance
                 ?? (_mainShellInstance?.DataContext as MainWindow)
                 ?? Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault();
         }

@@ -14,24 +14,24 @@ using SteamPluginManager.Services.Steam;
 
 namespace SteamPluginManager.Views
 {
-        public partial class GameBypassDetailView : UserControl
-        {
-            private readonly string _thumbnailCacheFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "SteamPluginManager", "ThumbnailCache");
+    public partial class GameBypassDetailView : UserControl
+    {
+        private readonly string _thumbnailCacheFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "SteamPluginManager", "ThumbnailCache");
 
-            private void BackToDashboard_Click(object sender, RoutedEventArgs e)
+        private void BackToDashboard_Click(object sender, RoutedEventArgs e)
+        {
+            try
             {
-                try
-                {
-                    WindowNavigator.NavigateToGameBypass();
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log($"[GameBypassDetailView] Navigation error: {ex.Message}");
-                    ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
+                WindowNavigator.NavigateBackFromGameBypassDetail();
             }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameBypassDetailView] Navigation error: {ex.Message}");
+                ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
         private BypassFile? _currentFile;
         private CancellationTokenSource? _downloadCancellationTokenSource;
         private bool _isPaused;
@@ -75,17 +75,17 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (FindName("BackButton") is Button backBtn)
+                if (FindName("HeroContentGrid") is Grid heroGrid)
                 {
-                    backBtn.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
+                    heroGrid.Margin = isCompact ? new Thickness(24, 90, 24, 22) : new Thickness(44, 108, 44, 28);
                 }
-                if (FindName("DetailContentPanel") is StackPanel contentPanel)
+                if (FindName("DetailContentPanel") is Grid contentGrid)
                 {
-                    contentPanel.Margin = isCompact ? new Thickness(14, 12, 14, 16) : new Thickness(24, 20, 24, 24);
+                    contentGrid.Margin = isCompact ? new Thickness(24, 18, 24, 28) : new Thickness(44, 24, 44, 44);
                 }
-                if (FindName("ThumbnailBorder") is Border thumbBorder)
+                if (FindName("ThumbnailBorder") is Grid thumbBorder)
                 {
-                    thumbBorder.MaxHeight = isCompact ? 170 : 320;
+                    thumbBorder.MinHeight = isCompact ? 340 : 430;
                 }
             }
             catch (Exception ex)
@@ -108,7 +108,7 @@ namespace SteamPluginManager.Views
             try
             {
                 if (FindName("AddToLibraryButton") is Button addToLibraryButton)
-                    addToLibraryButton.Content = "Apply Bypass";
+                    addToLibraryButton.Content = "APPLY BYPASS";
             }
             catch (Exception ex)
             {
@@ -179,14 +179,14 @@ namespace SteamPluginManager.Views
                         progressBar.Value = 0;
                         progressBar.IsIndeterminate = true;
                     }
-                    
+
                     // Reset result notification and steps panel
                     if (FindName("ResultNotification") is Border resultBorder)
                         resultBorder.Visibility = Visibility.Collapsed;
-                    
+
                     if (FindName("StepsPanel") is StackPanel stepsPanel)
                         stepsPanel.Visibility = Visibility.Visible;
-                    
+
                     // Reset all step icons to initial state
                     UpdateProgressStep(1);
                 }
@@ -216,7 +216,7 @@ namespace SteamPluginManager.Views
                 if (FindName("ResultNotification") is Border resultBorder)
                 {
                     resultBorder.Visibility = Visibility.Visible;
-                    
+
                     if (isSuccess)
                     {
                         resultBorder.BorderBrush = FindResource("SuccessButtonBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Green;
@@ -229,12 +229,12 @@ namespace SteamPluginManager.Views
                         if (FindName("ResultIcon") is TextBlock resultIcon)
                             resultIcon.Text = "\uE711";
                     }
-                    
+
                     if (FindName("ResultMessage") is TextBlock resultMsg)
                     {
                         resultMsg.Text = message;
                     }
-                    
+
                     if (FindName("ProgressBar") is ProgressBar progressBar)
                         progressBar.Visibility = Visibility.Collapsed;
                     if (FindName("StepsPanel") is StackPanel stepsPanel)
@@ -367,7 +367,7 @@ namespace SteamPluginManager.Views
 
                 string[] stepIcons = new[] { "Step1Icon", "Step2Icon", "Step3Icon", "Step4Icon" };
                 var dangerBrush = FindResource("DangerButtonBrush") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Crimson;
-                
+
                 for (int i = 1; i <= 4; i++)
                 {
                     if (FindName(stepIcons[i - 1]) is TextBlock stepIcon)
@@ -412,16 +412,65 @@ namespace SteamPluginManager.Views
                 }
 
                 _ = LoadBannerAsync();
+                _ = LoadTutorialDetailsAsync();
+
+                string displayName = string.IsNullOrWhiteSpace(_currentFile.Name) ? "Unknown Game" : _currentFile.Name.Trim();
+                string category = string.IsNullOrWhiteSpace(_currentFile.Category) ? "BYPASS" : _currentFile.Category.Trim().ToUpperInvariant();
 
                 if (FindName("GameNameDetail") is TextBlock gameNameDetail)
-                    gameNameDetail.Text = _currentFile.Name ?? "Unknown Game";
-                
+                    gameNameDetail.Text = displayName.ToUpperInvariant();
+
+                if (FindName("HeroCategoryBadge") is TextBlock heroBadge)
+                    heroBadge.Text = $"{displayName.ToUpperInvariant()} · BYPASS";
+
+                if (FindName("CategoryPillText") is TextBlock catPill)
+                    catPill.Text = category;
+
+                if (FindName("CategoryDetail") is TextBlock categoryDetail)
+                    categoryDetail.Text = category;
+
+                if (FindName("AppIdVerticalBadge") is TextBlock appIdBadge)
+                {
+                    if (_currentFile.AppId.HasValue && _currentFile.AppId.Value > 0)
+                    {
+                        appIdBadge.Text = $"APP {_currentFile.AppId.Value}";
+                        appIdBadge.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        appIdBadge.Visibility = Visibility.Collapsed;
+                    }
+                }
+
                 if (FindName("GenreDetail") is TextBlock genreDetail)
-                    genreDetail.Text = _currentFile.Genre ?? "N/A";
-                
+                {
+                    bool hasGenre = !string.IsNullOrWhiteSpace(_currentFile.Genre);
+                    genreDetail.Text = hasGenre ? _currentFile.Genre : "—";
+                    if (FindName("GenreRowPanel") is FrameworkElement genreRow)
+                        genreRow.Visibility = hasGenre ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                if (FindName("FileSizePillText") is TextBlock sizePill &&
+                    FindName("FileSizePillBorder") is FrameworkElement sizeBorder)
+                {
+                    if (!string.IsNullOrWhiteSpace(_currentFile.FileSize))
+                    {
+                        sizePill.Text = _currentFile.FileSize.ToUpperInvariant();
+                        sizeBorder.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        sizeBorder.Visibility = Visibility.Collapsed;
+                    }
+                }
+
                 if (FindName("DescriptionDetail") is TextBlock descriptionDetail)
-                    descriptionDetail.Text = _currentFile.Description ?? "No description available";
-                
+                {
+                    descriptionDetail.Text = !string.IsNullOrWhiteSpace(_currentFile.Description)
+                        ? _currentFile.Description
+                        : "Select APPLY BYPASS to download and deploy the bypass files into your game directory.";
+                }
+
                 UpdateAddToLibraryButton();
             }
             catch (Exception ex)
@@ -431,242 +480,235 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private async Task LoadTutorialDetailsAsync()
+        {
+            try
+            {
+                if (_currentFile?.AppId is not int appId || appId <= 0)
+                    return;
+
+                var tutorial = await CustomLaunchTutorialService.GetTutorialForAppAsync(appId, "GAMEBYPASS");
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (FindName("LaunchModePillBorder") is FrameworkElement modePill &&
+                        FindName("LaunchModePillText") is TextBlock modeText)
+                    {
+                        if (tutorial != null && !string.IsNullOrWhiteSpace(tutorial.RecommendedExecutable))
+                        {
+                            modeText.Text = "CUSTOM EXE LAUNCH";
+                            modePill.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            modeText.Text = "STEAM LAUNCH";
+                            modePill.Visibility = Visibility.Visible;
+                        }
+                    }
+
+                    if (tutorial == null) return;
+
+                    if (FindName("ExecutableRowPanel") is FrameworkElement exeRow &&
+                        FindName("ExecutableDetail") is TextBlock exeDetail)
+                    {
+                        if (!string.IsNullOrWhiteSpace(tutorial.RecommendedExecutable))
+                        {
+                            exeDetail.Text = string.IsNullOrWhiteSpace(tutorial.RecommendedArguments)
+                                ? tutorial.RecommendedExecutable
+                                : $"{tutorial.RecommendedExecutable} {tutorial.RecommendedArguments}";
+                            exeRow.Visibility = Visibility.Visible;
+                        }
+                    }
+
+                    string? devNote = !string.IsNullOrWhiteSpace(tutorial.Notes) ? tutorial.Notes : null;
+                        if (string.IsNullOrWhiteSpace(_currentFile?.Description) &&
+                            !string.IsNullOrWhiteSpace(devNote) &&
+                            FindName("DescriptionDetail") is TextBlock descText)
+                        {
+                            descText.Text = devNote;
+                        }
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameBypassDetailView] LoadTutorialDetailsAsync notice: {ex.Message}");
+            }
+        }
+
         private async Task LoadBannerAsync()
         {
             try
             {
-                if (_currentFile == null)
-                {
-                    Logger.Log("[GameBypassDetailView] CurrentFile is null");
-                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                        thumbnailBorder.Visibility = Visibility.Collapsed;
+                if (_currentFile?.AppId == null || _currentFile.AppId <= 0)
                     return;
-                }
 
-                if (_currentFile.AppId == null || _currentFile.AppId == 0)
-                {
-                    Logger.Log($"[GameBypassDetailView] Invalid AppId: {_currentFile.AppId}");
-                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                        thumbnailBorder.Visibility = Visibility.Collapsed;
+                int appId = _currentFile.AppId.Value;
+                string heroCachePath = Path.Combine(_thumbnailCacheFolder, $"{appId}_hero_detail.jpg");
+                string logoCachePath = Path.Combine(_thumbnailCacheFolder, $"{appId}_logo_detail.png");
+
+                if (File.Exists(heroCachePath))
+                    ApplyHeroImageFromBytes(await File.ReadAllBytesAsync(heroCachePath), "GameThumbnail");
+                if (File.Exists(logoCachePath))
+                    ApplyHeroImageFromBytes(await File.ReadAllBytesAsync(logoCachePath), "GameLogo", showElement: true);
+
+                if (File.Exists(heroCachePath) && File.Exists(logoCachePath))
                     return;
-                }
-
-                Logger.Log($"[GameBypassDetailView] Starting banner load for AppID: {_currentFile.AppId}");
-
-                string cacheFileName = $"{_currentFile.AppId}_detail.jpg";
-                string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
-
-                if (File.Exists(cachedPath))
-                {
-                    try
-                    {
-                        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                        bitmap.UriSource = new Uri(cachedPath, UriKind.Absolute);
-                        bitmap.EndInit();
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            if (FindName("GameThumbnail") is Image thumbnailImg)
-                            {
-                                thumbnailImg.Source = bitmap;
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                {
-                                    thumbnailBorder.Visibility = Visibility.Visible;
-                                    Logger.Log($"[GameBypassDetailView] ✓ Loaded detail image from cache: {cachedPath}");
-                                }
-                            }
-                        });
-
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[GameBypassDetailView] Failed to load cached detail image: {ex.Message}");
-                    }
-                }
-
-                Logger.Log($"[GameBypassDetailView] Detail cache miss, fetching high-resolution image for AppID: {_currentFile.AppId}");
-
-                string[] bannerFormats = new[]
-                {
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_1840x620.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_920x430.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header_616x353.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/header.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/capsule_467x181.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_currentFile.AppId}/capsule.jpg"
-                };
 
                 var httpClient = SharedHttpClient.Instance;
-                if (!httpClient.DefaultRequestHeaders.Contains("User-Agent"))
+                byte[]? heroBytes = File.Exists(heroCachePath) ? await File.ReadAllBytesAsync(heroCachePath) : null;
+                byte[]? logoBytes = File.Exists(logoCachePath) ? await File.ReadAllBytesAsync(logoCachePath) : null;
+
+                if (heroBytes == null)
                 {
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0");
-                }
-
-                byte[]? imageData = null;
-
-                foreach (var bannerUrl in bannerFormats)
-                {
-                    try
+                    string[] heroUrls =
                     {
-                        Logger.Log($"[GameBypassDetailView] Trying banner URL: {bannerUrl}");
-                        var response = await httpClient.GetAsync(bannerUrl);
-
-                        Logger.Log($"[GameBypassDetailView] HTTP Response: {(int)response.StatusCode}");
-
-                        if (response.IsSuccessStatusCode)
-                        {
-                            imageData = await response.Content.ReadAsByteArrayAsync();
-                            Logger.Log($"[GameBypassDetailView] ✓ Successfully found banner at: {bannerUrl} ({imageData.Length} bytes)");
-                            break;
-                        }
-                    }
-                    catch (Exception ex)
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero_2x.jpg",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_hero.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/page_bg_generated_v6b.jpg"
+                    };
+                    foreach (var url in heroUrls)
                     {
-                        Logger.Log($"[GameBypassDetailView] Skipping {bannerUrl}: {ex.Message}");
+                        heroBytes = await TryDownloadBytesAsync(httpClient, url);
+                        if (heroBytes != null) break;
                     }
                 }
 
-                if (imageData != null && imageData.Length > 0)
+                if (logoBytes == null)
                 {
-                    try
+                    string[] logoUrls =
                     {
-                        try
-                        {
-                            await File.WriteAllBytesAsync(cachedPath, imageData);
-                            Logger.Log($"[GameBypassDetailView] Saved banner to cache: {cachedPath}");
-                        }
-                        catch (Exception cacheEx)
-                        {
-                            Logger.Log($"[GameBypassDetailView] Failed to save banner cache: {cacheEx.Message}");
-                        }
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/logo_2x.png",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/logo.png",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/logo.png"
+                    };
 
-                        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.StreamSource = new MemoryStream(imageData);
-                        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                        bitmap.EndInit();
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            if (FindName("GameThumbnail") is Image thumbnailImg)
-                            {
-                                thumbnailImg.Source = bitmap;
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                {
-                                    thumbnailBorder.Visibility = Visibility.Visible;
-                                    Logger.Log("[GameBypassDetailView] ✓ Banner border set to visible");
-                                }
-                            }
-                        });
-
-                        Logger.Log($"[GameBypassDetailView] ✓ Successfully loaded banner for {_currentFile.Name} (AppID: {_currentFile.AppId})");
-                    }
-                    catch (Exception ex)
+                    foreach (var url in logoUrls)
                     {
-                        Logger.Log($"[GameBypassDetailView] ✗ Error creating/displaying BitmapImage: {ex.Message}");
-                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                            thumbnailBorder.Visibility = Visibility.Collapsed;
+                        logoBytes = await TryDownloadBytesAsync(httpClient, url);
+                        if (logoBytes != null) break;
                     }
                 }
-                else
+
+                if (heroBytes == null || logoBytes == null)
                 {
-                    Logger.Log($"[GameBypassDetailView] ✗ No banner found for AppID {_currentFile.AppId} (tried all formats). Trying store page scrape...");
                     try
                     {
-                        string storeUrl = $"https://store.steampowered.com/app/{_currentFile.AppId}";
-                        var resp = await httpClient.GetAsync(storeUrl);
+                        string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        using var resp = await httpClient.GetAsync(apiUrl, cts.Token);
                         if (resp.IsSuccessStatusCode)
                         {
-                            var html = await resp.Content.ReadAsStringAsync();
-                            var m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                            if (!m.Success)
+                            string json = await resp.Content.ReadAsStringAsync(cts.Token);
+                            using var doc = System.Text.Json.JsonDocument.Parse(json);
+                            if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                itemsEl.GetArrayLength() > 0 &&
+                                itemsEl[0].TryGetProperty("assets", out var assetsEl))
                             {
-                                m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                            }
-
-                            if (m.Success && Uri.IsWellFormedUriString(m.Groups[1].Value, UriKind.Absolute))
-                            {
-                                var assetUrl = m.Groups[1].Value;
-                                Logger.Log($"[GameBypassDetailView] Found store asset URL: {assetUrl}");
-                                try
+                                string? fmt = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
+                                if (!string.IsNullOrWhiteSpace(fmt))
                                 {
-                                    using var cts2 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
-                                    var assetResp = await httpClient.GetAsync(assetUrl, cts2.Token);
-                                    if (assetResp.IsSuccessStatusCode)
+                                    if (heroBytes == null)
                                     {
-                                        var bytes = await assetResp.Content.ReadAsByteArrayAsync();
-                                        if (bytes != null && bytes.Length > 0)
+                                        foreach (var key in new[] { "library_hero_2x", "library_hero", "raw_page_background", "header_2x", "header" })
                                         {
-                                            try
+                                            if (assetsEl.TryGetProperty(key, out var valEl))
                                             {
-                                                await File.WriteAllBytesAsync(cachedPath, bytes);
-                                                Logger.Log($"[GameBypassDetailView] Saved store asset banner to cache: {cachedPath}");
-                                            }
-                                            catch (Exception cacheEx)
-                                            {
-                                                Logger.Log($"[GameBypassDetailView] Failed to save store asset banner cache: {cacheEx.Message}");
-                                            }
-
-                                            var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                                            bitmap.BeginInit();
-                                            bitmap.StreamSource = new MemoryStream(bytes);
-                                            bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                                            bitmap.EndInit();
-
-                                            Dispatcher.Invoke(() =>
-                                            {
-                                                if (FindName("GameThumbnail") is Image thumbnailImg)
+                                                string? f = valEl.GetString();
+                                                if (!string.IsNullOrWhiteSpace(f))
                                                 {
-                                                    thumbnailImg.Source = bitmap;
-                                                    if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                                        thumbnailBorder.Visibility = Visibility.Visible;
+                                                    heroBytes = await TryDownloadBytesAsync(httpClient, "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", f));
+                                                    if (heroBytes != null) break;
                                                 }
-                                            });
-
-                                            Logger.Log($"[GameBypassDetailView] Downloaded banner from store asset for {_currentFile.Name} (AppID: {_currentFile.AppId})");
+                                            }
                                         }
                                     }
-                                    else
+
+                                    if (logoBytes == null)
                                     {
-                                        Logger.Log($"[GameBypassDetailView] Failed to download store asset URL: HTTP {(int)assetResp.StatusCode}");
+                                        foreach (var key in new[] { "library_logo_2x", "library_logo" })
+                                        {
+                                            if (assetsEl.TryGetProperty(key, out var valEl))
+                                            {
+                                                string? f = valEl.GetString();
+                                                if (!string.IsNullOrWhiteSpace(f))
+                                                {
+                                                    logoBytes = await TryDownloadBytesAsync(httpClient, "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", f));
+                                                    if (logoBytes != null) break;
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                catch (Exception ex)
-                                {
-                                    Logger.Log($"[GameBypassDetailView] Error downloading store asset URL for AppID {_currentFile.AppId}: {ex.Message}");
-                                }
-                            }
-                            else
-                            {
-                                Logger.Log($"[GameBypassDetailView] No og:image found on store page for AppID {_currentFile.AppId}");
-                                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                    thumbnailBorder.Visibility = Visibility.Collapsed;
                             }
                         }
-                        else
-                        {
-                            Logger.Log($"[GameBypassDetailView] Failed to fetch store page for AppID {_currentFile.AppId}: HTTP {(int)resp.StatusCode}");
-                            if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                                thumbnailBorder.Visibility = Visibility.Collapsed;
-                        }
                     }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[GameBypassDetailView] Error scraping store page for AppID {_currentFile.AppId}: {ex.Message}");
-                        if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                            thumbnailBorder.Visibility = Visibility.Collapsed;
-                    }
+                    catch { }
+                }
+
+                if (heroBytes == null)
+                {
+                    heroBytes = await TryDownloadBytesAsync(httpClient, $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg");
+                }
+
+                if (heroBytes != null && !File.Exists(heroCachePath))
+                {
+                    try { await File.WriteAllBytesAsync(heroCachePath, heroBytes); } catch { }
+                    ApplyHeroImageFromBytes(heroBytes, "GameThumbnail");
+                }
+
+                if (logoBytes != null && !File.Exists(logoCachePath))
+                {
+                    try { await File.WriteAllBytesAsync(logoCachePath, logoBytes); } catch { }
+                    ApplyHeroImageFromBytes(logoBytes, "GameLogo", showElement: true);
                 }
             }
             catch (Exception ex)
             {
-                Logger.Log($"[GameBypassDetailView] ✗ Error in LoadBannerAsync: {ex.Message}");
-                if (FindName("ThumbnailBorder") is Border thumbnailBorder)
-                    thumbnailBorder.Visibility = Visibility.Collapsed;
+                Logger.Log($"[GameBypassDetailView] LoadBannerAsync error: {ex.Message}");
             }
+        }
+
+        private static async Task<byte[]?> TryDownloadBytesAsync(HttpClient client, string url)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var resp = await client.SendAsync(req, cts.Token);
+                if (!resp.IsSuccessStatusCode) return null;
+                var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
+                return data != null && data.Length > 0 ? data : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ApplyHeroImageFromBytes(byte[] bytes, string imageName, bool showElement = false)
+        {
+            try
+            {
+                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+                bitmap.BeginInit();
+                bitmap.StreamSource = new MemoryStream(bytes);
+                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bitmap.EndInit();
+                bitmap.Freeze();
+
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (FindName(imageName) is Image img)
+                    {
+                        img.Source = bitmap;
+                        if (showElement)
+                            img.Visibility = Visibility.Visible;
+                    }
+                });
+            }
+            catch { }
         }
 
         private void UpdateAddToLibraryButton()
@@ -678,8 +720,7 @@ namespace SteamPluginManager.Views
 
                 if (FindName("AddToLibraryButton") is Button addBtn)
                 {
-                    addBtn.Content = "Apply Bypass";
-                    addBtn.Tag = FindResource("Icon.Plus");
+                    addBtn.Content = "APPLY BYPASS";
                     addBtn.IsEnabled = true;
                 }
             }
@@ -716,7 +757,7 @@ namespace SteamPluginManager.Views
                         pauseBtn.Tag = FindResource("Icon.Pause");
                         pauseBtn.IsEnabled = true;
                     }
-                    
+
                     if (FindName("CancelDownloadButton") is Button cancelBtn)
                     {
                         cancelBtn.IsEnabled = true;
@@ -752,14 +793,14 @@ namespace SteamPluginManager.Views
                 if (_isPaused)
                 {
                     Logger.Log("[GameBypassDetailView] Download paused");
-                    
+
                     // Update UI to show Resume button
                     if (FindName("PauseResumeButton") is Button pauseBtn)
                     {
                         pauseBtn.Content = "Resume";
                         pauseBtn.Tag = FindResource("Icon.Play");
                     }
-                    
+
                     if (FindName("ProgressStatus") is TextBlock statusText)
                         statusText.Text = "Download paused...";
 
@@ -768,14 +809,14 @@ namespace SteamPluginManager.Views
                 else
                 {
                     Logger.Log("[GameBypassDetailView] Download resumed");
-                    
+
                     // Update UI to show Pause button
                     if (FindName("PauseResumeButton") is Button resumeBtn)
                     {
                         resumeBtn.Content = "Pause";
                         resumeBtn.Tag = FindResource("Icon.Pause");
                     }
-                    
+
                     if (FindName("ProgressStatus") is TextBlock statusText)
                         statusText.Text = "Downloading bypass file...";
 
@@ -796,7 +837,7 @@ namespace SteamPluginManager.Views
                     return;
 
                 Logger.Log("[GameBypassDetailView] Cancelling download...");
-                
+
                 // Resume if paused so cancellation can take effect immediately
                 _isPaused = false;
 
@@ -1009,7 +1050,7 @@ namespace SteamPluginManager.Views
                     string relPath = Path.GetRelativePath(extractDir, file);
                     string targetPath = Path.Combine(targetFolder, relPath);
                     Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-                    
+
                     bool fileExists = File.Exists(targetPath);
                     File.Copy(file, targetPath, true);
 
@@ -1019,7 +1060,7 @@ namespace SteamPluginManager.Views
                         progressModal.SetProgress(pct, 100, false);
                         progressModal.UpdateStatus($"Copying files ({currentFileIndex}/{totalFiles})", relPath);
                     }
-                    
+
                     if (fileExists)
                     {
                         Logger.Log($"[GameBypassDetailView] Replaced existing file: {relPath}");
@@ -1125,14 +1166,14 @@ namespace SteamPluginManager.Views
 
                 // Step 1: Cari .exe files di root folder terlebih dahulu (bukan di subfolder)
                 var rootExeFiles = Directory.GetFiles(gameFolderPath, "*.exe", SearchOption.TopDirectoryOnly);
-                
+
                 if (rootExeFiles.Length > 0)
                 {
                     // Prioritas exe terbesar (main executable biasanya lebih besar)
                     string largestExe = rootExeFiles
                         .OrderByDescending(f => new FileInfo(f).Length)
                         .First();
-                    
+
                     string exeFolder = Path.GetDirectoryName(largestExe);
                     Logger.Log($"[GameBypassDetailView] Found main game executable at root: {largestExe}");
                     return exeFolder;
@@ -1149,7 +1190,7 @@ namespace SteamPluginManager.Views
                     string largestExe = allExeFiles
                         .OrderByDescending(f => new FileInfo(f).Length)
                         .First();
-                    
+
                     string exeFolder = Path.GetDirectoryName(largestExe);
                     Logger.Log($"[GameBypassDetailView] Found game executable (non-dlc) at: {largestExe}");
                     return exeFolder;

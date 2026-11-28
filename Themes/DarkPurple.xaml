@@ -3,6 +3,7 @@
   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Dark.xaml" /></ResourceDictionary.MergedDictionaries>
   <SolidColorBrush x:Key="BackgroundBrush" Color="#0B1017"/>
   <SolidColorBrush x:Key="AccentBrush" Color="#A855F7"/>
+  <SolidColorBrush x:Key="AccentCtaBrush" Color="#7E22CE"/>
   <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#7E22CE"/>
   <SolidColorBrush x:Key="HoverBrush" Color="#352052"/>
   <SolidColorBrush x:Key="SelectedBrush" Color="#3B1B60"/>

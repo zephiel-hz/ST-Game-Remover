@@ -57,21 +57,21 @@ namespace SteamPluginManager.UI.Dialogs
                 Title = "Replace Lua & Manifest Files";
                 HeaderTitleText.Text = "Replace Lua & Manifest Files";
                 HeaderSubtitleText.Text = "Delete all files in the AppID folder, then upload the selected files";
-                HeaderIcon.Text = "🔄";
-                SourceSectionTitleText.Text = "REPLACEMENT SOURCE:";
+                HeaderIcon.Text = "\uE895";
+                SourceSectionTitleText.Text = "Replacement Source";
                 OperationNoticePanel.Background = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(38, 13, 18));
                 OperationNoticePanel.BorderBrush = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(220, 38, 38));
-                OperationNoticeIcon.Text = "⚠️";
+                OperationNoticeIcon.Text = "\uE7BA";
                 OperationNoticeIcon.Foreground = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(248, 113, 113));
-                OperationNoticeTitleText.Text = "WARNING: PERMANENT CLOUD REPLACEMENT";
+                OperationNoticeTitleText.Text = "Permanent Cloud Replacement";
                 OperationNoticeTitleText.Foreground = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(248, 113, 113));
                 WarningDetailText.Foreground = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(252, 165, 165));
-                ExecuteReplaceButton.Content = "EXECUTE REPLACE (DELETE & UPLOAD)";
+                ExecuteReplaceButton.Content = "Replace & Upload";
                 ExecuteReplaceButton.Style = (Style)FindResource("DialogDangerExecuteBtn");
             }
             else
@@ -79,18 +79,18 @@ namespace SteamPluginManager.UI.Dialogs
                 Title = "Upload Lua & Manifest Files";
                 HeaderTitleText.Text = "Upload Lua & Manifest Files";
                 HeaderSubtitleText.Text = "Upload files to the AppID folder without deleting existing cloud files";
-                HeaderIcon.Text = "↑";
-                SourceSectionTitleText.Text = "UPLOAD SOURCE:";
+                HeaderIcon.Text = "\uE898";
+                SourceSectionTitleText.Text = "Upload Source";
                 OperationNoticePanel.Background = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(12, 26, 46));
                 OperationNoticePanel.BorderBrush = (System.Windows.Media.Brush)FindResource("AccentCyanBrush");
-                OperationNoticeIcon.Text = "i";
+                OperationNoticeIcon.Text = "\uE946";
                 OperationNoticeIcon.Foreground = (System.Windows.Media.Brush)FindResource("AccentCyanBrush");
-                OperationNoticeTitleText.Text = "UPLOAD WITHOUT DELETING EXISTING FILES";
+                OperationNoticeTitleText.Text = "Upload Without Deleting Existing Files";
                 OperationNoticeTitleText.Foreground = (System.Windows.Media.Brush)FindResource("AccentCyanBrush");
                 WarningDetailText.Foreground = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(186, 230, 253));
-                ExecuteReplaceButton.Content = "UPLOAD FILES";
+                ExecuteReplaceButton.Content = "Upload Files";
                 ExecuteReplaceButton.Style = (Style)FindResource("DialogPrimaryBtn");
             }
 
@@ -118,6 +118,15 @@ namespace SteamPluginManager.UI.Dialogs
                 WarningDetailText.Text = TargetAppId > 0
                     ? $"Selected files will be uploaded to Supabase Storage folder '{TargetAppId}/' and the game catalog will be updated. Existing cloud files will not be deleted."
                     : "Selected files will be uploaded to the AppID folder and the game catalog will be updated. Existing cloud files will not be deleted.";
+            }
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseButton_Click(sender, e);
             }
         }
 
@@ -222,18 +231,18 @@ namespace SteamPluginManager.UI.Dialogs
 
                 if (files.Count > 0)
                 {
-                    CloudStatusText.Text = $"☁️ Cloud: {files.Count} existing files in {appId}/";
+                    CloudStatusText.Text = $"Cloud: {files.Count} files in {appId}/";
                 }
                 else
                 {
-                    CloudStatusText.Text = $"☁️ Cloud: Folder {appId}/ is empty";
+                    CloudStatusText.Text = $"Cloud: {appId}/ is empty";
                 }
             }
             catch (Exception ex)
             {
                 if (CloudStatusText != null)
                 {
-                    CloudStatusText.Text = $"☁️ Cloud query error: {ex.Message}";
+                    CloudStatusText.Text = $"Cloud query error: {ex.Message}";
                 }
             }
         }
@@ -492,12 +501,12 @@ namespace SteamPluginManager.UI.Dialogs
 
             if (StagedFilesCounterText != null)
             {
-                StagedFilesCounterText.Text = $"({_stagedFiles.Count} files)";
+                StagedFilesCounterText.Text = $"{_stagedFiles.Count} {(_stagedFiles.Count == 1 ? "file" : "files")}";
             }
             long totalBytes = _stagedFiles.Sum(f => f.FileSizeBytes);
             if (TotalStagedSizeText != null)
             {
-                TotalStagedSizeText.Text = $"Total upload payload: {SupabaseStorageService.FormatSize(totalBytes)}";
+                TotalStagedSizeText.Text = $"Total payload: {SupabaseStorageService.FormatSize(totalBytes)}";
             }
         }
 
