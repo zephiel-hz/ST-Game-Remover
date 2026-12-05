@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Text.Json;
+using SteamPluginManager.Services.Security;
 
 namespace SteamPluginManager
 {
@@ -179,23 +180,22 @@ namespace SteamPluginManager
         {
             try
             {
-                var url = $"{SUPABASE_URL}/rest/v1/hzmanifest_files?id=eq.{recordId}";
-                var data = new { name, description, genre };
-                var json = JsonSerializer.Serialize(data);
+                await SteamPluginManager.Services.API.EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "patch-manifest-record",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        recordId,
+                        name,
+                        description,
+                        genre
+                    },
+                    requireAdminSecret: true);
 
-                var request = new HttpRequestMessage(HttpMethod.Patch, url)
-                {
-                    Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
-                };
-                request.Headers.Add("apikey", SERVICE_ROLE_KEY);
-
-                var response = await _client.SendAsync(request);
-                Console.WriteLine($"  [PATCH] ID {recordId}: Status {(int)response.StatusCode}");
-                if (response.IsSuccessStatusCode)
-                {
-                    InvalidateCache();
-                }
-                return response.IsSuccessStatusCode;
+                Console.WriteLine($"  [PATCH] ID {recordId}: Status OK");
+                InvalidateCache();
+                return true;
             }
             catch (Exception ex)
             {

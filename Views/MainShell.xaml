@@ -77,40 +77,78 @@
             </Setter>
         </Style>
 
-        <Style x:Key="HeaderToggleSwitchStyle" TargetType="CheckBox">
-            <Setter Property="Width" Value="34"/>
-            <Setter Property="Height" Value="20"/>
+        <Style x:Key="ModeSegmentFocusVisual">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-2"
+                                CornerRadius="7"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="1.5"
+                                SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModeSegmentButtonStyle" TargetType="RadioButton">
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Padding" Value="11,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ModeSegmentFocusVisual}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <Grid VerticalAlignment="Center">
-                            <Border x:Name="Track"
-                                    CornerRadius="10"
-                                    Background="{DynamicResource ButtonBackgroundBrush}"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"/>
-                            <Border x:Name="Thumb"
-                                    Width="14"
-                                    Height="14"
-                                    CornerRadius="7"
-                                    Background="{DynamicResource MutedForegroundBrush}"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Margin="2,0,0,0"/>
-                        </Grid>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                            </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="Thumb" Property="Background" Value="White"/>
-                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <Style x:Key="HeaderPodStyle" TargetType="Border">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
@@ -122,12 +160,12 @@
         -->
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="54"/>
+                <RowDefinition Height="52"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Top-Bar Navigation Header (Reference Layout) -->
+            <!-- Top-Bar Navigation Header -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="{DynamicResource HeaderBackgroundBrush}"
@@ -136,86 +174,111 @@
                     CornerRadius="12,12,0,0"
                     wc:WindowChrome.IsHitTestVisibleInChrome="True"
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                <Grid Margin="16,0">
+                <Grid Margin="16,0,12,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/> <!-- App Brand -->
-                        <ColumnDefinition Width="*"/>    <!-- Centered Top Navigation Tabs -->
+                        <ColumnDefinition Width="Auto"/> <!-- App Brand & Active Page Title -->
+                        <ColumnDefinition Width="*"/>    <!-- Centered Mode Switcher + Drag Region -->
                         <ColumnDefinition Width="Auto"/> <!-- Quick Status & Window Controls -->
                     </Grid.ColumnDefinitions>
 
-                    <!-- App Brand Section -->
+                    <!-- App Brand, Workspace Mode Switcher & Active Page Context -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="26" Height="26" CornerRadius="6" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True">
-                            <Image x:Name="MainShellLogoImage" Source="/Config/SGR.ico" Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border Width="26" Height="26" CornerRadius="6" Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True">
+                            <Image x:Name="MainShellLogoImage" Source="/Config/SGR.ico" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Margin="9,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="TitleText" Text="HZ Lua Manager" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
-                            <Border Background="{DynamicResource ButtonBackgroundBrush}" 
-                                    BorderBrush="{DynamicResource BorderBrush}" 
-                                    BorderThickness="1" 
-                                    CornerRadius="5" 
-                                    Padding="5,1" 
-                                    Margin="8,0,0,0" 
-                                    VerticalAlignment="Center">
-                                <TextBlock x:Name="VersionBadgeText" Text="v3.0.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
-                            </Border>
+
+                        <!-- Docked Workspace Switcher beside brand mark (Visible only when device has an active token) -->
+                        <Border x:Name="WorkspaceSwitcherBorder"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource BackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Padding="2"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <RadioButton x:Name="LuaModeRadioButton"
+                                             GroupName="AppModeGroup"
+                                             Style="{StaticResource ModeSegmentButtonStyle}"
+                                             AutomationProperties.Name="Switch to HZ Lua Manager"
+                                             ToolTip="HZ Lua Manager workspace"
+                                             IsChecked="True"
+                                             Checked="AppModeRadio_Checked">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE74C;" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="HZ Lua Manager" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="RecompModeRadioButton"
+                                             GroupName="AppModeGroup"
+                                             Style="{StaticResource ModeSegmentButtonStyle}"
+                                             AutomationProperties.Name="Switch to HZ Recomp"
+                                             ToolTip="HZ Recomp workspace"
+                                             Margin="2,0,0,0"
+                                             Checked="AppModeRadio_Checked">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="HZ Recomp" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </RadioButton>
+                            </StackPanel>
+                        </Border>
+
+                        <Rectangle Width="1" Height="14" Fill="{DynamicResource BorderBrush}" Margin="12,0,12,0" VerticalAlignment="Center"/>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="TitleText" Text="Dashboard" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="VersionBadgeText" Text="v3.0.0" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource MutedForegroundBrush}" Margin="7,1,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Center: Clean Drag Region -->
-                    <Grid Grid.Column="1" Background="Transparent"/>
+                    <!-- Center: Unobstructed Window Drag Strip -->
+                    <Border Grid.Column="1" Background="Transparent"/>
 
                     <!-- Right: Quick Status Deck & Controls -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- Steam Engine Status Pill -->
                         <Border x:Name="SteamStatusPod"
-                                Background="{DynamicResource CardBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="8,4"
-                                Margin="0,0,8,0"
-                                Cursor="Hand"
+                                Style="{StaticResource HeaderPodStyle}"
+                                Margin="0,0,6,0"
                                 ToolTip="Click to Restart / Launch Steam"
                                 MouseLeftButtonDown="SteamStatusPod_Click">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="SteamStatusDot" Width="6" Height="6" Fill="#9CA3AF" Margin="0,0,5,0"/>
-                                <TextBlock x:Name="SteamStatusText" Text="Steam Inactive" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                <TextBlock Text=" ↺" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,0"/>
+                                <Ellipse x:Name="SteamStatusDot" Width="6" Height="6" Fill="#9CA3AF" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="SteamStatusText" Text="Steam Inactive" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="9.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="6,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
 
                         <!-- Community Chat shortcut -->
                         <Border x:Name="CommunityChatPod"
-                                Background="{DynamicResource CardBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="8,4"
-                                Margin="0,0,8,0"
-                                Cursor="Hand"
+                                Style="{StaticResource HeaderPodStyle}"
+                                Margin="0,0,6,0"
                                 ToolTip="Open Community Chat"
                                 Visibility="Collapsed"
                                 MouseLeftButtonDown="CommunityChatPod_MouseLeftButtonDown">
-                            <Grid>
+                            <Grid VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="&#xE8BD;"
                                                FontFamily="Segoe MDL2 Assets"
-                                               FontSize="13"
+                                               FontSize="12"
                                                Foreground="{DynamicResource AccentBrush}"
-                                               Margin="0,0,6,0"/>
-                                    <TextBlock Text="Community Chat"
+                                               Margin="0,0,6,0"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="Chat"
                                                FontSize="11"
                                                FontWeight="SemiBold"
-                                               Foreground="{DynamicResource ForegroundBrush}"/>
+                                               Foreground="{DynamicResource ForegroundBrush}"
+                                               VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <Border x:Name="UnreadMentionBadge"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Top"
-                                        Margin="0,-10,-12,0"
+                                        Margin="0,-8,-10,0"
                                         Background="#EF4444"
-                                        CornerRadius="9"
-                                        Padding="5,1"
+                                        CornerRadius="8"
+                                        Padding="4,1"
                                         Visibility="Collapsed">
                                     <TextBlock x:Name="UnreadMentionCountText"
                                                FontSize="9"
@@ -227,47 +290,48 @@
 
                         <!-- User Profile Pill (Visible only if device has an active token) -->
                         <Border x:Name="HeaderProfilePill"
-                                Background="{DynamicResource CardBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="5,3"
-                                Margin="0,0,10,0"
-                                Cursor="Hand"
+                                Style="{StaticResource HeaderPodStyle}"
+                                Padding="6,0,9,0"
+                                Margin="0,0,8,0"
                                 ToolTip="Click to edit profile"
                                 Visibility="Collapsed"
                                 MouseLeftButtonDown="HeaderProfilePill_Click">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Width="20" Height="20" CornerRadius="10" Background="{DynamicResource AccentBrush}" Margin="0,0,6,0" ClipToBounds="True">
+                                <Border Width="18" Height="18" CornerRadius="9" Background="{DynamicResource AccentBrush}" Margin="0,0,6,0" ClipToBounds="True">
                                     <Grid>
-                                        <TextBlock x:Name="HeaderAvatarText" Text="H" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="HeaderAvatarText" Text="H" FontSize="9.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         <Image x:Name="HeaderAvatarImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed">
                                             <Image.Clip>
-                                                <EllipseGeometry Center="10,10" RadiusX="10" RadiusY="10"/>
+                                                <EllipseGeometry Center="9,9" RadiusX="9" RadiusY="9"/>
                                             </Image.Clip>
                                         </Image>
                                     </Grid>
                                 </Border>
-                                <TextBlock x:Name="HeaderProfileName" Text="User" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                <TextBlock x:Name="HeaderProfileName" Text="User" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
 
                         <!-- Preserved Controls for Code-behind (Hidden from Topbar to keep clean) -->
                         <StackPanel Visibility="Collapsed">
                             <CheckBox x:Name="HeaderUnlockerToggle"
-                                      Style="{StaticResource HeaderToggleSwitchStyle}"
                                       Checked="HeaderUnlockerToggle_Checked"
                                       Unchecked="HeaderUnlockerToggle_Unchecked"/>
                             <Button x:Name="HeaderThemeBtn" Click="HeaderThemeBtn_Click"/>
                         </StackPanel>
 
                         <!-- Divider -->
-                        <Rectangle Width="1" Height="16" Fill="{DynamicResource BorderBrush}" Margin="0,0,6,0"/>
+                        <Rectangle Width="1" Height="16" Fill="{DynamicResource BorderBrush}" Margin="2,0,6,0"/>
 
                         <!-- Window Controls -->
-                        <Button x:Name="MinimizeBtn" Style="{StaticResource WindowButton}" Click="MinimizeButton_Click" Content="—" ToolTip="Minimize"/>
-                        <Button x:Name="MaximizeBtn" Style="{StaticResource WindowButton}" Click="MaximizeButton_Click" Content="▢" ToolTip="Maximize"/>
-                        <Button x:Name="CloseBtn" Style="{StaticResource CloseWindowButton}" Click="CloseButton_Click" Content="✕" ToolTip="Close"/>
+                        <Button x:Name="MinimizeBtn" Style="{StaticResource WindowButton}" Click="MinimizeButton_Click" ToolTip="Minimize">
+                            <TextBlock Text="&#xE921;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                        </Button>
+                        <Button x:Name="MaximizeBtn" Style="{StaticResource WindowButton}" Click="MaximizeButton_Click" ToolTip="Maximize">
+                            <TextBlock Text="&#xE922;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                        </Button>
+                        <Button x:Name="CloseBtn" Style="{StaticResource CloseWindowButton}" Click="CloseButton_Click" ToolTip="Close">
+                            <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -364,17 +428,17 @@
                                     <Button x:Name="InspectorMaximizeBtn"
                                             Style="{StaticResource WindowButton}"
                                             Width="30" Height="26"
-                                            Content="⛶"
-                                            FontSize="11"
                                             ToolTip="Toggle Full Screen View"
-                                            Click="InspectorMaximizeBtn_Click"/>
+                                            Click="InspectorMaximizeBtn_Click">
+                                        <TextBlock Text="&#xE740;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
+                                    </Button>
                                     <Button x:Name="InspectorCloseBtn"
                                             Style="{StaticResource WindowButton}"
                                             Width="30" Height="26"
-                                            Content="✕"
-                                            FontSize="11"
                                             ToolTip="Close Inspector (Esc)"
-                                            Click="InspectorCloseBtn_Click"/>
+                                            Click="InspectorCloseBtn_Click">
+                                        <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                                    </Button>
                                 </StackPanel>
                             </Grid>
                         </Border>

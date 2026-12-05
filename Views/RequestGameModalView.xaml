@@ -367,7 +367,7 @@
                         </TextBlock>
                         <TextBlock Grid.Column="1"
                                    x:Name="RequestProgressText"
-                                   Text="Searching ManifestHub..."
+                                   Text="Searching Game Source..."
                                    FontSize="11.5"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource AccentBrush}"

@@ -1282,13 +1282,8 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (!File.Exists(filePath)) return;
-                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                bitmap.BeginInit();
-                bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
-                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bitmap.EndInit();
-                bitmap.Freeze();
+                var bitmap = SharedHttpClient.LoadFrozenBitmap(filePath);
+                if (bitmap == null) return;
 
                 Dispatcher.InvokeAsync(() =>
                 {

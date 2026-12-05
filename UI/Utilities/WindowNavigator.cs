@@ -19,6 +19,11 @@ namespace SteamPluginManager
             }
         }
 
+        public static void NavigateToMods()
+        {
+            _mainShellInstance?.NavigateToMods();
+        }
+
         public static void NavigateToOnlineFixWithSort(string sortOrder)
         {
             if (_mainShellInstance != null)
@@ -109,6 +114,11 @@ namespace SteamPluginManager
         public static void NavigateToSaweria()
         {
             _mainShellInstance?.NavigateToSaweria();
+        }
+
+        public static void NavigateToRecompSection(string section)
+        {
+            _mainShellInstance?.NavigateToRecompSection(section);
         }
 
         public static void ToggleCommunityChat()

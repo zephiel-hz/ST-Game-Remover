@@ -466,108 +466,61 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                string imagesDir = Path.Combine(CacheManager.CacheDirectory, "Images");
-                Directory.CreateDirectory(imagesDir);
+                string thumbnailCacheFolder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "SteamPluginManager",
+                    "ThumbnailCache");
+                Directory.CreateDirectory(thumbnailCacheFolder);
 
-                string heroLocalPath = Path.Combine(imagesDir, $"{_game.AppId}_hero.jpg");
-                string headerLocalPath = Path.Combine(imagesDir, $"{_game.AppId}.jpg");
+                var (cachedHero, _) = SharedHttpClient.TryGetCachedHeroAndLogoPaths(
+                    _game.AppId,
+                    thumbnailCacheFolder,
+                    _game.ParentAppId);
 
-                string? parentHeroLocalPath = _game.ParentAppId.HasValue
-                    ? Path.Combine(imagesDir, $"{_game.ParentAppId.Value}_hero.jpg")
-                    : null;
-                string? parentHeaderLocalPath = _game.ParentAppId.HasValue
-                    ? Path.Combine(imagesDir, $"{_game.ParentAppId.Value}.jpg")
-                    : null;
+                if (cachedHero != null)
+                {
+                    SetHeroImageFromFile(cachedHero);
+                }
+                else
+                {
+                    string legacyImagesDir = Path.Combine(CacheManager.CacheDirectory, "Images");
+                    var (legacyHero, _) = SharedHttpClient.TryGetCachedHeroAndLogoPaths(
+                        _game.AppId,
+                        legacyImagesDir,
+                        _game.ParentAppId);
 
-                // 1. INSTANT LOCAL CACHE DISPLAY (0ms, no network delay, prevents black screen)
-                bool displayedFromCache = false;
-                if (File.Exists(heroLocalPath) && new FileInfo(heroLocalPath).Length > 0)
-                {
-                    SetHeroImageFromFile(heroLocalPath);
-                    displayedFromCache = true;
-                }
-                else if (!string.IsNullOrWhiteSpace(_game.ScreenshotUrl) && File.Exists(_game.ScreenshotUrl) && new FileInfo(_game.ScreenshotUrl).Length > 0)
-                {
-                    SetHeroImageFromFile(_game.ScreenshotUrl);
-                    displayedFromCache = true;
-                }
-                else if (File.Exists(headerLocalPath) && new FileInfo(headerLocalPath).Length > 0)
-                {
-                    SetHeroImageFromFile(headerLocalPath);
-                    displayedFromCache = true;
-                }
-                else if (parentHeroLocalPath != null && File.Exists(parentHeroLocalPath) && new FileInfo(parentHeroLocalPath).Length > 0)
-                {
-                    SetHeroImageFromFile(parentHeroLocalPath);
-                    displayedFromCache = true;
-                }
-                else if (parentHeaderLocalPath != null && File.Exists(parentHeaderLocalPath) && new FileInfo(parentHeaderLocalPath).Length > 0)
-                {
-                    SetHeroImageFromFile(parentHeaderLocalPath);
-                    displayedFromCache = true;
+                    if (legacyHero != null)
+                    {
+                        SetHeroImageFromFile(legacyHero);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(_game.ScreenshotUrl) && File.Exists(_game.ScreenshotUrl))
+                    {
+                        SetHeroImageFromFile(_game.ScreenshotUrl);
+                    }
                 }
 
-                // If high-resolution hero art is already on disk, we are 100% done!
-                if (File.Exists(heroLocalPath) && new FileInfo(heroLocalPath).Length > 0)
+                string expectedHighResHero = Path.Combine(thumbnailCacheFolder, $"{_game.AppId}_hero_detail.jpg");
+                if (string.Equals(cachedHero, expectedHighResHero, StringComparison.OrdinalIgnoreCase))
                 {
                     Logger.Log($"[GameLibraryDetailView] Using cached hero artwork for '{_game.Name}' ({_game.AppId})");
                     return;
                 }
 
-                // 2. ASYNC BACKGROUND FETCH & LOCAL DISK PERSISTENCE
-                string heroCdnUrl = $"https://steamcdn-a.akamaihd.net/steam/apps/{_game.AppId}/library_hero.jpg";
-                string fallbackUrl = !string.IsNullOrWhiteSpace(_game.ScreenshotUrl) && _game.ScreenshotUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                    ? _game.ScreenshotUrl
-                    : $"https://cdn.cloudflare.steamstatic.com/steam/apps/{_game.AppId}/header.jpg";
-
+                int targetAppId = _game.AppId;
+                int? parentAppId = _game.ParentAppId;
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        // A. Try fetching library_hero.jpg
-                        using var response = await _httpClient.GetAsync(heroCdnUrl);
-                        if (response.IsSuccessStatusCode)
-                        {
-                            var bytes = await response.Content.ReadAsByteArrayAsync();
-                            if (bytes.Length > 0)
-                            {
-                                await File.WriteAllBytesAsync(heroLocalPath, bytes);
-                                Dispatcher.Invoke(() => SetHeroImageFromFile(heroLocalPath));
-                                Logger.Log($"[GameLibraryDetailView] Downloaded & cached hero artwork for '{_game.Name}' ({_game.AppId})");
-                                return;
-                            }
-                        }
+                        var (heroPath, _) = await SharedHttpClient.EnsureHeroAndLogoCachedAsync(
+                            targetAppId,
+                            thumbnailCacheFolder,
+                            parentAppId).ConfigureAwait(false);
 
-                        // B. If hero not found (e.g. 404), check if parent has hero
-                        if (_game.ParentAppId.HasValue)
+                        if (!string.IsNullOrEmpty(heroPath) && !string.Equals(heroPath, cachedHero, StringComparison.OrdinalIgnoreCase))
                         {
-                            string parentHeroUrl = $"https://steamcdn-a.akamaihd.net/steam/apps/{_game.ParentAppId.Value}/library_hero.jpg";
-                            using var parentResp = await _httpClient.GetAsync(parentHeroUrl);
-                            if (parentResp.IsSuccessStatusCode)
-                            {
-                                var bytes = await parentResp.Content.ReadAsByteArrayAsync();
-                                if (bytes.Length > 0 && parentHeroLocalPath != null)
-                                {
-                                    await File.WriteAllBytesAsync(parentHeroLocalPath, bytes);
-                                    Dispatcher.Invoke(() => SetHeroImageFromFile(parentHeroLocalPath));
-                                    return;
-                                }
-                            }
-                        }
-
-                        // C. Fallback to header.jpg if no local image is displayed yet
-                        if (!displayedFromCache && !File.Exists(headerLocalPath))
-                        {
-                            using var fbResp = await _httpClient.GetAsync(fallbackUrl);
-                            if (fbResp.IsSuccessStatusCode)
-                            {
-                                var bytes = await fbResp.Content.ReadAsByteArrayAsync();
-                                if (bytes.Length > 0)
-                                {
-                                    await File.WriteAllBytesAsync(headerLocalPath, bytes);
-                                    Dispatcher.Invoke(() => SetHeroImageFromFile(headerLocalPath));
-                                }
-                            }
+                            Dispatcher.Invoke(() => SetHeroImageFromFile(heroPath));
+                            Logger.Log($"[GameLibraryDetailView] Downloaded & cached hero artwork for '{_game.Name}' ({targetAppId})");
                         }
                     }
                     catch (Exception ex)
@@ -586,14 +539,9 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (!File.Exists(filePath)) return;
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.UriSource = new Uri(filePath, UriKind.Absolute);
-                bmp.EndInit();
-                bmp.Freeze();
-                BackgroundHeroImage.Source = bmp;
+                var bmp = SharedHttpClient.LoadFrozenBitmap(filePath);
+                if (bmp != null)
+                    BackgroundHeroImage.Source = bmp;
             }
             catch (Exception ex)
             {

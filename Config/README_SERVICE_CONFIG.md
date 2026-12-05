@@ -1,17 +1,17 @@
 # Service Configuration
 
-Konfigurasi Supabase dan Cloudflare R2 sekarang dipusatkan di file:
+Konfigurasi publik aplikasi desktop disimpan di:
 
-- Config/service-config.json
+- `Config/service-config.public.json` (hanya berisi `Supabase.Url`, `Supabase.AnonKey`, dan `Supabase.StorageBucketName`, ikut disalin ke folder output build/publish).
 
-## Cara mengubah konfigurasi
+## Kredensial Rahasia (Server Only)
 
-Edit file tersebut sesuai kebutuhan:
+Seluruh kredensial sensitif **tidak boleh** dimasukkan ke `Config/service-config.public.json` atau disalin ke folder build/publish:
 
-- Supabase: Url, StorageUrl, AnonKey, ServiceRoleKey, StorageBucketName
-- Cloudflare R2: Endpoint, AccessKey, SecretKey, Bucket
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `ADMIN_API_SECRET`
+- `R2_ENDPOINT`, `R2_ACCESS_KEY`, `R2_SECRET_KEY`, `R2_BUCKET`
+- `ONLINEFIX_R2_ENDPOINT`, `ONLINEFIX_R2_ACCESS_KEY`, `ONLINEFIX_R2_SECRET_KEY`, `ONLINEFIX_R2_BUCKET`
+- `DISCORD_GAME_REQUEST_WEBHOOK_URL`, `DISCORD_BUG_REPORT_WEBHOOK_URL`
 
-## Catatan
-
-- Jika mengubah file konfigurasi saat aplikasi sedang berjalan, panggil `ServiceConfiguration.Reload()` agar nilai terbaru terbaca.
-- Jangan commit kredensial sensitif ke repo publik.
+Semua nilai tersebut wajib dikonfigurasi melalui **Supabase Edge Function Secrets** (`supabase secrets set`).

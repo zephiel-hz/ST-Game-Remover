@@ -18,6 +18,7 @@ namespace SteamPluginManager.Services.API
         public bool IsDenuvo { get; init; }
         public string Source { get; init; } = string.Empty;
         public bool NotFound { get; init; }
+        public string? CredentialWarning { get; init; }
         public List<DownloadedGameFile> Files { get; init; } = new();
     }
 
@@ -89,6 +90,17 @@ namespace SteamPluginManager.Services.API
                     throw new RequestSourceCredentialException("lua.tools cookie");
             }
 
+            string? credentialWarning = response.Headers.TryGetValues("X-Lua-Tools-Cookie-Alert", out var alertHeaders)
+                ? alertHeaders.FirstOrDefault()
+                : null;
+            string? sourceDebug = response.Headers.TryGetValues("X-Request-Source-Debug", out var debugHeaders)
+                ? debugHeaders.FirstOrDefault()
+                : null;
+            if (!string.IsNullOrWhiteSpace(sourceDebug))
+                Logger.Log($"[RequestSourceService] AppID {appId}: {sourceDebug}");
+            if (!string.IsNullOrWhiteSpace(credentialWarning))
+                Logger.Log($"[RequestSourceService] AppID {appId} cookie alert: {credentialWarning}");
+
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 var content = await response.Content.ReadAsStringAsync();
@@ -102,7 +114,8 @@ namespace SteamPluginManager.Services.API
                 return new RequestSourceDownloadResult
                 {
                     NotFound = true,
-                    Source = error?.Source ?? "request source"
+                    Source = error?.Source ?? "request source",
+                    CredentialWarning = credentialWarning
                 };
             }
 
@@ -167,6 +180,7 @@ namespace SteamPluginManager.Services.API
             {
                 IsDenuvo = isDenuvo,
                 Source = source,
+                CredentialWarning = credentialWarning,
                 Files = files
             };
         }
@@ -401,17 +415,7 @@ namespace SteamPluginManager.Services.API
 
         private static async Task<string> SendAsync<TBody>(TBody body)
         {
-            var json = JsonSerializer.Serialize(body);
-            using var request = RequestSourceService.CreateFunctionRequest(FunctionName, json);
-            using var response = await SharedHttpClient.Instance.SendAsync(request);
-            var content = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new HttpRequestException(
-                    $"Request source credential operation failed (HTTP {(int)response.StatusCode}).");
-            }
-
-            return content;
+            return await EdgeFunctionClient.PostJsonAsync(FunctionName, body!, requireAdminSecret: true);
         }
     }
 }

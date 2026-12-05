@@ -8,15 +8,18 @@ namespace SteamPluginManager.Services.Security
     {
         public const int SaltSize = 16;
 
+        private const string PortableLocalContainerKey = "HZ-LuaManager-LocalBackup-v1";
+
         public static string GetBackupPassword()
         {
             var password = Environment.GetEnvironmentVariable("SPM_BACKUP_PASSWORD");
-            if (string.IsNullOrWhiteSpace(password))
+            if (!string.IsNullOrWhiteSpace(password))
             {
-                throw new InvalidOperationException("Environment variable 'SPM_BACKUP_PASSWORD' is not set.");
+                return password;
             }
 
-            return password;
+            // Portable local backup container key so .hzbak works without .env and across Windows reinstalls.
+            return PortableLocalContainerKey;
         }
 
         public static void EncryptStream(Stream inStream, string outputFile)

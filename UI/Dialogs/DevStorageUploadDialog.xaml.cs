@@ -201,11 +201,41 @@ namespace SteamPluginManager.UI.Dialogs
 
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)
-
         {
-
             CloseButton_Click(sender, e);
+        }
 
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                CloseButton_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+        }
+
+        private void ArchiveDropZone_DragOver(object sender, DragEventArgs e)
+        {
+            if (_isUploading || !e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+
+        private void ArchiveDropZone_Drop(object sender, DragEventArgs e)
+        {
+            if (_isUploading || !e.Data.GetDataPresent(DataFormats.FileDrop))
+                return;
+
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            {
+                ApplySelectedLocalFile(files[0]);
+            }
         }
 
 
@@ -341,63 +371,45 @@ namespace SteamPluginManager.UI.Dialogs
 
 
                 if (dialog.ShowDialog(this) == true)
-
                 {
-
-                    _selectedFilePath = dialog.FileName;
-
-                    var fileInfo = new FileInfo(_selectedFilePath);
-
-                    _selectedFileSize = fileInfo.Length;
-
-
-
-                    LocalFilePathTextBox.Text = _selectedFilePath;
-
-                    LocalFileNameText.Text = fileInfo.Name;
-
-                    LocalFileSizeBadge.Text = $"Size: {FormatFileSize(_selectedFileSize)}";
-
-                    LocalFileInfoPanel.Visibility = Visibility.Visible;
-
-
-
-                    if (TargetGameBypassRadio.IsChecked == true)
-
-                    {
-
-                        AutoDetectCategoryFromFileName(fileInfo.Name);
-
-                        string cat = GetSelectedCategory();
-
-                        RemoteKeyTextBox.Text = $"gamebypass/{cat}/{fileInfo.Name}";
-
-                    }
-
-                    else
-
-                    {
-
-                        RemoteKeyTextBox.Text = $"onlinefix/{fileInfo.Name}";
-
-                    }
-
-
-
-                    ValidateForm();
-
+                    ApplySelectedLocalFile(dialog.FileName);
                 }
-
             }
-
             catch (Exception ex)
-
             {
-
                 ErrorNoticeText.Text = $"Error selecting file: {ex.Message}";
+            }
+        }
 
+        private void ApplySelectedLocalFile(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            {
+                ErrorNoticeText.Text = "Selected file does not exist.";
+                return;
             }
 
+            _selectedFilePath = filePath;
+            var fileInfo = new FileInfo(_selectedFilePath);
+            _selectedFileSize = fileInfo.Length;
+
+            LocalFilePathTextBox.Text = _selectedFilePath;
+            LocalFileNameText.Text = fileInfo.Name;
+            LocalFileSizeBadge.Text = $"Size: {FormatFileSize(_selectedFileSize)}";
+            LocalFileInfoPanel.Visibility = Visibility.Visible;
+
+            if (TargetGameBypassRadio.IsChecked == true)
+            {
+                AutoDetectCategoryFromFileName(fileInfo.Name);
+                string cat = GetSelectedCategory();
+                RemoteKeyTextBox.Text = $"gamebypass/{cat}/{fileInfo.Name}";
+            }
+            else
+            {
+                RemoteKeyTextBox.Text = $"onlinefix/{fileInfo.Name}";
+            }
+
+            ValidateForm();
         }
 
 
@@ -745,17 +757,12 @@ namespace SteamPluginManager.UI.Dialogs
 
 
             _isUploading = true;
-
             UploadNowButton.IsEnabled = false;
-
+            BrowseLocalFileButton.IsEnabled = false;
             LocalFilePathTextBox.IsEnabled = false;
-
             RemoteKeyTextBox.IsEnabled = false;
-
             TargetGameBypassRadio.IsEnabled = false;
-
             TargetOnlineFixRadio.IsEnabled = false;
-
             if (CategoryComboBox != null) CategoryComboBox.IsEnabled = false;
 
 
@@ -883,19 +890,13 @@ namespace SteamPluginManager.UI.Dialogs
 
 
                 _isUploading = false;
-
                 UploadProgressPanel.Visibility = Visibility.Collapsed;
-
+                BrowseLocalFileButton.IsEnabled = true;
                 LocalFilePathTextBox.IsEnabled = true;
-
                 RemoteKeyTextBox.IsEnabled = true;
-
                 TargetGameBypassRadio.IsEnabled = true;
-
                 TargetOnlineFixRadio.IsEnabled = true;
-
                 if (CategoryComboBox != null) CategoryComboBox.IsEnabled = true;
-
                 ValidateForm();
 
             }

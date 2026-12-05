@@ -12,10 +12,10 @@
     <ApplicationManifest>Config\app.manifest</ApplicationManifest>
     <ApplicationIcon>Config\SGR.ico</ApplicationIcon>
     <!-- Version info -->
-    <Version>3.2.0</Version>
-    <AssemblyVersion>3.2.0.0</AssemblyVersion>
-    <FileVersion>3.2.0.0</FileVersion>
-    <InformationalVersion>3.2.0</InformationalVersion>
+    <Version>3.2.1</Version>
+    <AssemblyVersion>3.2.1.0</AssemblyVersion>
+    <FileVersion>3.2.1.0</FileVersion>
+    <InformationalVersion>3.2.1</InformationalVersion>
     <!-- Disable warnings for missing UI elements in XAML codebehind -->
     <NoWarn>$(NoWarn);CS0246;CS0103;CA2022;CS8603;CS0234</NoWarn>
     <!-- Performance optimizations (compatible with WPF) -->
@@ -35,7 +35,7 @@
     <Content Include="Config\SGR.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <None Include="Config\service-config.json">
+    <None Include="Config\service-config.public.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <Content Include="Config\saweria-logo.png">
@@ -45,6 +45,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Config\SGR_blue.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Config\SGR_cyan.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Config\SGR_green.ico">

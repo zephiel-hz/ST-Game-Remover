@@ -8,6 +8,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using SteamPluginManager.Services.Security;
 
 namespace SteamPluginManager.Services.API
 {
@@ -55,40 +56,32 @@ namespace SteamPluginManager.Services.API
         {
             if (appId <= 0) return (false, 0, "Invalid AppID.");
 
-            var existingFiles = await ListAppIdFilesAsync(appId);
-            if (existingFiles.Count == 0)
+            try
             {
-                return (true, 0, "Folder is already empty.");
+                using var doc = JsonDocument.Parse(
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
+                        {
+                            action = "delete-storage-folder",
+                            deviceId = DeviceIdentifier.GetDeviceId(),
+                            appId,
+                            bucketName = SupabaseConfig.StorageBucketName
+                        },
+                        requireAdminSecret: true));
+
+                int totalDeleted = doc.RootElement.TryGetProperty("deletedCount", out var countEl) && countEl.TryGetInt32(out int parsed)
+                    ? parsed
+                    : 0;
+
+                Logger.Log($"[SupabaseStorageService] Successfully deleted {totalDeleted} old files for AppID {appId}.");
+                return (true, totalDeleted, totalDeleted == 0 ? "Folder is already empty." : $"Successfully deleted {totalDeleted} old files.");
             }
-
-            var storageBucket = SupabaseConfig.StorageBucketName;
-            var deleteObjUrl = $"{SupabaseConfig.SupabaseUrl}/storage/v1/object/{storageBucket}";
-            var client = SharedHttpClient.StorageInstance;
-
-            int totalDeleted = 0;
-            for (int i = 0; i < existingFiles.Count; i += 50)
+            catch (Exception ex)
             {
-                var batch = existingFiles.Skip(i).Take(50).ToList();
-                var delPayload = JsonSerializer.Serialize(new { prefixes = batch });
-                using var delReq = new HttpRequestMessage(HttpMethod.Delete, deleteObjUrl)
-                {
-                    Content = new StringContent(delPayload, Encoding.UTF8, "application/json")
-                };
-                delReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                delReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var resp = await client.SendAsync(delReq);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    string err = await resp.Content.ReadAsStringAsync();
-                    Logger.Log($"[SupabaseStorageService] Failed to delete batch: {err}");
-                    return (false, totalDeleted, $"Failed to delete existing files (HTTP {(int)resp.StatusCode}): {(!string.IsNullOrWhiteSpace(err) ? err : resp.ReasonPhrase)}");
-                }
-                totalDeleted += batch.Count;
+                Logger.Log($"[SupabaseStorageService] Failed to delete folder for AppID {appId}: {ex.Message}");
+                return (false, 0, ex.Message);
             }
-
-            Logger.Log($"[SupabaseStorageService] Successfully deleted {totalDeleted} old files for AppID {appId}.");
-            return (true, totalDeleted, $"Successfully deleted {totalDeleted} old files.");
         }
 
         public static async Task<(bool success, int uploadedCount, long totalBytes, string message)> UploadReplacementFilesAsync(
@@ -98,11 +91,6 @@ namespace SteamPluginManager.Services.API
         {
             if (appId <= 0) return (false, 0, 0, "Invalid AppID.");
             if (files == null || files.Count == 0) return (false, 0, 0, "No files to upload.");
-
-            string supabaseUrl = SupabaseConfig.SupabaseUrl;
-            string serviceKey = SupabaseConfig.SupabaseKey;
-            string bucketName = SupabaseConfig.StorageBucketName;
-            var client = SharedHttpClient.StorageInstance;
 
             long totalBytes = 0;
             int uploadedCount = 0;
@@ -120,38 +108,30 @@ namespace SteamPluginManager.Services.API
                 byte[] fileBytes = await File.ReadAllBytesAsync(file.LocalFilePath);
                 totalBytes += fileBytes.Length;
 
-                string safeFileName = Uri.EscapeDataString(file.FileName);
-                string storagePath = $"{appId}/{file.FileName}";
-                string uploadEndpoint = $"{supabaseUrl}/storage/v1/object/{bucketName}/{appId}/{safeFileName}";
-
-                using var request = new HttpRequestMessage(HttpMethod.Post, uploadEndpoint);
-                request.Headers.Add("apikey", serviceKey);
-                request.Headers.Add("Authorization", $"Bearer {serviceKey}");
-                request.Headers.Add("x-upsert", "true");
-                request.Content = new ByteArrayContent(fileBytes);
-                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-
-                var response = await client.SendAsync(request);
-                if (!response.IsSuccessStatusCode)
+                try
                 {
-                    using var putRequest = new HttpRequestMessage(HttpMethod.Put, uploadEndpoint);
-                    putRequest.Headers.Add("apikey", serviceKey);
-                    putRequest.Headers.Add("Authorization", $"Bearer {serviceKey}");
-                    putRequest.Headers.Add("x-upsert", "true");
-                    putRequest.Content = new ByteArrayContent(fileBytes);
-                    putRequest.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-                    response = await client.SendAsync(putRequest);
-                }
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
+                        {
+                            action = "upload-storage-file",
+                            deviceId = DeviceIdentifier.GetDeviceId(),
+                            appId,
+                            bucketName = SupabaseConfig.StorageBucketName,
+                            fileName = file.FileName,
+                            contentBase64 = Convert.ToBase64String(fileBytes)
+                        },
+                        requireAdminSecret: true,
+                        client: SharedHttpClient.StorageInstance);
 
-                if (!response.IsSuccessStatusCode)
+                    uploadedCount++;
+                    Logger.Log($"[SupabaseStorageService] ✓ Uploaded {appId}/{file.FileName} ({fileBytes.Length} bytes)");
+                }
+                catch (Exception ex)
                 {
-                    string errContent = await response.Content.ReadAsStringAsync();
-                    Logger.Log($"[SupabaseStorageService] Failed to upload {file.FileName}: HTTP {(int)response.StatusCode} - {errContent}");
-                    return (false, uploadedCount, totalBytes, $"Failed to upload '{file.FileName}' (HTTP {(int)response.StatusCode}): {(!string.IsNullOrWhiteSpace(errContent) ? errContent : response.ReasonPhrase)}");
+                    Logger.Log($"[SupabaseStorageService] Failed to upload {file.FileName}: {ex.Message}");
+                    return (false, uploadedCount, totalBytes, $"Failed to upload '{file.FileName}': {ex.Message}");
                 }
-
-                uploadedCount++;
-                Logger.Log($"[SupabaseStorageService] ✓ Uploaded {storagePath} ({fileBytes.Length} bytes)");
             }
 
             return (true, uploadedCount, totalBytes, $"Successfully uploaded {uploadedCount} files.");
@@ -161,41 +141,20 @@ namespace SteamPluginManager.Services.API
         {
             try
             {
-                string supabaseUrl = SupabaseConfig.SupabaseUrl;
-                string serviceKey = SupabaseConfig.SupabaseKey;
-                string bucketName = SupabaseConfig.StorageBucketName;
-                var client = SharedHttpClient.Instance;
+                await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "update-catalog-metadata",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        appId,
+                        bucketName = SupabaseConfig.StorageBucketName,
+                        totalBytes
+                    },
+                    requireAdminSecret: true);
 
-                string formattedSize = FormatSize(totalBytes);
-                var updatePayload = new Dictionary<string, object?>
-                {
-                    ["file_size"] = formattedSize,
-                    ["storage_type"] = "folder",
-                    ["folder_path"] = $"{appId}/",
-                    ["file_name"] = $"{appId}.lua",
-                    ["url"] = $"{supabaseUrl}/storage/v1/object/public/{bucketName}/{appId}/{appId}.lua",
-                    ["created_at"] = DateTime.UtcNow.ToString("o")
-                };
-
-                string updateUrl = $"{supabaseUrl}/rest/v1/hzmanifest_files?app_id=eq.{appId}";
-                using var patchRequest = new HttpRequestMessage(HttpMethod.Patch, updateUrl);
-                patchRequest.Headers.Add("apikey", serviceKey);
-                patchRequest.Headers.Add("Authorization", $"Bearer {serviceKey}");
-                patchRequest.Headers.Add("Prefer", "return=minimal");
-                patchRequest.Content = new StringContent(JsonSerializer.Serialize(updatePayload), Encoding.UTF8, "application/json");
-
-                var resp = await client.SendAsync(patchRequest);
-                if (resp.IsSuccessStatusCode)
-                {
-                    Logger.Log($"[SupabaseStorageService] Updated catalog metadata for AppID {appId}: size={formattedSize}");
-                    return true;
-                }
-                else
-                {
-                    string err = await resp.Content.ReadAsStringAsync();
-                    Logger.Log($"[SupabaseStorageService] Catalog update failed: HTTP {(int)resp.StatusCode} - {err}");
-                    return false;
-                }
+                Logger.Log($"[SupabaseStorageService] Updated catalog metadata for AppID {appId}: size={FormatSize(totalBytes)}");
+                return true;
             }
             catch (Exception ex)
             {

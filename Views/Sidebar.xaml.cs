@@ -104,13 +104,46 @@ namespace SteamPluginManager.Views
 
         private void Settings_Click(object sender, RoutedEventArgs e)
         {
-            // Navigate via WindowNavigator so sidebar can be used anywhere
-            WindowNavigator.NavigateToSettings();
+            if (RecompNavPanel?.Visibility == Visibility.Visible)
+                WindowNavigator.NavigateToRecompSection("settings");
+            else
+                WindowNavigator.NavigateToSettings();
         }
 
         private void Dev_Click(object sender, RoutedEventArgs e)
         {
             WindowNavigator.NavigateToDev();
+        }
+
+        private void RecompHome_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("home");
+        private void RecompDiscover_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("discover");
+        private void RecompComingSoon_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("soon");
+        private void RecompLibrary_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("library");
+        private void RecompDownloads_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("downloads");
+        private void RecompScreenshots_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("screenshots");
+        private void RecompSaves_Click(object sender, RoutedEventArgs e) => WindowNavigator.NavigateToRecompSection("saves");
+
+        public void SetRecompDownloadsBadge(int count)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (RecompDownloadsBadge == null || RecompDownloadsBadgeText == null)
+                    return;
+
+                RecompDownloadsBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                RecompDownloadsBadgeText.Text = count > 99 ? "99+" : count.ToString();
+            });
+        }
+
+        public void SetAppMode(bool isRecompMode)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (LuaManagerNavPanel != null)
+                    LuaManagerNavPanel.Visibility = isRecompMode ? Visibility.Collapsed : Visibility.Visible;
+                if (RecompNavPanel != null)
+                    RecompNavPanel.Visibility = isRecompMode ? Visibility.Visible : Visibility.Collapsed;
+            });
         }
 
         public void SetAdminVisibility(bool isAdmin)
@@ -127,6 +160,11 @@ namespace SteamPluginManager.Views
         private void Library_Click(object sender, RoutedEventArgs e)
         {
             WindowNavigator.NavigateToGameLibrary();
+        }
+
+        private void Mods_Click(object sender, RoutedEventArgs e)
+        {
+            WindowNavigator.NavigateToMods();
         }
 
         private void Tools_Click(object sender, RoutedEventArgs e)
@@ -266,10 +304,18 @@ namespace SteamPluginManager.Views
 
                 Clear(DashboardButton);
                 Clear(LibraryButton);
+                Clear(ModsButton);
                 Clear(ToolsButton);
                 Clear(HZManifestButton);
                 Clear(GameBypassButton);
                 Clear(OnlineFixButton);
+                Clear(RecompHomeButton);
+                Clear(RecompDiscoverButton);
+                Clear(RecompComingSoonButton);
+                Clear(RecompLibraryButton);
+                Clear(RecompDownloadsButton);
+                Clear(RecompScreenshotsButton);
+                Clear(RecompSavesButton);
                 Clear(RestartSteamButton);
                 Clear(SettingsButton);
                 Clear(DevButton);
@@ -287,10 +333,18 @@ namespace SteamPluginManager.Views
                 {
                     "dashboard" => DashboardButton,
                     "library" => LibraryButton,
+                    "mods" => ModsButton,
                     "tools" => ToolsButton,
                     "hzmanifest" => HZManifestButton,
                     "gamebypass" => GameBypassButton,
                     "onlinefix" => OnlineFixButton,
+                    "recomp_home" => RecompHomeButton,
+                    "recomp_discover" => RecompDiscoverButton,
+                    "recomp_soon" => RecompComingSoonButton,
+                    "recomp_library" => RecompLibraryButton,
+                    "recomp_downloads" => RecompDownloadsButton,
+                    "recomp_screenshots" => RecompScreenshotsButton,
+                    "recomp_saves" => RecompSavesButton,
                     "restartsteam" => RestartSteamButton,
                     "settings" => SettingsButton,
                     "dev" => DevButton,

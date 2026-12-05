@@ -9,3 +9,15 @@ verify_jwt = false
 
 [functions.request-game-assets]
 verify_jwt = false
+
+[functions.r2-storage]
+verify_jwt = false
+
+[functions.discord-relay]
+verify_jwt = false
+
+[functions.admin-ops]
+verify_jwt = false
+
+[functions.publish-requested-manifest]
+verify_jwt = false

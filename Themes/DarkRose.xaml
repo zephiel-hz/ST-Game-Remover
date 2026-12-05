@@ -1,0 +1,17 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Dark.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+  <SolidColorBrush x:Key="BackgroundBrush" Color="#0B1017"/>
+  <SolidColorBrush x:Key="AccentBrush" Color="#FDA4AF"/>
+  <SolidColorBrush x:Key="AccentCtaBrush" Color="#B84060"/>
+  <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#B84060"/>
+  <SolidColorBrush x:Key="HoverBrush" Color="#361C27"/>
+  <SolidColorBrush x:Key="SelectedBrush" Color="#451F2E"/>
+  <SolidColorBrush x:Key="HeaderBackgroundBrush" Color="#0D131A"/>
+  <SolidColorBrush x:Key="CardBackgroundBrush" Color="#141D27"/>
+  <SolidColorBrush x:Key="InputBackgroundBrush" Color="#0F1720"/>
+  <SolidColorBrush x:Key="ComboBoxBackgroundBrush" Color="#141D27"/>
+  <SolidColorBrush x:Key="ScrollBarThumbHoverBrush" Color="#FDA4AF"/>
+</ResourceDictionary>

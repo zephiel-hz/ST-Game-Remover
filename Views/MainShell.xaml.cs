@@ -18,6 +18,7 @@ using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Profile;
 using SteamPluginManager.Services.Security;
 using SteamPluginManager.Services.SystemTray;
+using SteamPluginManager.Views.Recomp;
 
 namespace SteamPluginManager.Views
 {
@@ -49,9 +50,8 @@ namespace SteamPluginManager.Views
         private DispatcherTimer? _libraryWatcherDebounceTimer;
         private System.Windows.Media.Effects.Effect? _originalMainBorderEffect;
 
-        // Theme switching cycle
-        private static readonly string[] AvailableThemeList = new[] { "Dark", "DarkBlue", "DarkPurple", "DarkGreen", "DarkRed", "DarkPink", "DarkYellow" };
-        private int _currentThemeIndex = 0;
+        // Theme switching cycle reuses ThemePreferences.AvailableThemes
+        private int _currentThemeIndex = Math.Max(0, Array.IndexOf(ThemePreferences.AvailableThemes, ThemePreferences.GetSavedThemePreference() ?? "Dark"));
         private BroadcastAnnouncement? _activeMainShellBroadcast;
         private static readonly Regex MainShellBroadcastUrlRegex = new(
             @"(https?://[^\s]+|www\.[^\s]+)",
@@ -304,6 +304,8 @@ namespace SteamPluginManager.Views
                     HeaderProfilePill.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
                 }
 
+                SyncWorkspaceSwitcherVisibility();
+
                 if (CommunityChatPod != null)
                 {
                     CommunityChatPod.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
@@ -487,7 +489,8 @@ namespace SteamPluginManager.Views
                 }
 
                 UpdateHeaderProfileVisibility(true);
-                NavigateToDashboard();
+                bool savedRecompMode = RecompService.GetSavedRecompMode();
+                ApplyAppMode(savedRecompMode, navigate: true);
 
                 if (this.DataContext is MainWindow mw)
                 {
@@ -504,9 +507,137 @@ namespace SteamPluginManager.Views
 
         #region Navigation Methods (Cached for Instant Switching)
 
+        private bool _isSyncingAppMode;
+
+        private void AppModeRadio_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingAppMode || !IsInitialized || ContentArea == null)
+                return;
+
+            bool isRecomp = RecompModeRadioButton?.IsChecked == true;
+            if (isRecomp && !EnsureRecompDisclaimerAccepted())
+                return;
+
+            RecompService.SaveRecompMode(isRecomp);
+            ApplyAppMode(isRecomp, navigate: true);
+        }
+
+        private bool EnsureRecompDisclaimerAccepted(string? targetSection = null)
+        {
+            var settings = RecompService.LoadSettings();
+            if (settings.HasAcceptedDisclaimer)
+                return true;
+
+            if (GlobalModalContent?.Content is not RecompDisclaimerModalView)
+            {
+                RecompService.SaveRecompMode(false);
+                ApplyAppMode(false, navigate: false);
+                if (ContentArea?.Content == null)
+                    NavigateToDashboard();
+
+                ShowGlobalModal(new RecompDisclaimerModalView(
+                    onAccepted: () =>
+                    {
+                        var updated = RecompService.LoadSettings();
+                        updated.HasAcceptedDisclaimer = true;
+                        RecompService.SaveSettings(updated);
+                        HideGlobalModal();
+                        RecompService.SaveRecompMode(true);
+                        ApplyAppMode(true, navigate: false);
+                        string sec = string.IsNullOrWhiteSpace(targetSection)
+                            ? (string.IsNullOrWhiteSpace(updated.StartPage) ? "home" : updated.StartPage)
+                            : targetSection;
+                        NavigateToRecompSection(sec);
+                    },
+                    onDeclined: () =>
+                    {
+                        HideGlobalModal();
+                        RecompService.SaveRecompMode(false);
+                        ApplyAppMode(false, navigate: ContentArea?.Content == null);
+                    }));
+            }
+
+            return false;
+        }
+
+        public void ApplyAppMode(bool isRecomp, bool navigate)
+        {
+            if (isRecomp && !EnsureRecompDisclaimerAccepted())
+                return;
+
+            _isSyncingAppMode = true;
+            try
+            {
+                if (LuaModeRadioButton != null)
+                    LuaModeRadioButton.IsChecked = !isRecomp;
+                if (RecompModeRadioButton != null)
+                    RecompModeRadioButton.IsChecked = isRecomp;
+            }
+            finally
+            {
+                _isSyncingAppMode = false;
+            }
+
+            GlobalSidebar?.SetAppMode(isRecomp);
+            if (!navigate)
+                return;
+
+            if (isRecomp)
+            {
+                string startSection = RecompService.LoadSettings().StartPage;
+                NavigateToRecompSection(string.IsNullOrWhiteSpace(startSection) ? "home" : startSection);
+            }
+            else
+                NavigateToDashboard();
+        }
+
+        public void NavigateToRecompSection(string section)
+        {
+            if (!EnsureRecompDisclaimerAccepted(section))
+                return;
+            TitleText.Text = section.ToLowerInvariant() switch
+            {
+                "discover" => "Catalog",
+                "soon" => "Coming Soon",
+                "library" => "Library",
+                "downloads" => "Downloads",
+                "screenshots" => "Screenshots",
+                "saves" => "Saves",
+                "settings" => "Settings",
+                _ => "Home"
+            };
+            if (!_viewCache.TryGetValue("Recomp", out var view) || view is not RecompView)
+            {
+                view = new RecompView();
+                _viewCache["Recomp"] = view;
+            }
+
+            if (view is RecompView rv)
+                rv.SetSection(section);
+
+            TransitionToView(view);
+            string activeKey = section.ToLowerInvariant() switch
+            {
+                "discover" => "recomp_discover",
+                "soon" => "recomp_soon",
+                "library" => "recomp_library",
+                "downloads" => "recomp_downloads",
+                "screenshots" => "recomp_screenshots",
+                "saves" => "recomp_saves",
+                "settings" => "settings",
+                _ => "recomp_home"
+            };
+            try { GlobalSidebar?.SetActiveMenu(activeKey); } catch { }
+        }
+
+        public void UpdateRecompDownloadsBadge(int count)
+        {
+            try { GlobalSidebar?.SetRecompDownloadsBadge(count); } catch { }
+        }
+
         public void NavigateToDashboard()
         {
-            TitleText.Text = "HZ Lua Manager";
+            TitleText.Text = "Dashboard";
             if (!_viewCache.TryGetValue("Dashboard", out var view))
             {
                 var db = new DashboardView();
@@ -750,6 +881,19 @@ namespace SteamPluginManager.Views
         public void NavigateToGameBypass()
         {
             NavigateToGameBypassWithSort("NameAsc");
+        }
+
+        public void NavigateToMods()
+        {
+            TitleText.Text = "Mod Manager";
+            if (!_viewCache.TryGetValue("Mods", out var view))
+            {
+                view = new ModsView();
+                _viewCache["Mods"] = view;
+            }
+
+            TransitionToView(view);
+            try { GlobalSidebar?.SetActiveMenu("Mods"); } catch { }
         }
 
         public void NavigateToGameBypassWithSort(string sortOrder)
@@ -1234,8 +1378,9 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                _currentThemeIndex = (_currentThemeIndex + 1) % AvailableThemeList.Length;
-                string theme = AvailableThemeList[_currentThemeIndex];
+                var themes = ThemePreferences.AvailableThemes;
+                _currentThemeIndex = (_currentThemeIndex + 1) % themes.Length;
+                string theme = themes[_currentThemeIndex];
                 ThemePreferences.SaveThemePreference(theme);
 
                 var app = Application.Current;
@@ -1351,6 +1496,14 @@ namespace SteamPluginManager.Views
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (GlobalModalHost?.Visibility == Visibility.Visible &&
+                GlobalModalContent?.Content is RecompDisclaimerModalView &&
+                e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                return;
+            }
+
             // Escape closes inspector
             if (e.Key == Key.Escape && InspectorDrawer != null && InspectorDrawer.Visibility == Visibility.Visible)
             {
@@ -1501,11 +1654,26 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private void SyncWorkspaceSwitcherVisibility(object? content = null)
+        {
+            if (WorkspaceSwitcherBorder == null) return;
+            object? effectiveContent = content ?? ContentArea?.Content;
+            bool isTokenScreen = effectiveContent is VerifyTokenView or GenerateTokenView;
+            WorkspaceSwitcherBorder.Visibility = (_hasActiveDeviceToken && !isTokenScreen)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
         private void ApplyLayoutForContent(object newContent)
         {
             bool isVerifyView = newContent is VerifyTokenView;
             bool isGenerateTokenView = newContent is GenerateTokenView;
             bool isDevView = newContent is DevView;
+
+            SyncWorkspaceSwitcherVisibility(newContent);
+
+            if (isVerifyView && TitleText != null)
+                TitleText.Text = "HZ Lua Manager";
 
             if (GlobalChatWidget != null)
             {

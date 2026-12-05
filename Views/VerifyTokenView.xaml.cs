@@ -41,6 +41,16 @@ namespace SteamPluginManager.Views
             VerifyLogoImage.Source = CreateThemeIcon();
         }
 
+        private void CardInnerGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (sender is UIElement el && e.NewSize.Width > 0 && e.NewSize.Height > 0)
+            {
+                var clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 5, 5);
+                clip.Freeze();
+                el.Clip = clip;
+            }
+        }
+
         private static BitmapImage CreateThemeIcon()
         {
             var icon = new BitmapImage();
@@ -433,27 +443,31 @@ namespace SteamPluginManager.Views
                     return new VerificationResult(false, false, true);
                 }
 
-                // Query Supabase to check if token exists and is not used
+                // Query Supabase RPC to verify and bind the token safely
                 using (var http = new System.Net.Http.HttpClient())
                 {
                     http.Timeout = TimeSpan.FromSeconds(15);
 
-                    // URL encode the token for the query
-                    string escapedToken = Uri.EscapeDataString(token);
-                    var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?token=eq.{escapedToken}&select=token,device_id,device_ids,verified_at,is_active";
+                    var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/rpc/verify_and_bind_device_token";
+                    var rpcBody = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        p_token = token,
+                        p_device_id = deviceId
+                    });
 
-                    var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
-                    request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
+                    var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, url)
+                    {
+                        Content = new System.Net.Http.StringContent(
+                            rpcBody,
+                            System.Text.Encoding.UTF8,
+                            "application/json")
+                    };
+                    request.Headers.Add("apikey", SupabaseConfig.AnonKey);
+                    request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.AnonKey}");
 
-                    Logger.Log($"[VerifyTokenView] Querying Supabase for token: {escapedToken}");
-                    Logger.Log($"[VerifyTokenView] URL: {url}");
-
+                    Logger.Log($"[VerifyTokenView] Calling Supabase token verification RPC");
                     var response = await http.SendAsync(request);
                     var content = await response.Content.ReadAsStringAsync();
-
-                    Logger.Log($"[VerifyTokenView] Supabase response status: {response.StatusCode}");
-                    Logger.Log($"[VerifyTokenView] Supabase response content: {content}");
 
                     if (!response.IsSuccessStatusCode)
                     {
@@ -461,91 +475,23 @@ namespace SteamPluginManager.Views
                         return new VerificationResult(false, false);
                     }
 
-                    // Parse response
-                    var options = new System.Text.Json.JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    };
-                    var tokens = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.List<TokenRecord>>(content, options);
-
-                    Logger.Log($"[VerifyTokenView] Parsed tokens count: {tokens?.Count ?? 0}");
-
-                    if (tokens == null || tokens.Count == 0)
-                    {
-                        Logger.Log($"[VerifyTokenView] Token not found in database");
-                        return new VerificationResult(false, false);
-                    }
-
-                    var tokenRecord = tokens[0];
-                    var boundDeviceIds = GetBoundDeviceIds(tokenRecord);
-                    Logger.Log($"[VerifyTokenView] Token found - device_id: {tokenRecord.device_id ?? "NULL"}, device_ids: {string.Join(",", boundDeviceIds)}, is_active: {tokenRecord.is_active?.ToString() ?? "NULL"}");
-
-                    if (tokenRecord.is_active == false)
+                    using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(content) ? "{}" : content);
+                    bool isRevoked = doc.RootElement.TryGetProperty("is_revoked", out var revEl) && revEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                    if (isRevoked)
                     {
                         Logger.Log($"[VerifyTokenView] Token is inactive/revoked");
                         return new VerificationResult(false, true);
                     }
 
-                    if (boundDeviceIds.Any(existingDeviceId => string.Equals(existingDeviceId, deviceId, StringComparison.OrdinalIgnoreCase)))
+                    bool bound = doc.RootElement.TryGetProperty("bound", out var boundEl) && boundEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                    if (bound)
                     {
-                        Logger.Log($"[VerifyTokenView] Token already bound to this device: {deviceId}");
+                        Logger.Log($"[VerifyTokenView] Token verified and bound to device: {deviceId}");
                         await DeviceIdentityService.ResolveAndMigrateAsync();
                         return new VerificationResult(true, false);
                     }
 
-                    if (boundDeviceIds.Count >= 2)
-                    {
-                        Logger.Log($"[VerifyTokenView] Token has reached the maximum of two devices");
-                        return new VerificationResult(false, false);
-                    }
-
-                    // Token is valid for a second device - update the bound devices in Supabase
-                    var updatedDeviceIds = boundDeviceIds
-                        .Concat(new[] { deviceId })
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToList();
-
-                    string escapedTokenForUpdate = Uri.EscapeDataString(token);
-                    var updateUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?token=eq.{escapedTokenForUpdate}";
-                    var updateBody = new
-                    {
-                        device_id = updatedDeviceIds.FirstOrDefault() ?? deviceId,
-                        device_ids = updatedDeviceIds,
-                        verified_at = DateTime.UtcNow
-                    };
-
-                    var updateRequest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Patch, updateUrl);
-                    updateRequest.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    updateRequest.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                    updateRequest.Headers.Add("Prefer", "return=minimal");
-
-                    var jsonBody = System.Text.Json.JsonSerializer.Serialize(updateBody);
-                    updateRequest.Content = new System.Net.Http.StringContent(
-                        jsonBody,
-                        System.Text.Encoding.UTF8,
-                        "application/json"
-                    );
-
-                    Logger.Log($"[VerifyTokenView] Updating token with device ID: {deviceId}");
-                    Logger.Log($"[VerifyTokenView] Update body: {jsonBody}");
-
-                    var updateResponse = await http.SendAsync(updateRequest);
-                    var updateContent = await updateResponse.Content.ReadAsStringAsync();
-
-                    Logger.Log($"[VerifyTokenView] Update response status: {updateResponse.StatusCode}");
-                    Logger.Log($"[VerifyTokenView] Update response content: {updateContent}");
-
-                    if (updateResponse.IsSuccessStatusCode)
-                    {
-                        Logger.Log($"[VerifyTokenView] Token updated successfully");
-                        await DeviceIdentityService.ResolveAndMigrateAsync();
-                        return new VerificationResult(true, false);
-                    }
-                    else
-                    {
-                        Logger.Log($"[VerifyTokenView] Failed to update token: {updateContent}");
-                        return new VerificationResult(false, false);
-                    }
+                    return new VerificationResult(false, false);
                 }
             }
             catch (Exception ex)

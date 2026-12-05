@@ -129,7 +129,7 @@
   
   <!-- Settings -->
   <sys:String x:Key="Settings.Title">SETTINGS</sys:String>
-  <sys:String x:Key="Settings.Performance">PERFORMANCE</sys:String>
+  <sys:String x:Key="Settings.Performance">System &amp; Performance</sys:String>
   <sys:String x:Key="Settings.HardwareAccel">Hardware Acceleration</sys:String>
   <sys:String x:Key="Settings.HardwareAccelDesc">May improve performance but could increase GPU usage. Restart required.</sys:String>
   <sys:String x:Key="Settings.AutoUpdate">AUTO UPDATE</sys:String>

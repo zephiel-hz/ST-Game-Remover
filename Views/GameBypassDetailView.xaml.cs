@@ -520,12 +520,12 @@ namespace SteamPluginManager.Views
                     }
 
                     string? devNote = !string.IsNullOrWhiteSpace(tutorial.Notes) ? tutorial.Notes : null;
-                        if (string.IsNullOrWhiteSpace(_currentFile?.Description) &&
-                            !string.IsNullOrWhiteSpace(devNote) &&
-                            FindName("DescriptionDetail") is TextBlock descText)
-                        {
-                            descText.Text = devNote;
-                        }
+                    if (string.IsNullOrWhiteSpace(_currentFile?.Description) &&
+                        !string.IsNullOrWhiteSpace(devNote) &&
+                        FindName("DescriptionDetail") is TextBlock descText)
+                    {
+                        descText.Text = devNote;
+                    }
                 });
             }
             catch (Exception ex)
@@ -542,126 +542,24 @@ namespace SteamPluginManager.Views
                     return;
 
                 int appId = _currentFile.AppId.Value;
-                string heroCachePath = Path.Combine(_thumbnailCacheFolder, $"{appId}_hero_detail.jpg");
-                string logoCachePath = Path.Combine(_thumbnailCacheFolder, $"{appId}_logo_detail.png");
+                var (cachedHero, cachedLogo) = SharedHttpClient.TryGetCachedHeroAndLogoPaths(appId, _thumbnailCacheFolder);
 
-                if (File.Exists(heroCachePath))
-                    ApplyHeroImageFromBytes(await File.ReadAllBytesAsync(heroCachePath), "GameThumbnail");
-                if (File.Exists(logoCachePath))
-                    ApplyHeroImageFromBytes(await File.ReadAllBytesAsync(logoCachePath), "GameLogo", showElement: true);
+                if (cachedHero != null)
+                    ApplyHeroImageFromFile(cachedHero, "GameThumbnail");
+                if (cachedLogo != null)
+                    ApplyHeroImageFromFile(cachedLogo, "GameLogo", showElement: true);
 
-                if (File.Exists(heroCachePath) && File.Exists(logoCachePath))
+                if (cachedHero != null && cachedLogo != null)
                     return;
 
-                var httpClient = SharedHttpClient.Instance;
-                byte[]? heroBytes = File.Exists(heroCachePath) ? await File.ReadAllBytesAsync(heroCachePath) : null;
-                byte[]? logoBytes = File.Exists(logoCachePath) ? await File.ReadAllBytesAsync(logoCachePath) : null;
+                var (heroPath, logoPath) = await SharedHttpClient.EnsureHeroAndLogoCachedAsync(appId, _thumbnailCacheFolder);
+                if (_currentFile?.AppId != appId)
+                    return;
 
-                if (heroBytes == null)
-                {
-                    string[] heroUrls =
-                    {
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero_2x.jpg",
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_hero.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/page_bg_generated_v6b.jpg"
-                    };
-                    foreach (var url in heroUrls)
-                    {
-                        heroBytes = await TryDownloadBytesAsync(httpClient, url);
-                        if (heroBytes != null) break;
-                    }
-                }
-
-                if (logoBytes == null)
-                {
-                    string[] logoUrls =
-                    {
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/logo_2x.png",
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/logo.png",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/logo.png"
-                    };
-
-                    foreach (var url in logoUrls)
-                    {
-                        logoBytes = await TryDownloadBytesAsync(httpClient, url);
-                        if (logoBytes != null) break;
-                    }
-                }
-
-                if (heroBytes == null || logoBytes == null)
-                {
-                    try
-                    {
-                        string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
-                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-                        using var resp = await httpClient.GetAsync(apiUrl, cts.Token);
-                        if (resp.IsSuccessStatusCode)
-                        {
-                            string json = await resp.Content.ReadAsStringAsync(cts.Token);
-                            using var doc = System.Text.Json.JsonDocument.Parse(json);
-                            if (doc.RootElement.TryGetProperty("response", out var respEl) &&
-                                respEl.TryGetProperty("store_items", out var itemsEl) &&
-                                itemsEl.GetArrayLength() > 0 &&
-                                itemsEl[0].TryGetProperty("assets", out var assetsEl))
-                            {
-                                string? fmt = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
-                                if (!string.IsNullOrWhiteSpace(fmt))
-                                {
-                                    if (heroBytes == null)
-                                    {
-                                        foreach (var key in new[] { "library_hero_2x", "library_hero", "raw_page_background", "header_2x", "header" })
-                                        {
-                                            if (assetsEl.TryGetProperty(key, out var valEl))
-                                            {
-                                                string? f = valEl.GetString();
-                                                if (!string.IsNullOrWhiteSpace(f))
-                                                {
-                                                    heroBytes = await TryDownloadBytesAsync(httpClient, "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", f));
-                                                    if (heroBytes != null) break;
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (logoBytes == null)
-                                    {
-                                        foreach (var key in new[] { "library_logo_2x", "library_logo" })
-                                        {
-                                            if (assetsEl.TryGetProperty(key, out var valEl))
-                                            {
-                                                string? f = valEl.GetString();
-                                                if (!string.IsNullOrWhiteSpace(f))
-                                                {
-                                                    logoBytes = await TryDownloadBytesAsync(httpClient, "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", f));
-                                                    if (logoBytes != null) break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-
-                if (heroBytes == null)
-                {
-                    heroBytes = await TryDownloadBytesAsync(httpClient, $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg");
-                }
-
-                if (heroBytes != null && !File.Exists(heroCachePath))
-                {
-                    try { await File.WriteAllBytesAsync(heroCachePath, heroBytes); } catch { }
-                    ApplyHeroImageFromBytes(heroBytes, "GameThumbnail");
-                }
-
-                if (logoBytes != null && !File.Exists(logoCachePath))
-                {
-                    try { await File.WriteAllBytesAsync(logoCachePath, logoBytes); } catch { }
-                    ApplyHeroImageFromBytes(logoBytes, "GameLogo", showElement: true);
-                }
+                if (heroPath != null && heroPath != cachedHero)
+                    ApplyHeroImageFromFile(heroPath, "GameThumbnail");
+                if (logoPath != null && logoPath != cachedLogo)
+                    ApplyHeroImageFromFile(logoPath, "GameLogo", showElement: true);
             }
             catch (Exception ex)
             {
@@ -669,34 +567,12 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private static async Task<byte[]?> TryDownloadBytesAsync(HttpClient client, string url)
+        private void ApplyHeroImageFromFile(string filePath, string imageName, bool showElement = false)
         {
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                using var resp = await client.SendAsync(req, cts.Token);
-                if (!resp.IsSuccessStatusCode) return null;
-                var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
-                return data != null && data.Length > 0 ? data : null;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private void ApplyHeroImageFromBytes(byte[] bytes, string imageName, bool showElement = false)
-        {
-            try
-            {
-                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                bitmap.BeginInit();
-                bitmap.StreamSource = new MemoryStream(bytes);
-                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bitmap.EndInit();
-                bitmap.Freeze();
+                var bitmap = SharedHttpClient.LoadFrozenBitmap(filePath);
+                if (bitmap == null) return;
 
                 Dispatcher.InvokeAsync(() =>
                 {

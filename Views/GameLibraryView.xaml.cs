@@ -879,22 +879,31 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private void ClearAllSelectionsAndExitSelectionMode()
+        {
+            if (_mainWindow != null)
+            {
+                _isUpdatingSelectionBatch = true;
+                try
+                {
+                    foreach (var game in _mainWindow.Games)
+                        game.IsSelected = false;
+                }
+                finally
+                {
+                    _isUpdatingSelectionBatch = false;
+                }
+            }
+
+            IsSelectionMode = false;
+            UpdateInfoPanel(autoExitIfEmpty: false);
+        }
+
         private void ClearAll_Click(object sender, RoutedEventArgs e)
         {
             if (_mainWindow == null) return;
 
-            _isUpdatingSelectionBatch = true;
-            try
-            {
-                foreach (var game in _mainWindow.Games)
-                    game.IsSelected = false;
-            }
-            finally
-            {
-                _isUpdatingSelectionBatch = false;
-            }
-
-            IsSelectionMode = false;
+            ClearAllSelectionsAndExitSelectionMode();
             UpdateActivityLog("Cleared all selections");
         }
 
@@ -1088,11 +1097,11 @@ namespace SteamPluginManager.Views
 
                 await _mainWindow.DeleteSelectedGamesAsync(dlg.SelectedAction);
 
-
+                ClearAllSelectionsAndExitSelectionMode();
                 UpdateDeleteProgressStatus("Refreshing library...", 4);
                 await RefreshInstallationStatusAsync();
                 ApplyCollectionFilters();
-                UpdateInfoPanel();
+                UpdateInfoPanel(autoExitIfEmpty: false);
 
                 await Task.Delay(500);
                 ShowDeleteProgressOverlay(false);

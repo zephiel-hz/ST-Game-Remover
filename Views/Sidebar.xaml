@@ -130,53 +130,131 @@
             <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,10,0,4"
                           helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
                 <StackPanel HorizontalAlignment="Center">
-                    <!-- Home / Hub -->
-                    <Button x:Name="DashboardButton" Style="{StaticResource RailNavButton}" Click="Dashboard_Click" ToolTip="Home / Dashboard">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Home" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Button>
+                    <!-- Mode 1: HZ Lua Manager Navigation -->
+                    <StackPanel x:Name="LuaManagerNavPanel" HorizontalAlignment="Center">
+                        <!-- Home / Hub -->
+                        <Button x:Name="DashboardButton" Style="{StaticResource RailNavButton}" Click="Dashboard_Click" ToolTip="Home / Dashboard">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Home" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
 
-                    <!-- Manifests -->
-                    <Button x:Name="HZManifestButton" Style="{StaticResource RailNavButton}" Click="HZManifest_Click" ToolTip="HZ Manifest Catalog">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Manifest" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Button>
+                        <!-- Manifests -->
+                        <Button x:Name="HZManifestButton" Style="{StaticResource RailNavButton}" Click="HZManifest_Click" ToolTip="HZ Manifest Catalog">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Manifest" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
 
-                    <!-- Game Bypass -->
-                    <Button x:Name="GameBypassButton" Style="{StaticResource RailNavButton}" Click="GameBypass_Click" ToolTip="Game Bypass Patches">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Bypass" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Button>
+                        <!-- Game Bypass -->
+                        <Button x:Name="GameBypassButton" Style="{StaticResource RailNavButton}" Click="GameBypass_Click" ToolTip="Game Bypass Patches">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Bypass" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
 
-                    <!-- Online Fix -->
-                    <Button x:Name="OnlineFixButton" Style="{StaticResource RailNavButton}" Click="OnlineFix_Click" ToolTip="Online Fix Multiplayer">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="OnlineFix" FontSize="8.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Button>
+                        <!-- Online Fix -->
+                        <Button x:Name="OnlineFixButton" Style="{StaticResource RailNavButton}" Click="OnlineFix_Click" ToolTip="Online Fix Multiplayer">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="OnlineFix" FontSize="8.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
 
-                    <!-- Game Library -->
-                    <Button x:Name="LibraryButton" Style="{StaticResource RailNavButton}" Click="Library_Click" ToolTip="Installed Game Library">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Library" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Button>
+                        <!-- Game Library -->
+                        <Button x:Name="LibraryButton" Style="{StaticResource RailNavButton}" Click="Library_Click" ToolTip="Installed Game Library">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Library" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
 
-                    <!-- Tools -->
-                    <Button x:Name="ToolsButton" Style="{StaticResource RailNavButton}" Click="Tools_Click" ToolTip="Discord Forum Tools">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE90F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Tools" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Button>
+                        <!-- Thunderstore Mods -->
+                        <Button x:Name="ModsButton" Style="{StaticResource RailNavButton}" Click="Mods_Click" ToolTip="Thunderstore Mod Manager">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xEA86;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Mods" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Tools -->
+                        <Button x:Name="ToolsButton" Style="{StaticResource RailNavButton}" Click="Tools_Click" ToolTip="Discord Forum Tools">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE90F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Tools" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Mode 2: HZ Recomp Navigation -->
+                    <StackPanel x:Name="RecompNavPanel" HorizontalAlignment="Center" Visibility="Collapsed">
+                        <Button x:Name="RecompHomeButton" Style="{StaticResource RailNavButton}" Click="RecompHome_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Home" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecompDiscoverButton" Style="{StaticResource RailNavButton}" Click="RecompDiscover_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Catalog" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecompComingSoonButton" Style="{StaticResource RailNavButton}" Click="RecompComingSoon_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Soon" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecompLibraryButton" Style="{StaticResource RailNavButton}" Click="RecompLibrary_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8A9;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Library" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecompDownloadsButton" Style="{StaticResource RailNavButton}" Click="RecompDownloads_Click">
+                            <Grid Width="48" Height="42">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Downloads" FontSize="8" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Border x:Name="RecompDownloadsBadge"
+                                        Background="#34F2E8"
+                                        CornerRadius="8"
+                                        MinWidth="16"
+                                        Height="16"
+                                        Padding="4,0"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,1,3,0"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False">
+                                    <TextBlock x:Name="RecompDownloadsBadgeText"
+                                               Text="1"
+                                               FontSize="9.5"
+                                               FontWeight="Bold"
+                                               Foreground="#06121A"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="RecompScreenshotsButton" Style="{StaticResource RailNavButton}" Click="RecompScreenshots_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xEB9F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Shots" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecompSavesButton" Style="{StaticResource RailNavButton}" Click="RecompSaves_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Saves" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
 
                     <!-- Subtle Separator -->
                     <Rectangle x:Name="FeatureSeparator" Width="36" Height="1" Fill="{DynamicResource BorderBrush}" Margin="0,8"/>

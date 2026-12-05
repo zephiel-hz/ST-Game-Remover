@@ -270,6 +270,17 @@ namespace SteamPluginManager.Views
                     return;
                 }
 
+                if (!string.IsNullOrWhiteSpace(sourceResult.CredentialWarning))
+                {
+                    Logger.Log($"[RequestGameModalView] lua.tools cookie alert: {sourceResult.CredentialWarning}");
+                    await SendCredentialFailureDiscordAsync(
+                        appId,
+                        verifiedGameName,
+                        steamUrl,
+                        displayName,
+                        "lua.tools cookie");
+                }
+
                 List<DownloadedGameFile>? downloadedFiles = sourceResult.NotFound
                     ? null
                     : sourceResult.Files;
@@ -281,10 +292,12 @@ namespace SteamPluginManager.Views
                 if (downloadedFiles != null && downloadedFiles.Count > 0)
                 {
                     SetRequestStage(4, "Uploading to Cloud...");
-                    var (uploadSuccess, uploadMsg, gameName) = await ManifestHubService.UploadFolderToSupabaseAsync(appId, downloadedFiles, status =>
-                    {
-                        Dispatcher.Invoke(() => SetRequestStage(4, status));
-                    });
+                    var (uploadSuccess, uploadMsg, gameName) = await ManifestCatalogService.UploadFolderToSupabaseAsync(
+                        appId,
+                        downloadedFiles,
+                        status => Dispatcher.Invoke(() => SetRequestStage(4, status)),
+                        fallbackGameName: verifiedGameName,
+                        isDenuvoOverride: sourceResult.IsDenuvo);
 
                     if (uploadSuccess)
                     {
@@ -388,19 +401,10 @@ namespace SteamPluginManager.Views
                 }
 
                 // One request webhook carries both the source result and the admin request.
-                var webhookUrl = DiscordWebhookUrl;
-                if (string.IsNullOrWhiteSpace(webhookUrl))
-                {
-                    HideRequestProgress();
-                    ShowRequestError("REQ-008", "Discord webhook is not available in the application.");
-                    return;
-                }
-
                 SetRequestStage(4, "Sending request to Discord Admin...");
                 var (success, _) = await SendDiscordRequestAsync(
                     steamUrl,
                     appId,
-                    webhookUrl,
                     requestSourceResult ?? $"Files found in {sourceResult.Source}, but could not be added automatically.");
                 HideRequestProgress();
                 if (success)
@@ -410,7 +414,7 @@ namespace SteamPluginManager.Views
                 }
                 else
                 {
-                    ShowRequestError("REQ-008", "Failed to send request. Please try again later or check the webhook URL.");
+                    ShowRequestError("REQ-008", "Failed to send request. Please try again later.");
                 }
             }
             catch (Exception ex)
@@ -670,20 +674,7 @@ namespace SteamPluginManager.Views
 
         #endregion
 
-        #region Steam Verification & Discord Request
-
-        private static string DiscordWebhookUrl
-        {
-            get
-            {
-                var configuredUrl = ServiceConfiguration.Current.Discord.GameRequestWebhookUrl;
-                if (!string.IsNullOrWhiteSpace(configuredUrl))
-                    return configuredUrl.Trim();
-
-                var environmentUrl = Environment.GetEnvironmentVariable("DISCORD_GAME_REQUEST_WEBHOOK_URL");
-                return string.IsNullOrWhiteSpace(environmentUrl) ? string.Empty : environmentUrl.Trim();
-            }
-        }
+        #region Steam Verification & Discord Relay
 
         private async Task<(bool isValid, string gameName)> ValidateSteamAppIdAsync(int appId)
         {
@@ -887,7 +878,6 @@ namespace SteamPluginManager.Views
         private async Task<(bool success, string? messageId)> SendDiscordRequestAsync(
             string steamUrl,
             int appId,
-            string webhookUrl,
             string sourceResult)
         {
             try
@@ -919,25 +909,21 @@ namespace SteamPluginManager.Views
                     }
                 };
 
-                var json = JsonSerializer.Serialize(payload);
-                var webhookEndpoint = webhookUrl.Contains("?") ? $"{webhookUrl}&wait=true" : $"{webhookUrl}?wait=true";
-                using var request = new HttpRequestMessage(HttpMethod.Post, webhookEndpoint)
-                {
-                    Content = new StringContent(json, Encoding.UTF8, "application/json")
-                };
+                var responseBody = await EdgeFunctionClient.PostJsonAsync(
+                    "discord-relay",
+                    new
+                    {
+                        channel = "game_request",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        payload
+                    });
 
-                using var response = await _httpClient.SendAsync(request);
-
-                if (!response.IsSuccessStatusCode)
-                    return (false, null);
-
-                string responseContent = await response.Content.ReadAsStringAsync();
                 string? messageId = null;
-                if (!string.IsNullOrWhiteSpace(responseContent))
+                if (!string.IsNullOrWhiteSpace(responseBody))
                 {
                     try
                     {
-                        var responseJson = JsonDocument.Parse(responseContent);
+                        using var responseJson = JsonDocument.Parse(responseBody);
                         if (responseJson.RootElement.TryGetProperty("id", out var idProperty))
                         {
                             messageId = idProperty.GetString() ?? string.Empty;
@@ -966,13 +952,6 @@ namespace SteamPluginManager.Views
             string requester,
             string sourceName)
         {
-            var webhookUrl = DiscordWebhookUrl;
-            if (string.IsNullOrWhiteSpace(webhookUrl))
-            {
-                Logger.Log("[RequestGameModalView] Cannot notify admin because the game request webhook is not configured.");
-                return false;
-            }
-
             var payload = new
             {
                 content = "<@&958992653591117854>",
@@ -998,19 +977,14 @@ namespace SteamPluginManager.Views
 
             try
             {
-                var webhookEndpoint = webhookUrl.Contains("?")
-                    ? $"{webhookUrl}&wait=true"
-                    : $"{webhookUrl}?wait=true";
-                using var request = new HttpRequestMessage(HttpMethod.Post, webhookEndpoint)
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-                };
-                using var response = await _httpClient.SendAsync(request);
-                if (!response.IsSuccessStatusCode)
-                {
-                    Logger.Log($"[RequestGameModalView] Credential failure webhook returned HTTP {(int)response.StatusCode}.");
-                    return false;
-                }
+                await EdgeFunctionClient.PostJsonAsync(
+                    "discord-relay",
+                    new
+                    {
+                        channel = "game_request",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        payload
+                    });
 
                 Logger.Log($"[RequestGameModalView] Admin notified about rejected {sourceName} credentials.");
                 return true;

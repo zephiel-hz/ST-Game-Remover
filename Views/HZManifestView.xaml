@@ -372,15 +372,15 @@
             <TextBlock x:Name="DebugInfo" Text="DEBUG" Foreground="White" FontSize="12"/>
         </Border>
 
-        <!-- Subtle Top-Left Warm Ambient Glow (Reference Image 2/7/8) -->
-        <Border Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False">
-            <Border.Background>
+        <!-- Theme-aware Top-Left Ambient Glow -->
+        <Border Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False" Background="{DynamicResource AccentBrush}" Opacity="0.15">
+            <Border.OpacityMask>
                 <RadialGradientBrush GradientOrigin="0.05,0.0" Center="0.05,0.0" RadiusX="0.65" RadiusY="0.55">
-                    <GradientStop Color="#26F97316" Offset="0.0"/>
-                    <GradientStop Color="#0AF97316" Offset="0.45"/>
-                    <GradientStop Color="#00000000" Offset="1.0"/>
+                    <GradientStop Color="#FFFFFFFF" Offset="0.0"/>
+                    <GradientStop Color="#40FFFFFF" Offset="0.45"/>
+                    <GradientStop Color="#00FFFFFF" Offset="1.0"/>
                 </RadialGradientBrush>
-            </Border.Background>
+            </Border.OpacityMask>
         </Border>
 
         <!-- Main Content Area -->

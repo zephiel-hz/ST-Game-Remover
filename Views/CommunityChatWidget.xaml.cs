@@ -1451,16 +1451,26 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                // 1. Send heartbeat for current user (throttled to every 20 seconds)
-                if (!string.IsNullOrWhiteSpace(_currentDeviceId) && (DateTime.UtcNow - _lastHeartbeatSent).TotalSeconds >= 20)
+                // 1. Send heartbeat for current user (aligned with 15s timer tick)
+                if (!string.IsNullOrWhiteSpace(_currentDeviceId) && (DateTime.UtcNow - _lastHeartbeatSent).TotalSeconds >= 14)
                 {
                     _lastHeartbeatSent = DateTime.UtcNow;
-                    _ = CommunityChatService.SendHeartbeatAsync(_currentDeviceId);
+                    await CommunityChatService.SendHeartbeatAsync(_currentDeviceId);
                 }
 
-                // If chat drawer is not open, skip querying user directory and updating UI
+                // If chat drawer is not open, still refresh online user count & status indicators
                 if (!IsExpanded)
                 {
+                    var onlineOnly = await CommunityChatService.GetOnlineUsersAsync();
+                    var onlineOnlyNames = onlineOnly
+                        .Where(u => !string.IsNullOrWhiteSpace(u.DisplayName))
+                        .Select(u => u.DisplayName.Trim().TrimStart('@'))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                    if (_currentProfile != null && !string.IsNullOrWhiteSpace(_currentProfile.DisplayName))
+                        onlineOnlyNames.Add(_currentProfile.DisplayName.Trim().TrimStart('@'));
+
+                    CommunityChatRealtimeClient.SetOnlineUsers(onlineOnlyNames);
                     return;
                 }
 

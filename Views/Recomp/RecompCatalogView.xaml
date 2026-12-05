@@ -1,0 +1,375 @@
+<Grid x:Class="SteamPluginManager.Views.Recomp.RecompCatalogView"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
+      x:Name="CatalogPanel">
+    <Grid.Resources>
+        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
+    </Grid.Resources>
+
+    <Grid.RowDefinitions>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <!-- Scrollable Catalog Body (Header + Controls scroll smoothly under sticky bar) -->
+    <ScrollViewer x:Name="CatalogScrollViewer"
+                  Grid.Row="0"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="22,16,22,12"
+                  ScrollChanged="CatalogScrollViewer_ScrollChanged"
+                  helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
+        <StackPanel Margin="6,6,6,0">
+            <!-- Centered Header + Large Pill Search (.dhead + .bigsearch) -->
+            <StackPanel HorizontalAlignment="Center" Margin="0,4,0,20">
+                <TextBlock x:Name="CatalogHeaderTitle" Text="Catalog" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center"/>
+                <TextBlock Text="Every recomp comes straight from its developer's GitHub. You bring your own copy of the game."
+                           FontSize="13.5"
+                           Foreground="{DynamicResource MutedForegroundBrush}"
+                           HorizontalAlignment="Center"
+                           Margin="0,6,0,0"/>
+                <Grid Width="600" Margin="0,16,0,0">
+                    <TextBox x:Name="CatalogSearchBox"
+                             Style="{StaticResource RecompSearchBoxStyle}"
+                             TextChanged="CatalogSearchBox_TextChanged"/>
+                    <TextBlock Text="&#xE721;"
+                               FontFamily="Segoe MDL2 Assets"
+                               FontSize="14"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               Margin="18,0,0,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"/>
+                    <TextBlock Text="Search games, recomps or developers"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               FontSize="13.5"
+                               Margin="44,0,36,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=CatalogSearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </StackPanel>
+
+            <!-- Inline Filter Bar (.dctl) -->
+            <StackPanel HorizontalAlignment="Center" Margin="0,0,0,22">
+                <WrapPanel HorizontalAlignment="Center">
+                    <ComboBox x:Name="CatalogSortComboBox"
+                              Tag="Sort"
+                              MinWidth="156"
+                              Margin="0,0,8,8"
+                              SelectedIndex="0"
+                              Style="{StaticResource RecompComboBoxStyle}"
+                              SelectionChanged="CatalogSort_SelectionChanged">
+                        <ComboBoxItem Content="Popular"/>
+                        <ComboBoxItem Content="Newest"/>
+                        <ComboBoxItem Content="Recently Updated"/>
+                        <ComboBoxItem Content="Most Stars"/>
+                        <ComboBoxItem Content="A to Z"/>
+                    </ComboBox>
+                    <ComboBox x:Name="OriginFilterComboBox"
+                              Tag="Console"
+                              MinWidth="156"
+                              Margin="0,0,8,8"
+                              Style="{StaticResource RecompComboBoxStyle}"
+                              SelectionChanged="CatalogOrigin_SelectionChanged"/>
+                    <ComboBox x:Name="GenreFilterComboBox"
+                              Tag="Genre"
+                              MinWidth="148"
+                              Margin="0,0,8,8"
+                              Style="{StaticResource RecompComboBoxStyle}"
+                              SelectionChanged="CatalogGenre_SelectionChanged"/>
+                    <ToggleButton x:Name="EasySetupFilterToggle"
+                                  Margin="0,0,8,8"
+                                  Style="{StaticResource RecompPillToggleStyle}"
+                                  Checked="ExtraFilterToggle_Changed"
+                                  Unchecked="ExtraFilterToggle_Changed">
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3"/>
+                                <Ellipse Width="5" Height="5" Fill="{DynamicResource AccentBrush}"/>
+                            </Grid>
+                            <TextBlock Text="Easy Setup" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="HandheldFilterToggle"
+                                  Margin="0,0,8,8"
+                                  Style="{StaticResource RecompPillToggleStyle}"
+                                  Checked="ExtraFilterToggle_Changed"
+                                  Unchecked="ExtraFilterToggle_Changed">
+                        <TextBlock Text="Great on Handhelds" VerticalAlignment="Center"/>
+                    </ToggleButton>
+                    <Button Width="38"
+                            Height="38"
+                            Margin="0,0,0,8"
+                            Click="RefreshCatalog_Click"
+                            Style="{StaticResource RecompRoundedBtnStyle}">
+                        <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13"/>
+                    </Button>
+                </WrapPanel>
+            </StackPanel>
+
+            <Border x:Name="CatalogEmptyText"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="24,22"
+                    Margin="0,12"
+                    Visibility="Collapsed">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                    <TextBlock Text="No matching recomps found" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Try adjusting your search query or platform filter." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Border>
+            <ItemsControl x:Name="CatalogItemsControl" ItemTemplate="{StaticResource RecompPortraitCardTemplate}" Margin="-6,0,-10,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="6" VerticalAlignment="Top"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+
+    <!-- Sticky Merged Toolbar (.dstick â€” Appears when scrolled down) -->
+    <Border x:Name="CatalogStickyBar"
+            Grid.Row="0"
+            VerticalAlignment="Top"
+            Panel.ZIndex="20"
+            Background="{DynamicResource HeaderBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="28,12"
+            Visibility="Collapsed">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Merged Pill Search -->
+                <Grid Grid.Column="0" Margin="0,0,8,0">
+                    <TextBox x:Name="CatalogStickySearchBox"
+                             Height="38"
+                             Padding="38,0,6,0"
+                             FontSize="12.5"
+                             Style="{StaticResource RecompSearchBoxStyle}"
+                             TextChanged="CatalogStickySearchBox_TextChanged"/>
+                    <TextBlock Text="&#xE721;"
+                               FontFamily="Segoe MDL2 Assets"
+                               FontSize="13"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               Margin="14,0,0,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"/>
+                    <TextBlock Text="Search games, recomps or developers"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               FontSize="12.5"
+                               Margin="38,0,30,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=CatalogStickySearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <!-- Merged Sort / Console / Genre / Filter Pills -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox x:Name="StickySortComboBox"
+                              Tag="Sort"
+                              MinWidth="136"
+                              Margin="0,0,8,0"
+                              SelectedIndex="0"
+                              Style="{StaticResource RecompComboBoxStyle}"
+                              SelectionChanged="StickySort_SelectionChanged">
+                        <ComboBoxItem Content="Popular"/>
+                        <ComboBoxItem Content="Newest"/>
+                        <ComboBoxItem Content="Recently Updated"/>
+                        <ComboBoxItem Content="Most Stars"/>
+                        <ComboBoxItem Content="A to Z"/>
+                    </ComboBox>
+                    <ComboBox x:Name="StickyOriginComboBox"
+                              Tag="Console"
+                              MinWidth="132"
+                              Margin="0,0,8,0"
+                              Style="{StaticResource RecompComboBoxStyle}"
+                              SelectionChanged="StickyOrigin_SelectionChanged"/>
+                    <ComboBox x:Name="StickyGenreComboBox"
+                              Tag="Genre"
+                              MinWidth="126"
+                              Margin="0,0,8,0"
+                              Style="{StaticResource RecompComboBoxStyle}"
+                              SelectionChanged="StickyGenre_SelectionChanged"/>
+                    <ToggleButton x:Name="StickyFilterButton"
+                                  Checked="StickyFilterButton_Toggled"
+                                  Unchecked="StickyFilterButton_Toggled">
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton" BasedOn="{StaticResource RecompPillToggleStyle}">
+                                <Style.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToggleButton.Style>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE71C;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Filter" VerticalAlignment="Center"/>
+                            <Border x:Name="StickyFilterCountBadge"
+                                    Background="{DynamicResource AccentCtaBrush}"
+                                    CornerRadius="8"
+                                    Padding="5,0"
+                                    Margin="6,0,0,0"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="StickyFilterCountText" FontSize="10.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                            </Border>
+                        </StackPanel>
+                    </ToggleButton>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Border>
+
+    <!-- Extra Sticky Filters Popover (.ds-panel â€” Floats independently on the right) -->
+    <Border x:Name="StickyFilterDrawer"
+            Grid.Row="0"
+            Panel.ZIndex="30"
+            Width="286"
+            Margin="0,68,28,0"
+            Padding="12"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource ButtonBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="18"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Visibility="Collapsed">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="8" Opacity="0.5"/>
+        </Border.Effect>
+        <StackPanel>
+            <!-- 3 Pill Dropdown Rows: Show, Runs On, Tag -->
+            <ComboBox x:Name="FilterShowComboBox"
+                      Tag="Show"
+                      Height="40"
+                      Margin="0,0,0,8"
+                      SelectedIndex="0"
+                      Style="{StaticResource RecompComboBoxStyle}"
+                      SelectionChanged="PopoverFilter_SelectionChanged">
+                <ComboBoxItem Content="Everything"/>
+                <ComboBoxItem Content="Installed"/>
+                <ComboBoxItem Content="Not installed"/>
+                <ComboBoxItem Content="Great on Handhelds"/>
+            </ComboBox>
+            <ComboBox x:Name="FilterRunsOnComboBox"
+                      Tag="Runs On"
+                      Height="40"
+                      Margin="0,0,0,8"
+                      SelectedIndex="0"
+                      Style="{StaticResource RecompComboBoxStyle}"
+                      SelectionChanged="PopoverFilter_SelectionChanged">
+                <ComboBoxItem Content="Any"/>
+                <ComboBoxItem Content="Windows"/>
+                <ComboBoxItem Content="Linux"/>
+                <ComboBoxItem Content="macOS"/>
+            </ComboBox>
+            <ComboBox x:Name="FilterTagComboBox"
+                      Tag="Tag"
+                      Height="40"
+                      Style="{StaticResource RecompComboBoxStyle}"
+                      SelectionChanged="PopoverFilter_SelectionChanged"/>
+
+            <!-- Subtle Divider (.ds-list + .ds-list) -->
+            <Rectangle Height="1" Fill="{DynamicResource BorderBrush}" Margin="2,12,2,12"/>
+
+            <!-- 5 Pill Switch Rows -->
+            <ToggleButton x:Name="StickyEasyToggle"
+                          Margin="0,0,0,8"
+                          Style="{StaticResource RecompFilterSwitchRowStyle}"
+                          Checked="StickyExtraToggle_Changed"
+                          Unchecked="StickyExtraToggle_Changed">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Width="13" Height="13" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <Ellipse Stroke="{DynamicResource ForegroundBrush}" StrokeThickness="1.3"/>
+                        <Ellipse Width="5" Height="5" Fill="{DynamicResource ForegroundBrush}"/>
+                    </Grid>
+                    <TextBlock Text="Easy Setup" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ToggleButton>
+
+            <ToggleButton x:Name="StickyMultiplayerToggle"
+                          Margin="0,0,0,8"
+                          Style="{StaticResource RecompFilterSwitchRowStyle}"
+                          Checked="StickyExtraToggle_Changed"
+                          Unchecked="StickyExtraToggle_Changed">
+                <TextBlock Text="Multiplayer" VerticalAlignment="Center"/>
+            </ToggleButton>
+
+            <ToggleButton x:Name="StickyPlaysGreatToggle"
+                          Margin="0,0,0,8"
+                          Style="{StaticResource RecompFilterSwitchRowStyle}"
+                          Checked="StickyExtraToggle_Changed"
+                          Unchecked="StickyExtraToggle_Changed">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="8" Height="8" Fill="#3EE08F" Margin="1,0,9,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Plays Great" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ToggleButton>
+
+            <ToggleButton x:Name="StickyHideEndedToggle"
+                          Margin="0,0,0,8"
+                          Style="{StaticResource RecompFilterSwitchRowStyle}"
+                          Checked="StickyExtraToggle_Changed"
+                          Unchecked="StickyExtraToggle_Changed">
+                <TextBlock Text="Hide Ended" VerticalAlignment="Center"/>
+            </ToggleButton>
+
+            <ToggleButton x:Name="StickyHideAiToggle"
+                          Style="{StaticResource RecompFilterSwitchRowStyle}"
+                          Checked="StickyExtraToggle_Changed"
+                          Unchecked="StickyExtraToggle_Changed">
+                <TextBlock Text="Hide AI-Assisted" VerticalAlignment="Center"/>
+            </ToggleButton>
+        </StackPanel>
+    </Border>
+
+    <!-- Pagination Bar -->
+    <Border Grid.Row="1"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="14,7"
+            Margin="28,0,28,16">
+        <Grid>
+            <TextBlock x:Name="CatalogCountText" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="Previous" Click="CatalogPrevPage_Click" Height="30" Padding="14,0" FontSize="12" Margin="0,0,6,0" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                <TextBlock x:Name="CatalogPageLabel" Text="Page 1 of 1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" Margin="8,0,12,0"/>
+                <Button Content="Next" Click="CatalogNextPage_Click" Height="30" Padding="14,0" FontSize="12" Style="{StaticResource RecompRoundedBtnStyle}"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Grid>

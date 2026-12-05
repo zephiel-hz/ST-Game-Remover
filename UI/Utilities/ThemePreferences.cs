@@ -7,11 +7,23 @@ namespace SteamPluginManager
     {
         private const string RegistryKeyPath = @"Software\SteamPluginManager";
         private const string ThemeValueName = "ThemePreference";
-        public static readonly string[] AvailableThemes = { "Dark", "DarkBlue", "DarkGreen", "DarkPink", "DarkPurple", "DarkYellow", "DarkRed" };
+        public static readonly string[] AvailableThemes =
+        {
+            "Dark", "DarkBlue", "DarkCyan", "DarkGreen", "DarkPink", "DarkPurple", "DarkYellow", "DarkRed",
+            "DarkMint", "DarkSky", "DarkLavender", "DarkRose", "DarkPeach"
+        };
 
         public static string NormalizeThemeName(string? themeName)
         {
-            return Array.IndexOf(AvailableThemes, themeName) >= 0 ? themeName! : "Dark";
+            return themeName switch
+            {
+                "PastelMint" => "DarkMint",
+                "PastelSky" => "DarkSky",
+                "PastelLavender" => "DarkLavender",
+                "PastelRose" => "DarkRose",
+                "PastelPeach" => "DarkPeach",
+                _ => Array.IndexOf(AvailableThemes, themeName) >= 0 ? themeName! : "Dark"
+            };
         }
 
         public static void SaveThemePreference(string themeName)

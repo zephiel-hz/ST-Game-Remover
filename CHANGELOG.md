@@ -2,6 +2,30 @@
 
 ---
 
+## [3.2.1] - 2026-12-05
+
+### Added
+* **HZ Recomp Workspace:** Added a dedicated **HZ Recomp** mode in the top workspace switcher (available when an active device token is present) with Home, Catalog, Coming Soon, Library, Downloads with an active badge counter, Screenshots, Saves, Settings, and a **Request a Recomp** submission form.
+* **BYOC & DMCA Disclaimer Gate:** Added a mandatory 10-second acknowledgement modal on first access to HZ Recomp clarifying that no game files are included.
+* **Mod Manager View:** Added a dedicated Mods section in the sidebar for browsing and managing mods.
+* **6 New Dark Themes:** Added **Dark Cyan** (with matching icon), **Dark Mint**, **Dark Sky**, **Dark Lavender**, **Dark Rose**, and **Dark Peach** to Settings.
+* **Dedicated Dashboard Shelves:** Added separate **Recent Online Fixes** and **Recent Game Bypasses** shelves beneath Recently Updated on Home.
+
+### Changed
+* **Dashboard Cleanup & Hero Scrim Tuning:** Removed unnecessary decorative icons, emojis, glow overlays, and header badges on Home cards and sections, smoothed the hero carousel scrims for better left-side artwork visibility, and centered Dashboard card titles to match HZ Manifest cards.
+* **Token-Gated Workspace Switcher:** The HZ Lua Manager / HZ Recomp workspace switcher now appears only for active device tokens and stays hidden on token verification screens.
+* **HZ Recomp Theme Integration:** Unified HZ Recomp screens with the app's dynamic theme colors.
+
+### Improved
+* **Hover Animations on Library Cards:** Added smooth scale and lift hover effects on Game Library cards.
+* **Cloud Security & Service Hardening:** Moved sensitive admin, storage, and publishing operations behind server-side endpoints with updated security checks.
+
+### Fixed
+* **Verify Token Header Title & Cover Clipping:** Fixed the title bar showing "Dashboard" instead of "HZ Lua Manager" on Verify Token, and clipped showcase artwork cleanly to rounded card corners.
+* **Hero Carousel Corner Clipping:** Clipped hero artwork inside `FeaturedSliderCard` to match its rounded border radius.
+
+---
+
 ## [3.2.0] - 2026-11-28
 
 ### Added
@@ -20,11 +44,14 @@
 
 ### Improved
 * **Faster Manifest Browsing:** Opening the Manifest catalog is now much faster without unnecessary full reloads.
+* **Consistent Cover & Artwork Caching:** Unified image caching across game detail pages, galleries, and similar games so artwork loads more smoothly without unnecessary re-downloads.
+* **Stronger App & Connection Security:** Sensitive service credentials are no longer stored locally on your PC, keeping app connections and cloud operations better protected.
 
 ### Fixed
 * **Duplicate Game Cards:** Fixed a bug where game cards appeared twice in the Manifest catalog.
 * **Bright Background Readability:** Improved card and background contrast on game detail pages so labels and scores stay easy to read even over bright artwork.
 * **Age Rating & Similar Games:** Fixed adult games showing the wrong age badge and ensured Similar Games load reliably when opened from Home.
+* **Reliable Local Game Backups:** Fixed an issue where creating or restoring local game backups could fail on some PCs, ensuring local backups work out of the box.
 
 ---
 

@@ -27,8 +27,8 @@ namespace SteamPluginManager
         // Supabase Storage endpoint (S3-compatible)
         public static string StorageUrl => ServiceConfiguration.Current.Supabase.StorageUrl;
 
-        // Service Role Key (SECRET) - Full permissions for storage operations
-        public static string SupabaseKey => ServiceConfiguration.Current.Supabase.ServiceRoleKey;
+        // Client key - always uses public AnonKey; privileged operations must go through Edge Functions
+        public static string SupabaseKey => AnonKey;
 
         // Anon Key - Public key for client-side REST API calls
         public static string AnonKey => ServiceConfiguration.Current.Supabase.AnonKey;
@@ -99,50 +99,23 @@ namespace SteamPluginManager
                 }
 
                 var client = SharedHttpClient.Instance;
-
-                string filter;
-                if (recordId.HasValue)
+                var rpcPayload = new
                 {
-                    filter = $"id=eq.{recordId.Value}";
-                }
-                else if (appId.HasValue)
-                {
-                    filter = $"app_id=eq.{appId.Value}";
-                }
-                else
-                {
-                    filter = $"file_name=eq.{Uri.EscapeDataString(fileName!)}";
-                }
+                    p_record_id = recordId,
+                    p_app_id = appId,
+                    p_file_name = string.IsNullOrWhiteSpace(fileName) ? null : fileName.Trim()
+                };
 
-                var selectUrl = $"{SupabaseUrl}/rest/v1/hzmanifest_files?select=download_count&{filter}";
-                using var selectRequest = CreateAuthenticatedRequest(HttpMethod.Get, selectUrl);
+                var rpcUrl = $"{SupabaseUrl}/rest/v1/rpc/increment_manifest_download_count";
+                using var rpcRequest = CreateAuthenticatedRequest(HttpMethod.Post, rpcUrl);
+                rpcRequest.Content = new StringContent(
+                    JsonSerializer.Serialize(rpcPayload),
+                    Encoding.UTF8,
+                    "application/json");
 
-                var selectResponse = await client.SendAsync(selectRequest);
-                if (!selectResponse.IsSuccessStatusCode)
-                {
-                    Console.WriteLine($"[SupabaseConfig] Failed to read current download count: {(int)selectResponse.StatusCode}");
-                    return false;
-                }
-
-                var content = await selectResponse.Content.ReadAsStringAsync();
-                if (string.IsNullOrWhiteSpace(content) || content == "[]")
-                {
-                    Console.WriteLine("[SupabaseConfig] No matching manifest record found for download count update");
-                    return false;
-                }
-
-                var records = JsonSerializer.Deserialize<List<DownloadCountRecord>>(content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                int currentCount = records?.FirstOrDefault()?.DownloadCount ?? 0;
-
-                var updatePayload = new { download_count = currentCount + 1 };
-                var updateJson = JsonSerializer.Serialize(updatePayload);
-                var updateUrl = $"{SupabaseUrl}/rest/v1/hzmanifest_files?{filter}";
-                using var patchRequest = CreateAuthenticatedRequest(HttpMethod.Patch, updateUrl);
-                patchRequest.Content = new StringContent(updateJson, System.Text.Encoding.UTF8, "application/json");
-
-                var patchResponse = await client.SendAsync(patchRequest);
-                Console.WriteLine($"[SupabaseConfig] IncrementDownloadCountAsync status: {(int)patchResponse.StatusCode}");
-                return patchResponse.IsSuccessStatusCode;
+                var rpcResponse = await client.SendAsync(rpcRequest);
+                Console.WriteLine($"[SupabaseConfig] IncrementDownloadCountAsync status: {(int)rpcResponse.StatusCode}");
+                return rpcResponse.IsSuccessStatusCode;
             }
             catch (Exception ex)
             {

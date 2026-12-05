@@ -89,8 +89,8 @@
         </Style>
 
         <Style x:Key="SeeMoreButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#14FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#24FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -119,52 +119,9 @@
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <Style x:Key="RecentSegmentRadioButtonStyle" TargetType="RadioButton">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="16,7"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="tabBorder"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </UserControl.Resources>
 
     <Grid>
-        <!-- Warm Top-Left Ambient Radial Glow (Reference Screenshots) -->
-        <Border IsHitTestVisible="False">
-            <Border.Background>
-                <RadialGradientBrush GradientOrigin="0.05,0.0" Center="0.05,0.0" RadiusX="0.7" RadiusY="0.55">
-                    <GradientStop Color="#2BF97316" Offset="0.0"/>
-                    <GradientStop Color="#0DF97316" Offset="0.45"/>
-                    <GradientStop Color="#00000000" Offset="1.0"/>
-                </RadialGradientBrush>
-            </Border.Background>
-        </Border>
-
         <ScrollViewer x:Name="DashboardScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       ScrollChanged="DashboardScrollViewer_ScrollChanged"
                       helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
@@ -173,8 +130,8 @@
                 <Border x:Name="FeaturedSliderCard"
                         Height="360"
                         CornerRadius="14"
-                        Background="#0D0F14"
-                        BorderBrush="#242938"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         Margin="0,0,0,30"
                         ClipToBounds="True"
@@ -184,7 +141,7 @@
                         MouseLeave="FeaturedSlider_MouseLeave"
                         GotKeyboardFocus="FeaturedSlider_GotKeyboardFocus"
                         LostKeyboardFocus="FeaturedSlider_LostKeyboardFocus">
-                    <Grid>
+                    <Grid SizeChanged="FeaturedSliderInnerGrid_SizeChanged">
                         <Button x:Name="FeaturedSliderActionButton"
                                 Background="Transparent"
                                 BorderBrush="Transparent"
@@ -232,24 +189,27 @@
                                    Opacity="0.0"
                                    RenderOptions.BitmapScalingMode="HighQuality"/>
 
-                            <!-- Soft Contrast Scrims (keep artwork visible while ensuring text legibility) -->
-                            <Border>
-                                <Border.Background>
+                            <!-- Contrast Scrims (keep artwork visible while ensuring text legibility) -->
+                            <Border Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                                <Border.OpacityMask>
                                     <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                        <GradientStop Color="#B80D0F14" Offset="0.0"/>
-                                        <GradientStop Color="#8C0D0F14" Offset="0.32"/>
-                                        <GradientStop Color="#380D0F14" Offset="0.58"/>
-                                        <GradientStop Color="#000D0F14" Offset="0.82"/>
+                                        <GradientStop Color="#B8FFFFFF" Offset="0.0"/>
+                                        <GradientStop Color="#8CFFFFFF" Offset="0.25"/>
+                                        <GradientStop Color="#45FFFFFF" Offset="0.48"/>
+                                        <GradientStop Color="#00FFFFFF" Offset="0.72"/>
                                     </LinearGradientBrush>
-                                </Border.Background>
+                                </Border.OpacityMask>
                             </Border>
-                            <Border>
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0.5,0.65" EndPoint="0.5,1">
-                                        <GradientStop Color="#000D0F14" Offset="0.0"/>
-                                        <GradientStop Color="#660D0F14" Offset="1.0"/>
+                            <Border VerticalAlignment="Bottom" Height="104" Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                                <Border.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                        <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                        <GradientStop Color="#18FFFFFF" Offset="0.35"/>
+                                        <GradientStop Color="#4DFFFFFF" Offset="0.65"/>
+                                        <GradientStop Color="#99FFFFFF" Offset="0.85"/>
+                                        <GradientStop Color="#EBFFFFFF" Offset="1.0"/>
                                     </LinearGradientBrush>
-                                </Border.Background>
+                                </Border.OpacityMask>
                             </Border>
                         </Grid>
 
@@ -267,12 +227,12 @@
                                         <TextBlock Text="FEATURED OF THE DAY" FontSize="10.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                                     </Border>
 
-                                    <Border x:Name="SlideDownloadsBadge" Background="#7A07080C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,0,8,0">
+                                    <Border x:Name="SlideDownloadsBadge" Background="#CC07080C" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,0,8,0">
                                         <TextBlock x:Name="SlideDownloadsText" Text="0 Downloads" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
                                     </Border>
 
-                                    <Border Background="#7A07080C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="6" Padding="8,5">
-                                        <TextBlock x:Name="SlideAppIdText" Text="AppID: 0" FontSize="10.5" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                                    <Border Background="#CC07080C" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="6" Padding="8,5">
+                                        <TextBlock x:Name="SlideAppIdText" Text="AppID: 0" FontSize="10.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
                                     </Border>
                                 </StackPanel>
 
@@ -285,26 +245,18 @@
                                            TextWrapping="Wrap"
                                            MaxHeight="88"
                                            TextTrimming="CharacterEllipsis"
-                                           Margin="0,0,0,10">
-                                    <TextBlock.Effect>
-                                        <DropShadowEffect Color="#000000" BlurRadius="10" ShadowDepth="1" Opacity="0.65"/>
-                                    </TextBlock.Effect>
-                                </TextBlock>
+                                           Margin="0,0,0,10"/>
 
                                 <!-- Description -->
                                 <TextBlock x:Name="SlideGameDescription"
                                            Text="Game description preview goes here..."
                                            FontSize="13.5"
-                                           Foreground="#E2E8F0"
+                                           Foreground="#F1F5F9"
                                            TextWrapping="Wrap"
                                            TextTrimming="CharacterEllipsis"
                                            MaxHeight="62"
                                            LineHeight="20"
-                                           Margin="0">
-                                    <TextBlock.Effect>
-                                        <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="1" Opacity="0.60"/>
-                                    </TextBlock.Effect>
-                                </TextBlock>
+                                           Margin="0"/>
                             </StackPanel>
 
                             <!-- Pagination Dots at Bottom Left -->
@@ -331,12 +283,12 @@
                                 ToolTip="Previous Game">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="arrowBorder" Background="#8807080C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="19">
+                                    <Border x:Name="arrowBorder" Background="#C807080C" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="19">
                                         <TextBlock Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="arrowBorder" Property="Background" Value="#CC07080C"/>
+                                            <Setter TargetName="arrowBorder" Property="Background" Value="#E607080C"/>
                                             <Setter TargetName="arrowBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                         </Trigger>
                                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -361,12 +313,12 @@
                                 ToolTip="Next Game">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="arrowBorder" Background="#8807080C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="19">
+                                    <Border x:Name="arrowBorder" Background="#C807080C" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="19">
                                         <TextBlock Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="arrowBorder" Property="Background" Value="#CC07080C"/>
+                                            <Setter TargetName="arrowBorder" Property="Background" Value="#E607080C"/>
                                             <Setter TargetName="arrowBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                         </Trigger>
                                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -395,12 +347,12 @@
                                 Content="&#xE769;">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="autoAdvanceBorder" Background="#8807080C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="17">
+                                    <Border x:Name="autoAdvanceBorder" Background="#C807080C" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="17">
                                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="autoAdvanceBorder" Property="Background" Value="#CC07080C"/>
+                                            <Setter TargetName="autoAdvanceBorder" Property="Background" Value="#E607080C"/>
                                             <Setter TargetName="autoAdvanceBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                         </Trigger>
                                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -412,11 +364,8 @@
                         </Button>
 
                         <!-- Loading State Shimmer / Placeholder -->
-                        <Border x:Name="SliderLoadingOverlay" Background="#0D0F14" Visibility="Collapsed" IsHitTestVisible="False">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="28" HorizontalAlignment="Center" Opacity="0.3" Margin="0,0,0,8"/>
-                                <TextBlock Text="Loading featured games..." FontSize="13" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center"/>
-                            </StackPanel>
+                        <Border x:Name="SliderLoadingOverlay" Background="{DynamicResource CardBackgroundBrush}" Visibility="Collapsed" IsHitTestVisible="False">
+                            <TextBlock Text="Loading featured games..." FontSize="13" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
                 </Border>
@@ -425,48 +374,14 @@
                 <Border Style="{StaticResource PanelCard}">
                     <StackPanel>
                         <Grid Margin="0,0,0,18">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Recently Updated" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <!-- Segmented Tab Navigation -->
-                            <Border Background="#14161D"
-                                    BorderBrush="#242938"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="3"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal">
-                                    <RadioButton x:Name="TabManifestRadio"
-                                                 Content="Manifest"
-                                                 GroupName="RecentTabs"
-                                                 IsChecked="True"
-                                                 Checked="RecentTab_Checked"
-                                                 Style="{StaticResource RecentSegmentRadioButtonStyle}"/>
-                                    <RadioButton x:Name="TabBypassRadio"
-                                                 Content="Bypass"
-                                                 GroupName="RecentTabs"
-                                                 Checked="RecentTab_Checked"
-                                                 Style="{StaticResource RecentSegmentRadioButtonStyle}"/>
-                                    <RadioButton x:Name="TabOnlineFixRadio"
-                                                 Content="OnlineFix"
-                                                 GroupName="RecentTabs"
-                                                 Checked="RecentTab_Checked"
-                                                 Style="{StaticResource RecentSegmentRadioButtonStyle}"/>
-                                </StackPanel>
-                            </Border>
+                            <TextBlock Text="Recently Updated" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
 
                             <Button x:Name="SeeMoreRecentButton"
                                     Style="{StaticResource SeeMoreButtonStyle}"
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Center"
                                     Click="SeeMoreRecent_Click">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="SeeMoreRecentText" Text="See more" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    <TextBlock Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="6,1,0,0" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
-                                </StackPanel>
+                                <TextBlock x:Name="SeeMoreRecentText" Text="See more" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </Button>
                         </Grid>
 
@@ -481,6 +396,68 @@
                                    Foreground="{DynamicResource MutedForegroundBrush}" 
                                    FontSize="13"
                                    Margin="0,20,0,10" 
+                                   HorizontalAlignment="Center"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Recent Online Fixes (Dedicated Shelf) -->
+                <Border Style="{StaticResource PanelCard}" Margin="0,24,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,16">
+                            <TextBlock Text="Recent Online Fixes" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+
+                            <Button x:Name="SeeMoreOnlineFixButton"
+                                    Style="{StaticResource SeeMoreButtonStyle}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Click="SeeMoreOnlineFix_Click">
+                                <TextBlock Text="See more" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </Button>
+                        </Grid>
+
+                        <UniformGrid x:Name="RecentOnlineFixPanel"
+                                     Rows="1"
+                                     HorizontalAlignment="Stretch"
+                                     Margin="0,4,0,0"
+                                     SnapsToDevicePixels="True"/>
+
+                        <TextBlock x:Name="RecentOnlineFixPlaceholder"
+                                   Text="Loading recent online fixes..."
+                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                   FontSize="13"
+                                   Margin="0,16,0,8"
+                                   HorizontalAlignment="Center"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Recent Game Bypasses (Dedicated Shelf) -->
+                <Border Style="{StaticResource PanelCard}" Margin="0,24,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,16">
+                            <TextBlock Text="Recent Game Bypasses" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+
+                            <Button x:Name="SeeMoreBypassButton"
+                                    Style="{StaticResource SeeMoreButtonStyle}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Click="SeeMoreBypass_Click">
+                                <TextBlock Text="See more" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </Button>
+                        </Grid>
+
+                        <UniformGrid x:Name="RecentBypassPanel"
+                                     Rows="1"
+                                     HorizontalAlignment="Stretch"
+                                     Margin="0,4,0,0"
+                                     SnapsToDevicePixels="True"/>
+
+                        <TextBlock x:Name="RecentBypassPlaceholder"
+                                   Text="Loading recent game bypasses..."
+                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                   FontSize="13"
+                                   Margin="0,16,0,8"
                                    HorizontalAlignment="Center"
                                    Visibility="Collapsed"/>
                     </StackPanel>

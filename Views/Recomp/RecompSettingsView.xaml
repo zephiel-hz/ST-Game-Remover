@@ -1,0 +1,333 @@
+<Grid x:Class="SteamPluginManager.Views.Recomp.RecompSettingsView"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
+      x:Name="SettingsPanel"
+      Margin="28,22,28,18">
+    <Grid.Resources>
+        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
+    </Grid.Resources>
+
+    <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+
+    <TextBlock Grid.Row="0" Text="Settings" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,18"/>
+
+    <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="216"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Category Navigation (.set-nav) -->
+        <StackPanel Grid.Column="0" Margin="0,0,22,0">
+            <RadioButton x:Name="SetTabGeneralBtn" GroupName="RecompSettingsTabs" IsChecked="True" Style="{StaticResource RecompSettingsTabStyle}" Checked="SettingsTab_Changed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="General" VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SetTabLibraryBtn" GroupName="RecompSettingsTabs" Style="{StaticResource RecompSettingsTabStyle}" Checked="SettingsTab_Changed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Games and folders" VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SetTabDownloadsBtn" GroupName="RecompSettingsTabs" Style="{StaticResource RecompSettingsTabStyle}" Checked="SettingsTab_Changed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Updates and downloads" VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SetTabAppearanceBtn" GroupName="RecompSettingsTabs" Style="{StaticResource RecompSettingsTabStyle}" Checked="SettingsTab_Changed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE790;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Appearance" VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SetTabPcBtn" GroupName="RecompSettingsTabs" Style="{StaticResource RecompSettingsTabStyle}" Checked="SettingsTab_Changed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Your PC" VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SetTabAboutBtn" GroupName="RecompSettingsTabs" Style="{StaticResource RecompSettingsTabStyle}" Checked="SettingsTab_Changed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="About" VerticalAlignment="Center"/>
+                </StackPanel>
+            </RadioButton>
+        </StackPanel>
+
+        <!-- Right Settings Content Pane -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
+            <StackPanel Margin="0,0,6,24">
+
+                <!-- GENERAL -->
+                <StackPanel x:Name="SetPageGeneral">
+                    <TextBlock Text="Catalog" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4" Margin="0,0,0,20">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,20,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Refresh Catalog" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Fetch the latest list of recomps, releases and artwork right now." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button Content="Refresh now" HorizontalAlignment="Right" VerticalAlignment="Center" Height="34" Padding="16,0" FontSize="12.5" FontWeight="SemiBold" Click="RefreshCatalog_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,70,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Hide AI-assisted recomps" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Recomps whose developers used AI tools for code, art or writing will be hidden from Home and Catalog." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox x:Name="SetHideAiSwitch" HorizontalAlignment="Right" VerticalAlignment="Center" Width="56" Click="SettingsOption_Changed" Style="{StaticResource RecompSwitchToggleStyle}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Startup" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                        <Grid>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Opens On" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                <TextBlock Text="The page you see when switching into HZ Recomp." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource ButtonBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="3">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SetStartHomeBtn" Content="Home" GroupName="SetStartPage" IsChecked="True" Style="{StaticResource RecompSegmentRadioStyle}" Checked="SettingsStartPage_Changed"/>
+                                    <RadioButton x:Name="SetStartCatalogBtn" Content="Catalog" GroupName="SetStartPage" Style="{StaticResource RecompSegmentRadioStyle}" Checked="SettingsStartPage_Changed"/>
+                                    <RadioButton x:Name="SetStartLibraryBtn" Content="Library" GroupName="SetStartPage" Style="{StaticResource RecompSegmentRadioStyle}" Checked="SettingsStartPage_Changed"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- GAMES AND FOLDERS -->
+                <StackPanel x:Name="SetPageLibrary" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="Recomp Library" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                        <Button Content="Add a folder" HorizontalAlignment="Right" Height="30" Padding="14,0" FontSize="12" FontWeight="SemiBold" Click="AddLibraryFolder_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                    </Grid>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Text="Each game gets its own folder in your library. New games go to the default folder (C:\HZ Recomp unless changed)." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                            <ItemsControl x:Name="SetLibraryFoldersItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12">
+                                            <Grid>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <TextBlock Text="{Binding FolderPath}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                                    <TextBlock Text="{Binding DetailsText}" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Content="Open" Tag="{Binding FolderPath}" Click="OpenSpecificFolder_Click" Height="30" Padding="12,0" FontSize="12" Margin="0,0,6,0" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                                                    <Button Content="Make default" Tag="{Binding FolderPath}" Click="MakeDefaultLibraryFolder_Click" Visibility="{Binding CanMakeDefault, Converter={StaticResource BoolToVisibility}}" Height="30" Padding="12,0" FontSize="12" Margin="0,0,6,0" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                                                    <Button Content="Remove" Tag="{Binding FolderPath}" Click="RemoveLibraryFolder_Click" Visibility="{Binding CanMakeDefault, Converter={StaticResource BoolToVisibility}}" Height="30" Padding="12,0" FontSize="12" Foreground="#FF8D8D" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Installing" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4" Margin="0,0,0,20">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,70,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Ask Where to Install" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Pick the folder each time you install a game. Off: new games go directly to your default library folder." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox x:Name="SetAskWhereSwitch" HorizontalAlignment="Right" VerticalAlignment="Center" Width="56" Click="SettingsOption_Changed" Style="{StaticResource RecompSwitchToggleStyle}"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,20,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Bring Existing Recomp" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Link an already installed local .exe build or GitHub repository to your Library." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button Content="Add a Recomp" HorizontalAlignment="Right" VerticalAlignment="Center" Height="32" Padding="14,0" FontSize="12" FontWeight="SemiBold" Click="OpenAddRecompModal_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="Where do you keep your ROMs?" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                        <Button Content="Add a folder" HorizontalAlignment="Right" Height="30" Padding="14,0" FontSize="12" FontWeight="SemiBold" Click="AddRomFolder_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                    </Grid>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Text="Point HZ Recomp to your ROMs, ISOs and disc backups. Files stay locally on your PC." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="SetRomFoldersEmptyText" Text="No ROM folders added yet." FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,4,0,4"/>
+                            <ItemsControl x:Name="SetRomFoldersItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,10">
+                                            <Grid>
+                                                <TextBlock Text="{Binding}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                                                <Button Content="Open" Tag="{Binding}" Click="OpenSpecificFolder_Click" HorizontalAlignment="Right" Height="28" Padding="12,0" FontSize="11.5" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Screenshots &amp; Save Backups" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Screenshots Folder" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock x:Name="SetScreenshotsPathText" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Content="Open" HorizontalAlignment="Right" Height="30" Padding="14,0" FontSize="12" Click="OpenScreenshotsFolder_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Save Backups Folder" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock x:Name="SetSavesPathText" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Content="Open" HorizontalAlignment="Right" Height="30" Padding="14,0" FontSize="12" Click="OpenSavesFolder_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- UPDATES AND DOWNLOADS -->
+                <StackPanel x:Name="SetPageDownloads" Visibility="Collapsed">
+                    <TextBlock Text="Downloads" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4" Margin="0,0,0,20">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,160,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Keep downloaded files" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Off: downloaded archives are removed once extracted. On: kept in your library's .downloads folder." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button Content="Open .downloads" Click="OpenKeptDownloadsFolder_Click" Height="30" Padding="12,0" FontSize="12" Margin="0,0,10,0" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                                    <CheckBox x:Name="SetKeepDownloadsSwitch" Width="56" Click="SettingsOption_Changed" Style="{StaticResource RecompSwitchToggleStyle}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Download History" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock x:Name="SetDownloadHistoryCountText" Text="0 entries saved" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button Content="Clear History" HorizontalAlignment="Right" VerticalAlignment="Center" Height="32" Padding="14,0" FontSize="12" Click="ClearCompletedDownloads_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Catalog &amp; Releases" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                        <Grid>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Check for Catalog Updates" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                <TextBlock Text="Pull the latest release tags and trending rankings from RecompLauncher." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Button Content="Check now" HorizontalAlignment="Right" VerticalAlignment="Center" Height="32" Padding="16,0" FontSize="12" FontWeight="SemiBold" Click="RefreshCatalog_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- APPEARANCE -->
+                <StackPanel x:Name="SetPageAppearance" Visibility="Collapsed">
+                    <TextBlock Text="Appearance" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,70,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Featured Banner on Home" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="The hero showcase carousel at the top of Home. Turn off to start directly with game shelves." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox x:Name="SetShowHeroSwitch" HorizontalAlignment="Right" VerticalAlignment="Center" Width="56" Click="SettingsOption_Changed" Style="{StaticResource RecompSwitchToggleStyle}"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel Margin="0,0,70,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Cover Size Slider" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Shows the floating card size slider at the bottom right of the Library." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox x:Name="SetShowSliderSwitch" HorizontalAlignment="Right" VerticalAlignment="Center" Width="56" Click="SettingsOption_Changed" Style="{StaticResource RecompSwitchToggleStyle}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- YOUR PC -->
+                <StackPanel x:Name="SetPagePc" Visibility="Collapsed">
+                    <TextBlock Text="Your PC" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Microsoft Visual C++ Runtime" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Required by almost every Windows PC recompilation." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SetPcVcRedistText" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Vulkan Runtime" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Included with modern graphics drivers. N64 &amp; newer recomps render with Vulkan." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SetPcVulkanText" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="AVX2 Instruction Set" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Needed by several Xbox 360 and high-performance recomps." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SetPcAvx2Text" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Operating System" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock x:Name="SetPcOsText" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ABOUT -->
+                <StackPanel x:Name="SetPageAbout" Visibility="Collapsed">
+                    <TextBlock Text="About" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,16" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Text="HZ Recomp Â· Windows PC" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                            <TextBlock Text="HZ Recomp brings PC recompilations and native ports directly from their developers' GitHub Releases into your library folder, with save backups and launch management."
+                                       FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Start over" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                        <Grid>
+                            <StackPanel Margin="0,0,140,0" VerticalAlignment="Center">
+                                <TextBlock Text="Reset Settings" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                <TextBlock Text="Restores HZ Recomp settings back to C:\HZ Recomp defaults. Your installed games and saves stay safe." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Button Content="Reset settings" HorizontalAlignment="Right" VerticalAlignment="Center" Height="34" Padding="16,0" FontSize="12.5" FontWeight="SemiBold" Click="ResetRecompSettings_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Grid>

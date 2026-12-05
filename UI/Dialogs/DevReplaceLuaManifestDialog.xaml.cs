@@ -654,7 +654,7 @@ namespace SteamPluginManager.UI.Dialogs
                     }
 
                     string? fallbackGameName = _knownGames.FirstOrDefault(game => game.AppId == TargetAppId)?.Name;
-                    var (catalogUpdated, catalogMessage, gameName) = await ManifestHubService.RegisterUploadedFolderAsync(
+                    var (catalogUpdated, catalogMessage, gameName) = await ManifestCatalogService.RegisterUploadedFolderAsync(
                         TargetAppId,
                         bytes,
                         status => Dispatcher.Invoke(() =>

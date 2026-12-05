@@ -179,13 +179,14 @@ namespace SteamPluginManager
         {
             return themeName?.Trim() switch
             {
-                "Dark" or "DarkOrange" => "SGR.ico",
-                "DarkBlue" => "SGR_blue.ico",
-                "DarkGreen" => "SGR_green.ico",
-                "DarkPink" => "SGR_pink.ico",
-                "DarkPurple" => "SGR_purple.ico",
+                "Dark" or "DarkOrange" or "DarkPeach" => "SGR.ico",
+                "DarkBlue" or "DarkSky" => "SGR_blue.ico",
+                "DarkCyan" => "SGR_cyan.ico",
+                "DarkGreen" or "DarkMint" => "SGR_green.ico",
+                "DarkPink" or "DarkRose" => "SGR_pink.ico",
+                "DarkPurple" or "DarkLavender" => "SGR_purple.ico",
                 "DarkYellow" => "SGR_yellow.ico",
-                    "DarkRed" => "SGR_red.ico",
+                "DarkRed" => "SGR_red.ico",
                 _ => "SGR.ico"
             };
         }

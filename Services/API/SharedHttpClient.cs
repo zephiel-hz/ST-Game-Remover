@@ -483,5 +483,23 @@ namespace SteamPluginManager
             return (resolvedHero ?? TryGetCachedHeroAndLogoPaths(appId, cacheFolder, parentAppId).HeroPath,
                     FirstExistingNonEmptyPath(logoCachePath) ?? TryGetCachedHeroAndLogoPaths(appId, cacheFolder, parentAppId).LogoPath);
         }
+
+        public static System.Windows.Media.Imaging.BitmapImage? LoadFrozenBitmap(string? filePath, int? decodePixelWidth = null)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return null;
+
+            var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+            bitmap.BeginInit();
+            bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
+            bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            if (decodePixelWidth.HasValue && decodePixelWidth.Value > 0)
+            {
+                bitmap.DecodePixelWidth = decodePixelWidth.Value;
+            }
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
+        }
     }
 }

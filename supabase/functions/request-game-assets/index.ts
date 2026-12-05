@@ -12,10 +12,14 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const jsonResponse = (status: number, body: Record<string, unknown>) =>
+const jsonResponse = (
+  status: number,
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
+) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, ...extraHeaders, "Content-Type": "application/json" },
   });
 
 const safeFileName = (value: string, fallback: string): string => {
@@ -36,8 +40,13 @@ const fileNameFromResponse = (response: Response, fallback: string): string => {
   return safeFileName(name, fallback);
 };
 
-const errorResponse = (status: number, code: string, source: string, error: string) =>
-  jsonResponse(status, { code, source, error });
+const errorResponse = (
+  status: number,
+  code: string,
+  source: string,
+  error: string,
+  extraHeaders?: Record<string, string>,
+) => jsonResponse(status, { code, source, error }, extraHeaders);
 
 const luaToolsCookieHeader = (storedCookie: string): string => {
   const lines = storedCookie.split(/\r?\n/);
@@ -97,7 +106,12 @@ const luaToolsCookieHeader = (storedCookie: string): string => {
   return cookies.join("; ");
 };
 
-const multipartResponse = (files: UpstreamFile[], isDenuvo: boolean, source: string) => {
+const multipartResponse = (
+  files: UpstreamFile[],
+  isDenuvo: boolean,
+  source: string,
+  extraHeaders?: Record<string, string>,
+) => {
   const boundary = `hz-lua-manager-${crypto.randomUUID()}`;
   const encoder = new TextEncoder();
   const parts: BlobPart[] = [];
@@ -119,7 +133,8 @@ const multipartResponse = (files: UpstreamFile[], isDenuvo: boolean, source: str
     status: 200,
     headers: {
       ...corsHeaders,
-      "Access-Control-Expose-Headers": "X-Game-Denuvo, X-Game-Source",
+      ...extraHeaders,
+      "Access-Control-Expose-Headers": "X-Game-Denuvo, X-Game-Source, X-Lua-Tools-Cookie-Alert, X-Request-Source-Debug",
       "Content-Type": `multipart/mixed; boundary=${boundary}`,
       "X-Game-Denuvo": String(isDenuvo),
       "X-Game-Source": source,
@@ -326,72 +341,43 @@ Deno.serve(async (request: Request) => {
     }
 
     const hubcapApiKeys = await getHubcapApiKeys(admin);
-    if (hubcapApiKeys.length === 0) {
-      return errorResponse(
-        401,
-        "hubcap_api_key_invalid",
-        "Hubcap Manifest",
-        "No Hubcap API key is configured.",
-      );
-    }
-
     const hubcapBaseUrl = (Deno.env.get("HUBCAP_BASE_URL") ??
       "https://hubcapmanifest.com/api/v1").replace(/\/+$/, "");
-    let hubcapApiKey: string | null = null;
-    let isDenuvo: boolean | null = null;
+
+    const isDenuvo = await detectDenuvo(appId, hubcapApiKeys[0]?.apiKey ?? "");
+    if (isDenuvo === null) {
+      return jsonResponse(502, { error: "Could not determine whether the game uses Denuvo." });
+    }
+
     let files: UpstreamFile[] = [];
-    let invalidKeyCount = 0;
-    let rateLimited = false;
-    let gameAccessDenied = false;
-    let denuvoDetectionFailed = false;
     let selectedHubcapAccount: 1 | 2 | null = null;
+    let source = isDenuvo ? "Hubcap Manifest" : "lua.tools";
+    let luaToolsCookieAlert: string | null = null;
+    let luaToolsStatus = isDenuvo ? "skipped_denuvo" : "not_checked";
 
-    for (const { accountNumber, apiKey: candidateKey } of hubcapApiKeys) {
-      let validationResponse: Response;
-      try {
-        validationResponse = await fetch(`${hubcapBaseUrl}/lua/730`, {
-          headers: hubcapHeaders(candidateKey),
-          signal: AbortSignal.timeout(15000),
-        });
-      } catch (error) {
-        console.error("Could not validate a Hubcap API key:", error);
-        return jsonResponse(502, { error: "Could not validate the Hubcap API keys." });
-      }
-
-      if (validationResponse.status === 401 || validationResponse.status === 403) {
-        invalidKeyCount++;
-        await validationResponse.body?.cancel();
-        continue;
-      }
-      if (validationResponse.status === 429) {
-        rateLimited = true;
-        await validationResponse.body?.cancel();
-        continue;
-      }
-      if (!validationResponse.ok) {
-        console.error("Hubcap API key validation returned HTTP", validationResponse.status);
-        await validationResponse.body?.cancel();
-        return jsonResponse(502, { error: "Could not validate the Hubcap API keys." });
-      }
-      await validationResponse.body?.cancel();
-
-      const candidateIsDenuvo = await detectDenuvo(appId, candidateKey);
-      if (candidateIsDenuvo === null) {
-        denuvoDetectionFailed = true;
-        continue;
+    if (isDenuvo) {
+      if (hubcapApiKeys.length === 0) {
+        return errorResponse(
+          401,
+          "hubcap_api_key_invalid",
+          "Hubcap Manifest",
+          "No Hubcap API key is configured.",
+        );
       }
 
-      if (candidateIsDenuvo) {
+      let accessDeniedCount = 0;
+      let rateLimited = false;
+      for (const { accountNumber, apiKey: candidateKey } of hubcapApiKeys) {
         let result: Awaited<ReturnType<typeof downloadHubcapFiles>>;
         try {
-          result = await downloadHubcapFiles(appId, candidateIsDenuvo, candidateKey, hubcapBaseUrl);
+          result = await downloadHubcapFiles(appId, true, candidateKey, hubcapBaseUrl);
         } catch (error) {
           console.error("Could not download game files from Hubcap:", error);
           return jsonResponse(502, { error: "Could not download this game's files from Hubcap." });
         }
 
         if (result.accessDenied) {
-          gameAccessDenied = true;
+          accessDeniedCount++;
           continue;
         }
         if (result.rateLimited) {
@@ -399,118 +385,96 @@ Deno.serve(async (request: Request) => {
           continue;
         }
 
-        hubcapApiKey = candidateKey;
-        isDenuvo = true;
         selectedHubcapAccount = accountNumber;
         files = result.files;
         break;
       }
 
-      hubcapApiKey = candidateKey;
-      isDenuvo = false;
-      selectedHubcapAccount = accountNumber;
-      break;
-    }
-
-    if (hubcapApiKey === null || isDenuvo === null) {
-      if (invalidKeyCount === hubcapApiKeys.length) {
-        return errorResponse(
-          401,
-          "hubcap_api_key_invalid",
-          "Hubcap Manifest",
-          "All configured Hubcap API keys are invalid or expired.",
-        );
-      }
-      if (gameAccessDenied) {
-        console.warn("Hubcap denied game-file access for all usable API keys.");
+      if (selectedHubcapAccount === null) {
+        if (accessDeniedCount === hubcapApiKeys.length) {
+          return errorResponse(
+            401,
+            "hubcap_api_key_invalid",
+            "Hubcap Manifest",
+            "All configured Hubcap API keys were rejected or denied access.",
+          );
+        }
+        if (rateLimited) {
+          return jsonResponse(502, { error: "All configured Hubcap accounts are rate limited." });
+        }
         return errorResponse(
           502,
-          "hubcap_game_access_denied",
+          "hubcap_keys_unavailable",
           "Hubcap Manifest",
-          "Hubcap denied access to this game's files for all usable accounts.",
+          "No configured Hubcap account could process this request.",
         );
       }
-      if (rateLimited) {
-        return jsonResponse(502, { error: "All configured Hubcap accounts are rate limited." });
-      }
-      if (denuvoDetectionFailed) {
-        return jsonResponse(502, { error: "Could not determine whether the game uses Denuvo." });
-      }
-      return errorResponse(
-        502,
-        "hubcap_keys_unavailable",
-        "Hubcap Manifest",
-        "No configured Hubcap account could process this request.",
-      );
-    }
 
-    let source = isDenuvo ? "Hubcap Manifest" : "lua.tools";
-
-    if (isDenuvo) {
       console.log(`Hubcap request completed using account ${selectedHubcapAccount}.`);
     } else {
       const luaToolsCookie = await getCredential(admin, "lua_tools_cookie");
+      let luaToolsFileMissing = false;
+
       if (!luaToolsCookie.trim()) {
-        return errorResponse(
-          401,
-          "lua_tools_cookie_invalid",
-          source,
-          "lua.tools cookie is empty or invalid.",
-        );
-      }
+        luaToolsCookieAlert = "lua.tools cookie is empty or invalid.";
+        luaToolsStatus = "empty_cookie";
+        luaToolsFileMissing = true;
+      } else {
+        let cookieHeader: string | null = null;
+        try {
+          cookieHeader = luaToolsCookieHeader(luaToolsCookie);
+        } catch (error) {
+          console.error("Could not parse the stored lua.tools cookie:", error);
+          luaToolsCookieAlert = "The cookie export has no active cookies matching lua.tools and its manifest download path.";
+          luaToolsStatus = "cookie_parse_error";
+          luaToolsFileMissing = true;
+        }
 
-      let cookieHeader: string;
-      try {
-        cookieHeader = luaToolsCookieHeader(luaToolsCookie);
-      } catch (error) {
-        console.error("Could not parse the stored lua.tools cookie:", error);
-        return errorResponse(
-          401,
-          "lua_tools_cookie_format_invalid",
-          source,
-          "The cookie export has no active cookies matching lua.tools and its manifest download path.",
-        );
-      }
-
-      const query = new URLSearchParams({
-        appid: String(appId),
-        source: "Luie",
-        game_name: gameName,
-      });
-      const response = await fetch(
-        `https://lua.tools/api/manifest/download?${query.toString()}`,
-        {
-          headers: {
-            Cookie: cookieHeader,
-            "User-Agent": "HZLuaManager/1.0",
-          },
-          signal: AbortSignal.timeout(30000),
-        },
-      );
-
-      if (response.status === 401 || response.status === 403) {
-        return errorResponse(
-          401,
-          "lua_tools_cookie_invalid",
-          source,
-          "lua.tools cookie is invalid or expired.",
-        );
-      }
-      let luaToolsFileMissing = response.status === 404;
-      if (!luaToolsFileMissing && !response.ok) {
-        console.error("lua.tools returned HTTP", response.status);
-        return jsonResponse(502, { error: `lua.tools returned HTTP ${response.status}.` });
-      }
-
-      if (!luaToolsFileMissing) {
-        const content = new Uint8Array(await response.arrayBuffer());
-        luaToolsFileMissing = content.length === 0;
-        if (!luaToolsFileMissing) {
-          files.push({
-            fileName: fileNameFromResponse(response, `${appId}.lua`),
-            contentType: response.headers.get("content-type") ?? "application/octet-stream",
-            content,
+        if (cookieHeader) {
+          const query = new URLSearchParams({
+            appid: String(appId),
+            source: "Luie",
+            game_name: gameName,
           });
+          const response = await fetch(
+            `https://lua.tools/api/manifest/download?${query.toString()}`,
+            {
+              headers: {
+                Cookie: cookieHeader,
+                "User-Agent": "HZLuaManager/1.0",
+              },
+              signal: AbortSignal.timeout(30000),
+            },
+          );
+
+          if (response.status === 401 || response.status === 403) {
+            luaToolsCookieAlert = "lua.tools cookie is invalid or expired.";
+            luaToolsStatus = `http_${response.status}`;
+            luaToolsFileMissing = true;
+          } else {
+            luaToolsFileMissing = response.status === 404;
+            if (luaToolsFileMissing) {
+              luaToolsStatus = "http_404";
+            } else if (!response.ok) {
+              console.error("lua.tools returned HTTP", response.status);
+              return jsonResponse(502, { error: `lua.tools returned HTTP ${response.status}.` });
+            }
+
+            if (!luaToolsFileMissing) {
+              const content = new Uint8Array(await response.arrayBuffer());
+              luaToolsFileMissing = content.length === 0;
+              if (luaToolsFileMissing) {
+                luaToolsStatus = "empty_body";
+              } else {
+                luaToolsStatus = `http_${response.status}_ok(${content.length}B)`;
+                files.push({
+                  fileName: fileNameFromResponse(response, `${appId}.lua`),
+                  contentType: response.headers.get("content-type") ?? "application/octet-stream",
+                  content,
+                });
+              }
+            }
+          }
         }
       }
 
@@ -567,14 +531,25 @@ Deno.serve(async (request: Request) => {
       }
     }
 
+    const debugSummary =
+      `denuvo=${isDenuvo}; lua_tools=${luaToolsStatus}; source=${source}` +
+      (selectedHubcapAccount ? `; hubcap_account=${selectedHubcapAccount}` : "");
+    const extraHeaders: Record<string, string> = {
+      "X-Request-Source-Debug": debugSummary,
+    };
+    if (luaToolsCookieAlert) {
+      extraHeaders["X-Lua-Tools-Cookie-Alert"] = luaToolsCookieAlert;
+    }
+
     if (files.length === 0 || files.every((file) => file.content.length === 0)) {
-      return errorResponse(404, "game_not_found", source, `Game was not found on ${source}.`);
+      return errorResponse(404, "game_not_found", source, `Game was not found on ${source}.`, extraHeaders);
     }
 
     return multipartResponse(
       files.filter((file) => file.content.length > 0),
       isDenuvo,
       source,
+      extraHeaders,
     );
   } catch (error) {
     console.error("Game asset request failed:", error);

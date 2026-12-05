@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using SteamPluginManager.Services.API;
+using SteamPluginManager.Services.Security;
 
 namespace SteamPluginManager.Services.Profile
 {
@@ -197,11 +199,20 @@ namespace SteamPluginManager.Services.Profile
                 }
                 _negativeCache.TryRemove(userId, out _);
 
-                // Upload to the OnlineFix Cloudflare R2 account (folder pfp/{userId}.jpg)
+                // Upload via r2-storage Edge Function (pfp/{userId}.jpg)
                 string remoteKey = $"pfp/{userId}.jpg";
-                await OnlineFixR2Config.UploadBytesAsync(remoteKey, imageBytes, "image/jpeg");
+                await EdgeFunctionClient.PostJsonAsync(
+                    "r2-storage",
+                    new
+                    {
+                        action = "avatar-upload",
+                        bucketType = "onlinefix",
+                        userId,
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        dataBase64 = Convert.ToBase64String(imageBytes)
+                    });
 
-                Logger.Log($"[ProfilePictureCache] Successfully uploaded avatar for user {userId} to Cloudflare R2: {remoteKey}");
+                Logger.Log($"[ProfilePictureCache] Successfully uploaded avatar for user {userId} via Edge Function: {remoteKey}");
 
                 // Notify UI
                 OnAvatarUpdated?.Invoke(userId, img);
@@ -232,11 +243,19 @@ namespace SteamPluginManager.Services.Profile
                 _memoryCache.TryRemove(userId, out _);
                 _negativeCache[userId] = DateTime.UtcNow;
 
-                // Delete from the OnlineFix Cloudflare R2 account
-                string remoteKey = $"pfp/{userId}.jpg";
-                await OnlineFixR2Config.DeleteFileAsync(remoteKey);
+                // Delete via r2-storage Edge Function
+                await EdgeFunctionClient.PostJsonAsync(
+                    "r2-storage",
+                    new
+                    {
+                        action = "avatar-delete",
+                        bucketType = "onlinefix",
+                        userId,
+                        deviceId = DeviceIdentifier.GetDeviceId()
+                    },
+                    requireAdminSecret: SteamPluginManager.Services.Security.AdminSessionService.HasAdminSecret);
 
-                Logger.Log($"[ProfilePictureCache] Deleted avatar for user {userId} from Cloudflare R2 and cache.");
+                Logger.Log($"[ProfilePictureCache] Deleted avatar for user {userId} via Edge Function and cache.");
 
                 // Notify UI
                 OnAvatarUpdated?.Invoke(userId, null);

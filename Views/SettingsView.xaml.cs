@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 using System.Linq;
 using System.Diagnostics;
 using Microsoft.Win32;
+using SteamPluginManager.Services.API;
+using SteamPluginManager.Services.Security;
 using SteamPluginManager.Services.Steam;
 
 namespace SteamPluginManager.Views
@@ -26,19 +28,6 @@ namespace SteamPluginManager.Views
         private string? _steamtoolsLatestVersion = null;
         private bool _steamtoolsUpdateAvailable = false;
         private string? _steamtoolsInstalledVersion = null;
-
-        private static string BugReportWebhookUrl
-        {
-            get
-            {
-                var configuredUrl = ServiceConfiguration.Current.Discord.BugReportWebhookUrl;
-                if (!string.IsNullOrWhiteSpace(configuredUrl))
-                    return configuredUrl.Trim();
-
-                var environmentUrl = Environment.GetEnvironmentVariable("DISCORD_BUG_REPORT_WEBHOOK_URL");
-                return string.IsNullOrWhiteSpace(environmentUrl) ? string.Empty : environmentUrl.Trim();
-            }
-        }
 
         public SettingsView()
         {
@@ -557,7 +546,7 @@ namespace SteamPluginManager.Views
                 if (_isSteamtoolsInstalled)
                 {
                     // Uninstall: restore Steam to original state
-                    var dlg = new StyledMessageDialog("⚠️ Uninstall Steamtools", "Uninstall Steamtools?\n\nThis will remove the modification and restore Steam to original state.\n\nNote: Steam will be restarted.", showCancel: true);
+                    var dlg = new StyledMessageDialog("⚠️ Uninstall Steamtools", "Uninstall Steamtools?\n\nThis will remove the modification and restore Steam to original state.\n\nIf Steam is currently running, it will be stopped first.", showCancel: true);
                     dlg.Owner = Window.GetWindow(this);
                     dlg.PrimaryButton.Content = "UNINSTALL";
                     dlg.SecondaryButton.Content = "CANCEL";
@@ -602,24 +591,14 @@ namespace SteamPluginManager.Views
                             }
                             steamPathForRestart = steamPath;
 
-                            // Kill Steam process if running
+                            // Stop Steam process only if running
                             try
                             {
                                 _overlayWindow?.SetStepInProgress(1);
-                                _overlayWindow?.SetStatus("Stopping Steam...");
-                                var steamProcs = Process.GetProcessesByName("steam");
-                                foreach (var proc in steamProcs)
-                                {
-                                    try
-                                    {
-                                        proc.Kill();
-                                        proc.WaitForExit(5000);
-                                    }
-                                    catch { }
-                                }
-                                await Task.Delay(1000);
+                                _overlayWindow?.SetStatus("Checking Steam process...");
+                                bool wasRunning = await StopSteamIfRunningAsync();
                                 _overlayWindow?.SetStepComplete(1);
-                                _overlayWindow?.SetStatus("Steam stopped");
+                                _overlayWindow?.SetStatus(wasRunning ? "Steam stopped" : "Steam is not running");
                             }
                             catch (Exception ex)
                             {
@@ -684,27 +663,8 @@ namespace SteamPluginManager.Views
                                 _overlayWindow?.SetStatus("Failed to clean registry (continuing)");
                             }
 
-                            // Restart Steam
-                            try
-                            {
-                                _overlayWindow?.SetStepInProgress(4);
-                                _overlayWindow?.SetStatus("Restarting Steam...");
-                                bool restarted = RestartSteamProcess(steamPath);
-                                if (restarted)
-                                {
-                                    _overlayWindow?.SetStepComplete(4);
-                                    _overlayWindow?.SetStatus("Steam restarted");
-                                }
-                                else
-                                {
-                                    _overlayWindow?.SetStatus("Failed to restart Steam");
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                Logger.Log($"[Steamtools] Failed to restart Steam: {ex.Message}");
-                                _overlayWindow?.SetStatus("Failed to restart Steam");
-                            }
+                            _overlayWindow?.SetStepComplete(4);
+                            _overlayWindow?.SetStatus("Uninstall complete");
 
                             // show result in overlay and auto-hide
                             _overlayWindow?.ShowResult("Steamtools uninstalled. Steam has been restored to original state.", true);
@@ -712,8 +672,6 @@ namespace SteamPluginManager.Views
                         catch (Exception ex)
                         {
                             Logger.Log($"[Steamtools] Uninstall error: {ex.Message}");
-                            if (!string.IsNullOrWhiteSpace(steamPathForRestart))
-                                RestartSteamProcess(steamPathForRestart);
                             SteamtoolsOverlayGrid.Visibility = Visibility.Collapsed;
                             var errorMsg = new StyledMessageDialog("❌ Error", $"Uninstall error: {ex.Message}");
                             errorMsg.Owner = Window.GetWindow(this);
@@ -857,6 +815,10 @@ namespace SteamPluginManager.Views
                             ZipFile.ExtractToDirectory(tempZipPath, extractDir);
 
                             _overlayWindow?.SetStepComplete(3);
+                            _overlayWindow?.SetStatus("Checking Steam process...");
+                            if (await StopSteamIfRunningAsync())
+                                _overlayWindow?.SetStatus("Steam stopped");
+
                             _overlayWindow?.SetStepInProgress(4);
                             _overlayWindow?.SetStatus("Copying all release files...");
                             OpenSteamToolDeploymentService.Deploy(
@@ -871,19 +833,6 @@ namespace SteamPluginManager.Views
                             _overlayWindow?.SetStatus("OpenSteamTools files installed.");
 
                             _overlayWindow?.SetStepComplete(5);
-                            _overlayWindow?.SetStepInProgress(6);
-                            _overlayWindow?.SetStatus("Restarting Steam...");
-
-                            bool restarted = RestartSteamProcess(steamPath);
-                            if (restarted)
-                            {
-                                Logger.Log("[Steamtools] Restarted Steam after installation");
-                            }
-                            else
-                            {
-                                Logger.Log("[Steamtools] Failed to restart Steam after installation");
-                            }
-
                             _overlayWindow?.SetStepComplete(6);
                             _overlayWindow?.ShowResult("Steamtools installed successfully!", true);
                             installationSucceeded = true;
@@ -916,6 +865,33 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[Steamtools] Action button error: {ex.Message}");
             }
+        }
+
+        private async Task<bool> StopSteamIfRunningAsync()
+        {
+            var steamProcs = Process.GetProcessesByName("steam");
+            if (steamProcs.Length == 0)
+                return false;
+
+            foreach (var proc in steamProcs)
+            {
+                try
+                {
+                    proc.Kill();
+                    proc.WaitForExit(5000);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[Steamtools] Failed to stop existing Steam process: {ex.Message}");
+                }
+                finally
+                {
+                    proc.Dispose();
+                }
+            }
+
+            await Task.Delay(1000);
+            return true;
         }
 
         private bool RestartSteamProcess(string? steamPath)
@@ -1571,19 +1547,9 @@ namespace SteamPluginManager.Views
                     ZipFile.ExtractToDirectory(tempZipPath, extractDir);
 
                     _overlayWindow?.SetStepComplete(3);
-                    _overlayWindow?.SetStatus("Stopping Steam...");
-                    foreach (var proc in Process.GetProcessesByName("steam"))
-                    {
-                        try
-                        {
-                            proc.Kill();
-                            proc.WaitForExit(5000);
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Log($"[Steamtools] Failed to stop existing Steam process: {ex.Message}");
-                        }
-                    }
+                    _overlayWindow?.SetStatus("Checking Steam process...");
+                    if (await StopSteamIfRunningAsync())
+                        _overlayWindow?.SetStatus("Steam stopped");
 
                     _overlayWindow?.SetStepInProgress(4);
                     _overlayWindow?.SetStatus("Copying all release files...");
@@ -1599,19 +1565,6 @@ namespace SteamPluginManager.Views
                     _overlayWindow?.SetStatus("OpenSteamTools files synchronized.");
 
                     _overlayWindow?.SetStepComplete(5);
-                    _overlayWindow?.SetStepInProgress(6);
-                    _overlayWindow?.SetStatus("Restarting Steam...");
-
-                    bool restarted = RestartSteamProcess(steamPath);
-                    if (restarted)
-                    {
-                        Logger.Log("[Steamtools] Restarted Steam after installation");
-                    }
-                    else
-                    {
-                        Logger.Log("[Steamtools] Failed to restart Steam after installation");
-                    }
-
                     _overlayWindow?.SetStepComplete(6);
                     _overlayWindow?.ShowResult(copyStplugInToLua ? "Steamtools installed successfully!" : "Steamtools updated successfully!", true);
                     installationSucceeded = true;
@@ -1741,16 +1694,14 @@ namespace SteamPluginManager.Views
                     }
                 };
 
-                var json = JsonSerializer.Serialize(payload);
-                using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                using var response = await SharedHttpClient.Instance.PostAsync(BugReportWebhookUrl, content);
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    Logger.Log($"[BugReport] Discord webhook failed: {response.StatusCode}");
-                    ShowBugReportValidation("The bug report could not be sent. Please try again later.");
-                    return;
-                }
+                await EdgeFunctionClient.PostJsonAsync(
+                    "discord-relay",
+                    new
+                    {
+                        channel = "bug_report",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        payload
+                    });
 
                 ModernMessageBox.Show("Bug report sent successfully. Thank you!", "Bug Report Sent", MessageBoxButton.OK, MessageBoxImage.Information);
                 HideBugReportPopup();

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using SteamPluginManager.Services.Security;
 
 namespace SteamPluginManager.Services.API
 {
@@ -84,26 +85,16 @@ namespace SteamPluginManager.Services.API
                     string.Equals(item.Key, feature.Key, StringComparison.OrdinalIgnoreCase))?.IsVisible ?? true,
                 StringComparer.OrdinalIgnoreCase);
 
-            string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/app_remote_config?on_conflict=key";
-            using var request = CreateRequest(HttpMethod.Post, url);
-            request.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
-            request.Content = new StringContent(
-                JsonSerializer.Serialize(new
+            await EdgeFunctionClient.PostJsonAsync(
+                "admin-ops",
+                new
                 {
-                    key = ConfigKey,
+                    action = "save-sidebar-visibility",
+                    deviceId = DeviceIdentifier.GetDeviceId(),
                     value = JsonSerializer.Serialize(values),
                     description = "Global visibility settings for user-facing sidebar feature buttons."
-                }),
-                Encoding.UTF8,
-                "application/json");
-
-            using var response = await SharedHttpClient.Instance.SendAsync(request);
-            string responseContent = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new HttpRequestException(
-                    $"Failed to save sidebar settings (HTTP {(int)response.StatusCode}): {responseContent}");
-            }
+                },
+                requireAdminSecret: true);
 
             SettingsChanged?.Invoke(values);
         }

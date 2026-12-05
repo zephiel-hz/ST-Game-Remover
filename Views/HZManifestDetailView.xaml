@@ -7,6 +7,7 @@
              Foreground="{DynamicResource ForegroundBrush}"
              SizeChanged="HZManifestDetailView_SizeChanged">
     <UserControl.Resources>
+        <helpers:ThumbnailDecodeConverter x:Key="ThumbnailDecodeConverter"/>
         <!-- Primary Orange CTA Button -->
         <Style x:Key="HeroPrimaryButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
@@ -349,7 +350,7 @@
                                     ToolTip="Install and unlock this manifest in Steam"/>
 
                             <Button x:Name="DeleteFilesButton"
-                                    Margin="0,0,0,8"
+                                    Margin="0,0,12,8"
                                     Background="{DynamicResource DangerButtonBrush}"
                                     BorderThickness="0"
                                     Style="{StaticResource HeroSecondaryButtonStyle}"
@@ -357,6 +358,14 @@
                                     Visibility="Collapsed"
                                     Content="DELETE FILES"
                                     ToolTip="Delete current game's lua and manifest files"/>
+
+                            <Button x:Name="TrainerButton"
+                                    Margin="0,0,0,8"
+                                    Style="{StaticResource HeroSecondaryButtonStyle}"
+                                    Click="TrainerButton_Click"
+                                    Visibility="Collapsed"
+                                    Content="TRAINER"
+                                    ToolTip="Download FLiNG Trainer for this game"/>
                         </WrapPanel>
                     </StackPanel>
 
@@ -507,7 +516,7 @@
                                                 Style="{StaticResource HoverShowcaseCardStyle}"
                                                 MouseLeftButtonUp="MediaGalleryItem_Click">
                                             <Grid>
-                                                <Image Source="{Binding ThumbnailUrl}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+                                                <Image Source="{Binding ThumbnailUrl, Converter={StaticResource ThumbnailDecodeConverter}}" helpers:ThumbnailDecodeConverter.ClearOnFailure="True" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
                                                 <!-- Subtle Dark Hover Dimmer -->
                                                 <Border x:Name="MediaHoverOverlay" Background="#14FFFFFF" Opacity="0" IsHitTestVisible="False"/>
                                                 <!-- Play Badge for Trailers -->
@@ -600,7 +609,7 @@
                                                 MouseLeftButtonUp="SimilarGameCard_Click">
                                             <Grid>
                                                 <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.22"/>
-                                                <Image Source="{Binding ThumbnailPath}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+                                                <Image Source="{Binding ThumbnailPath, Converter={StaticResource ThumbnailDecodeConverter}}" helpers:ThumbnailDecodeConverter.ClearOnFailure="True" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
                                                 <Border x:Name="SimilarHoverOverlay" Background="#14FFFFFF" Opacity="0" IsHitTestVisible="False"/>
                                                 <Border VerticalAlignment="Bottom" Height="64" IsHitTestVisible="False">
                                                     <Border.Background>

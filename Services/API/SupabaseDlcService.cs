@@ -67,13 +67,17 @@ namespace SteamPluginManager.Services.API
                     });
                 }
 
-                string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/games_dlc?on_conflict=game_app_id,dlc_app_id";
+                string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/rpc/sync_game_dlc_items";
                 using var client = new HttpClient();
-                client.DefaultRequestHeaders.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                client.DefaultRequestHeaders.Add("apikey", SupabaseConfig.SupabaseKey);
-                client.DefaultRequestHeaders.Add("Prefer", "resolution=merge-duplicates");
+                client.DefaultRequestHeaders.Add("Authorization", $"Bearer {SupabaseConfig.AnonKey}");
+                client.DefaultRequestHeaders.Add("apikey", SupabaseConfig.AnonKey);
 
-                var contentJson = JsonSerializer.Serialize(itemList);
+                var rpcPayload = new
+                {
+                    p_game_app_id = gameAppId,
+                    p_items = itemList
+                };
+                var contentJson = JsonSerializer.Serialize(rpcPayload);
                 var request = new HttpRequestMessage(HttpMethod.Post, url)
                 {
                     Content = new StringContent(contentJson, System.Text.Encoding.UTF8, "application/json")

@@ -1,0 +1,182 @@
+<Grid x:Class="SteamPluginManager.Views.Recomp.RecompComingSoonView"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:helpers="clr-namespace:SteamPluginManager.Helpers">
+    <Grid.Resources>
+        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
+    </Grid.Resources>
+
+    <!-- Coming Soon Content -->
+    <Grid Margin="22,22,22,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="6,0,6,12">
+            <StackPanel VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Coming Soon" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                    <TextBlock x:Name="ComingSoonCountText" Text="0 Recomps on the Way" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="12,0,0,5" VerticalAlignment="Bottom"/>
+                </StackPanel>
+                <TextBlock Text="Recomps on the way. Save one and we'll let you know the day it comes out." FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,5,0,0"/>
+            </StackPanel>
+
+            <Button HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Height="38"
+                    Padding="16,0"
+                    FontSize="12.5"
+                    Click="RequestRecompBtn_Click"
+                    Style="{StaticResource RecompPrimaryBtnStyle}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="+" FontSize="15" FontWeight="Bold" Margin="0,-1,6,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Request a Recomp" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
+            <StackPanel Margin="6,0,6,10">
+                <Border x:Name="ComingSoonEmptyText"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Padding="28,28"
+                        Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="28" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                        <TextBlock Text="Nothing announced right now" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Know of a recomp the launcher should have? Press Request a Recomp to ask for it." FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <ItemsControl x:Name="ComingSoonItemsControl"
+                              ItemTemplate="{StaticResource RecompPortraitCardTemplate}"
+                              Margin="-6,0,-10,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="7" VerticalAlignment="Top"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+
+    <!-- REQUEST A RECOMP MODAL OVERLAY -->
+    <Grid x:Name="RequestRecompModal"
+          Background="#B8000000"
+          Panel.ZIndex="45"
+          Visibility="Collapsed"
+          MouseLeftButtonDown="RequestRecompBackdrop_Click">
+        <Border Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource ButtonBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="18"
+                Width="460"
+                Padding="24"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MouseLeftButtonDown="ModalCard_ConsumeClick">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="32" ShadowDepth="10" Opacity="0.6"/>
+            </Border.Effect>
+            <StackPanel>
+                <TextBlock Text="Request a Recomp" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                <TextBlock Text="Know of a recomp the launcher doesn't have? Paste the link to its project page, and we'll review it for inclusion."
+                           FontSize="12.5"
+                           Foreground="{DynamicResource MutedForegroundBrush}"
+                           TextWrapping="Wrap"
+                           LineHeight="19"
+                           Margin="0,8,0,18"/>
+
+                <!-- Project Link Input -->
+                <Grid>
+                    <TextBox x:Name="RequestRecompUrlBox"
+                             Height="44"
+                             MaxLength="300"
+                             VerticalContentAlignment="Center"
+                             KeyDown="RequestRecompUrlBox_KeyDown"
+                             Style="{StaticResource RecompModalTextBoxStyle}"/>
+                    <TextBlock Text="https://..."
+                               FontSize="13"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               Margin="15,0,0,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=RequestRecompUrlBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <!-- Optional Note Input -->
+                <Grid Margin="0,12,0,0">
+                    <TextBox x:Name="RequestRecompNoteBox"
+                             Height="88"
+                             MaxLength="500"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             VerticalContentAlignment="Top"
+                             Style="{StaticResource RecompModalTextBoxStyle}"/>
+                    <TextBlock Text="Anything to add? Which game it is, or why you'd like it (optional)"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               TextWrapping="Wrap"
+                               Margin="15,12,15,0"
+                               VerticalAlignment="Top"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=RequestRecompNoteBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <TextBlock x:Name="RequestRecompErrorText"
+                           FontSize="12"
+                           Foreground="#FF7A7A"
+                           TextWrapping="Wrap"
+                           Margin="0,10,0,0"
+                           Visibility="Collapsed"/>
+
+                <Grid Margin="0,18,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            Content="Cancel"
+                            Height="42"
+                            FontSize="13.5"
+                            FontWeight="Bold"
+                            Click="CloseRequestRecompModal_Click"
+                            Style="{StaticResource RecompRoundedBtnStyle}"/>
+                    <Button x:Name="SendRecompRequestBtn"
+                            Grid.Column="2"
+                            Content="Send Request"
+                            Height="42"
+                            FontSize="13.5"
+                            Click="SendRecompRequestBtn_Click"
+                            Style="{StaticResource RecompPrimaryBtnStyle}"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Grid>

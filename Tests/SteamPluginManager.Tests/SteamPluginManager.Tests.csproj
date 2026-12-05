@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -19,6 +19,8 @@
     <Compile Include="..\..\Services\Steam\SteamtoolsVersionHelper.cs" Link="Services\Steam\SteamtoolsVersionHelper.cs" />
     <Compile Include="..\..\Services\Steam\OpenSteamToolDeploymentService.cs" Link="Services\Steam\OpenSteamToolDeploymentService.cs" />
     <Compile Include="..\..\Models\SteamLaunchOption.cs" Link="Models\SteamLaunchOption.cs" />
+    <Compile Include="..\..\Services\API\ServiceConfiguration.cs" Link="Services\API\ServiceConfiguration.cs" />
+    <Compile Include="..\..\Services\Security\BackupCryptoService.cs" Link="Services\Security\BackupCryptoService.cs" />
   </ItemGroup>
 
   <ItemGroup>

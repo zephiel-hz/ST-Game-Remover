@@ -109,7 +109,7 @@
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
                 ClipToBounds="True">
-            <Grid>
+            <Grid SizeChanged="CardInnerGrid_SizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1*" MinWidth="390"/>
                     <ColumnDefinition Width="1.05*"/>

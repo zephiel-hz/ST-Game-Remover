@@ -76,6 +76,13 @@ namespace SteamPluginManager.Views
                     return;
                 }
 
+                if (!await EnsureAdminSessionAuthenticatedAsync())
+                {
+                    Logger.Log("[DevView] Admin passphrase verification cancelled or failed.");
+                    WindowNavigator.NavigateToDashboard();
+                    return;
+                }
+
                 LogConsole($"[DevConsole] Admin session initialized for '{_currentAdminProfile.DisplayName}' (Level {_currentAdminProfile.Level}).");
                 await RefreshAllDataAsync();
             }
@@ -83,6 +90,125 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[DevView] Load error: {ex.Message}");
             }
+        }
+
+        private async Task<bool> EnsureAdminSessionAuthenticatedAsync()
+        {
+            while (true)
+            {
+                if (!AdminSessionService.HasAdminSecret)
+                {
+                    string? enteredSecret = PromptAdminPassphrase();
+                    if (string.IsNullOrWhiteSpace(enteredSecret))
+                    {
+                        return false;
+                    }
+                    AdminSessionService.SetAdminSecret(enteredSecret);
+                }
+
+                try
+                {
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
+                        {
+                            action = "verify-session",
+                            deviceId = DeviceIdentifier.GetDeviceId()
+                        },
+                        requireAdminSecret: true);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AdminSessionService.Clear();
+                    bool retry = ModernMessageBox.ShowConfirm(
+                        $"Admin passphrase verification failed:\n{ex.Message}\n\nTry entering the admin passphrase again?",
+                        "Admin Authentication Required");
+                    if (!retry)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        private string? PromptAdminPassphrase()
+        {
+            string? result = null;
+            var owner = Window.GetWindow(this);
+            var dialog = new Window
+            {
+                Title = "Admin Passphrase",
+                Width = 420,
+                SizeToContent = SizeToContent.Height,
+                WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+                Owner = owner,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStyle = WindowStyle.ToolWindow,
+                Background = new SolidColorBrush(Color.FromRgb(18, 22, 31)),
+                Foreground = Brushes.White
+            };
+
+            var root = new StackPanel { Margin = new Thickness(20) };
+            root.Children.Add(new TextBlock
+            {
+                Text = "Enter Admin Passphrase to unlock Dev Console",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var passwordBox = new PasswordBox
+            {
+                Height = 36,
+                Padding = new Thickness(10, 6, 10, 6),
+                FontSize = 13,
+                Background = new SolidColorBrush(Color.FromRgb(27, 33, 46)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(56, 68, 92)),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            root.Children.Add(passwordBox);
+
+            var buttonRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            var cancelBtn = new Button
+            {
+                Content = "Cancel",
+                Width = 90,
+                Height = 32,
+                Margin = new Thickness(0, 0, 8, 0),
+                IsCancel = true
+            };
+            var okBtn = new Button
+            {
+                Content = "Unlock",
+                Width = 96,
+                Height = 32,
+                IsDefault = true
+            };
+            okBtn.Click += (_, _) =>
+            {
+                result = passwordBox.Password;
+                dialog.DialogResult = true;
+                dialog.Close();
+            };
+            cancelBtn.Click += (_, _) =>
+            {
+                dialog.DialogResult = false;
+                dialog.Close();
+            };
+
+            buttonRow.Children.Add(cancelBtn);
+            buttonRow.Children.Add(okBtn);
+            root.Children.Add(buttonRow);
+            dialog.Content = root;
+            dialog.Loaded += (_, _) => passwordBox.Focus();
+
+            return dialog.ShowDialog() == true ? result : null;
         }
 
         private async void RefreshAllButton_Click(object sender, RoutedEventArgs e)
@@ -749,75 +875,31 @@ namespace SteamPluginManager.Views
 
                 try
                 {
-                    // 1. Database Purge
-                    if (doDb)
+                    // 1 & 2. Database + Supabase Storage Purge via admin-ops Edge Function
+                    if (doDb || doStorage)
                     {
-                        var delManifestUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_files?app_id=eq.{appId}";
-                        using var req1 = new HttpRequestMessage(HttpMethod.Delete, delManifestUrl);
-                        req1.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                        req1.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                        await http.SendAsync(req1);
-
-                        var delDlcUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/games_dlc?game_app_id=eq.{appId}";
-                        using var req2 = new HttpRequestMessage(HttpMethod.Delete, delDlcUrl);
-                        req2.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                        req2.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                        await http.SendAsync(req2);
-                        LogConsole($"  - Deleted database records for AppID {appId}");
-                    }
-
-                    // 2. Supabase Storage Purge
-                    if (doStorage)
-                    {
-                        try
-                        {
-                            var storageBucket = SupabaseConfig.StorageBucketName;
-                            var listUrl = $"{SupabaseConfig.SupabaseUrl}/storage/v1/object/list/{storageBucket}";
-                            var listPayload = JsonSerializer.Serialize(new { prefix = $"{appId}/", limit = 100 });
-
-                            using var listReq = new HttpRequestMessage(HttpMethod.Post, listUrl)
-                            {
-                                Content = new StringContent(listPayload, Encoding.UTF8, "application/json")
-                            };
-                            listReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                            listReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                            var listResp = await http.SendAsync(listReq);
-                            if (listResp.IsSuccessStatusCode)
-                            {
-                                var listContent = await listResp.Content.ReadAsStringAsync();
-                                using var doc = JsonDocument.Parse(listContent);
-                                var prefixesToDelete = new List<string>();
-                                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                        using var doc = JsonDocument.Parse(
+                            await EdgeFunctionClient.PostJsonAsync(
+                                "admin-ops",
+                                new
                                 {
-                                    foreach (var elem in doc.RootElement.EnumerateArray())
-                                    {
-                                        if (elem.TryGetProperty("name", out var nEl))
-                                        {
-                                            var fn = nEl.GetString();
-                                            if (!string.IsNullOrEmpty(fn)) prefixesToDelete.Add($"{appId}/{fn}");
-                                        }
-                                    }
-                                }
+                                    action = "delete-manifest-package",
+                                    deviceId = DeviceIdentifier.GetDeviceId(),
+                                    appId,
+                                    bucketName = SupabaseConfig.StorageBucketName,
+                                    deleteDb = doDb,
+                                    deleteStorage = doStorage
+                                },
+                                requireAdminSecret: true));
 
-                                if (prefixesToDelete.Count > 0)
-                                {
-                                    var deleteObjUrl = $"{SupabaseConfig.SupabaseUrl}/storage/v1/object/{storageBucket}";
-                                    var delPayload = JsonSerializer.Serialize(new { prefixes = prefixesToDelete });
-                                    using var delReq = new HttpRequestMessage(HttpMethod.Delete, deleteObjUrl)
-                                    {
-                                        Content = new StringContent(delPayload, Encoding.UTF8, "application/json")
-                                    };
-                                    delReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                                    delReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                                    await http.SendAsync(delReq);
-                                    LogConsole($"  - Deleted {prefixesToDelete.Count} files from Supabase Storage for {appId}");
-                                }
-                            }
-                        }
-                        catch (Exception stEx)
+                        if (doDb)
+                            LogConsole($"  - Deleted database records for AppID {appId}");
+                        if (doStorage)
                         {
-                            LogConsole($"  - Supabase Storage error for {appId}: {stEx.Message}");
+                            int deletedCount = doc.RootElement.TryGetProperty("deletedStorageCount", out var scEl) && scEl.TryGetInt32(out int sc)
+                                ? sc
+                                : 0;
+                            LogConsole($"  - Deleted {deletedCount} files from Supabase Storage for {appId}");
                         }
                     }
 
@@ -912,20 +994,17 @@ namespace SteamPluginManager.Views
                     .Where(p => !string.IsNullOrWhiteSpace(p.DeviceId))
                     .ToDictionary(p => p.DeviceId, p => p, StringComparer.OrdinalIgnoreCase);
 
-                // 2. Fetch device tokens
-                var tUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?select=*&order=created_at.desc&limit=1000";
-                using var tReq = new HttpRequestMessage(HttpMethod.Get, tUrl);
-                tReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                tReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                var tResp = await http.SendAsync(tReq);
+                // 2. Fetch device tokens via admin-ops
+                var tokensBody = await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new { action = "list-tokens", deviceId = DeviceIdentifier.GetDeviceId() },
+                    requireAdminSecret: true);
 
-                if (tResp.IsSuccessStatusCode)
+                using (var doc = JsonDocument.Parse(tokensBody))
                 {
-                    var tContent = await tResp.Content.ReadAsStringAsync();
-                    using var doc = JsonDocument.Parse(tContent);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    if (doc.RootElement.TryGetProperty("tokens", out var tokensEl) && tokensEl.ValueKind == JsonValueKind.Array)
                     {
-                        foreach (var el in doc.RootElement.EnumerateArray())
+                        foreach (var el in tokensEl.EnumerateArray())
                         {
                             string token = el.TryGetProperty("token", out var tEl) ? tEl.GetString() ?? "" : "";
                             bool isActive = !el.TryGetProperty("is_active", out var aEl) || aEl.ValueKind != JsonValueKind.False;
@@ -1040,30 +1119,23 @@ namespace SteamPluginManager.Views
 
                 try
                 {
-                    var http = SharedHttpClient.Instance;
-                    var patchUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?token=eq.{Uri.EscapeDataString(item.Token)}";
-                    var payload = JsonSerializer.Serialize(new { is_active = newActive });
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
+                        {
+                            action = "toggle-token",
+                            deviceId = DeviceIdentifier.GetDeviceId(),
+                            token = item.Token,
+                            isActive = newActive
+                        },
+                        requireAdminSecret: true);
 
-                    using var req = new HttpRequestMessage(HttpMethod.Patch, patchUrl)
-                    {
-                        Content = new StringContent(payload, Encoding.UTF8, "application/json")
-                    };
-                    req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                    var resp = await http.SendAsync(req);
-                    if (resp.IsSuccessStatusCode)
-                    {
-                        LogConsole($"[Tokens] Token '{item.Token}' updated to {(newActive ? "Active" : "Revoked")}.");
-                        await LoadTokensAndDevicesAsync();
-                    }
-                    else
-                    {
-                        ModernMessageBox.ShowError($"Failed to update token status: {resp.StatusCode}", "Error");
-                    }
+                    LogConsole($"[Tokens] Token '{item.Token}' updated to {(newActive ? "Active" : "Revoked")}.");
+                    await LoadTokensAndDevicesAsync();
                 }
                 catch (Exception ex)
                 {
+                    ModernMessageBox.ShowError($"Failed to update token status: {ex.Message}", "Error");
                     LogConsole($"[Tokens] Toggle token error: {ex.Message}");
                 }
             }
@@ -1114,43 +1186,19 @@ namespace SteamPluginManager.Views
 
                 try
                 {
-                    var newDeviceIds = item.BoundDeviceIds.Where(d => !string.Equals(d, item.DeviceId, StringComparison.OrdinalIgnoreCase)).ToList();
-
-                    var http = SharedHttpClient.Instance;
-                    var patchUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?token=eq.{Uri.EscapeDataString(item.Token)}";
-
-                    object updatePayload;
-                    if (newDeviceIds.Count == 0)
-                    {
-                        updatePayload = new
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
                         {
-                            device_id = (string?)null,
-                            device_ids = new string[0],
-                            verified_at = (string?)null
-                        };
-                    }
-                    else
-                    {
-                        updatePayload = new
-                        {
-                            device_id = newDeviceIds[0],
-                            device_ids = newDeviceIds
-                        };
-                    }
+                            action = "unbind-device",
+                            deviceId = DeviceIdentifier.GetDeviceId(),
+                            token = item.Token,
+                            targetDeviceId = item.DeviceId
+                        },
+                        requireAdminSecret: true);
 
-                    using var req = new HttpRequestMessage(HttpMethod.Patch, patchUrl)
-                    {
-                        Content = new StringContent(JsonSerializer.Serialize(updatePayload), Encoding.UTF8, "application/json")
-                    };
-                    req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                    var resp = await http.SendAsync(req);
-                    if (resp.IsSuccessStatusCode)
-                    {
-                        LogConsole($"[Hardware] Device '{item.DeviceId}' unbound from token '{item.Token}'.");
-                        await LoadTokensAndDevicesAsync();
-                    }
+                    LogConsole($"[Hardware] Device '{item.DeviceId}' unbound from token '{item.Token}'.");
+                    await LoadTokensAndDevicesAsync();
                 }
                 catch (Exception ex)
                 {
@@ -1173,49 +1221,20 @@ namespace SteamPluginManager.Views
 
                 try
                 {
-                    var http = SharedHttpClient.Instance;
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
+                        {
+                            action = "block-device",
+                            deviceId = DeviceIdentifier.GetDeviceId(),
+                            targetDeviceId = item.DeviceId,
+                            reason = $"Banned by admin via device console ({item.DisplayName})",
+                            blockedBy = _currentAdminProfile?.DisplayName ?? "Administrator",
+                            token = item.Token
+                        },
+                        requireAdminSecret: true);
 
-                    // 1. Insert into blocked_devices table
-                    var blockUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/blocked_devices";
-                    var blockPayload = new
-                    {
-                        device_id = item.DeviceId,
-                        reason = $"Banned by admin via device console ({item.DisplayName})",
-                        blocked_by = _currentAdminProfile?.DisplayName ?? "Administrator"
-                    };
-
-                    using var blockReq = new HttpRequestMessage(HttpMethod.Post, blockUrl)
-                    {
-                        Content = new StringContent(JsonSerializer.Serialize(blockPayload), Encoding.UTF8, "application/json")
-                    };
-                    blockReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    blockReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                    var bResp = await http.SendAsync(blockReq);
-                    LogConsole($"[HardwareBan] Blocked device '{item.DeviceId}' status: {bResp.StatusCode}");
-
-                    // 2. Unbind from token
-                    var newDeviceIds = item.BoundDeviceIds.Where(d => !string.Equals(d, item.DeviceId, StringComparison.OrdinalIgnoreCase)).ToList();
-                    var patchUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?token=eq.{Uri.EscapeDataString(item.Token)}";
-
-                    object updatePayload;
-                    if (newDeviceIds.Count == 0)
-                    {
-                        updatePayload = new { device_id = (string?)null, device_ids = new string[0], verified_at = (string?)null };
-                    }
-                    else
-                    {
-                        updatePayload = new { device_id = newDeviceIds[0], device_ids = newDeviceIds };
-                    }
-
-                    using var unbindReq = new HttpRequestMessage(HttpMethod.Patch, patchUrl)
-                    {
-                        Content = new StringContent(JsonSerializer.Serialize(updatePayload), Encoding.UTF8, "application/json")
-                    };
-                    unbindReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    unbindReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                    await http.SendAsync(unbindReq);
-
+                    LogConsole($"[HardwareBan] Blocked device '{item.DeviceId}' and unbound token slot.");
                     ModernMessageBox.ShowInformation(
                         $"Hardware ID '{item.DeviceId}' ({item.DisplayName}) has been permanently banned.",
                         "Device Banned"
@@ -1237,37 +1256,30 @@ namespace SteamPluginManager.Views
             try
             {
                 _allBlocked.Clear();
-                var http = SharedHttpClient.Instance;
-                var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/blocked_devices?select=*&order=created_at.desc";
+                var body = await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new { action = "list-blocked", deviceId = DeviceIdentifier.GetDeviceId() },
+                    requireAdminSecret: true);
 
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var resp = await http.SendAsync(req);
-                if (resp.IsSuccessStatusCode)
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("blocked", out var blockedEl) && blockedEl.ValueKind == JsonValueKind.Array)
                 {
-                    var content = await resp.Content.ReadAsStringAsync();
-                    using var doc = JsonDocument.Parse(content);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    foreach (var el in blockedEl.EnumerateArray())
                     {
-                        foreach (var el in doc.RootElement.EnumerateArray())
-                        {
-                            int id = el.TryGetProperty("id", out var idEl) ? idEl.GetInt32() : 0;
-                            string devId = el.TryGetProperty("device_id", out var dEl) ? dEl.GetString() ?? "" : "";
-                            string reason = el.TryGetProperty("reason", out var rEl) ? rEl.GetString() ?? "" : "";
-                            string blockedBy = el.TryGetProperty("blocked_by", out var bEl) ? bEl.GetString() ?? "" : "";
-                            string createdAt = el.TryGetProperty("created_at", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString() ?? "" : "";
+                        int id = el.TryGetProperty("id", out var idEl) ? idEl.GetInt32() : 0;
+                        string devId = el.TryGetProperty("device_id", out var dEl) ? dEl.GetString() ?? "" : "";
+                        string reason = el.TryGetProperty("reason", out var rEl) ? rEl.GetString() ?? "" : "";
+                        string blockedBy = el.TryGetProperty("blocked_by", out var bEl) ? bEl.GetString() ?? "" : "";
+                        string createdAt = el.TryGetProperty("created_at", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString() ?? "" : "";
 
-                            _allBlocked.Add(new DevBlockedItem
-                            {
-                                Id = id,
-                                DeviceId = devId,
-                                Reason = reason,
-                                BlockedBy = blockedBy,
-                                CreatedAt = createdAt
-                            });
-                        }
+                        _allBlocked.Add(new DevBlockedItem
+                        {
+                            Id = id,
+                            DeviceId = devId,
+                            Reason = reason,
+                            BlockedBy = blockedBy,
+                            CreatedAt = createdAt
+                        });
                     }
                 }
 
@@ -1293,20 +1305,19 @@ namespace SteamPluginManager.Views
 
                 try
                 {
-                    var http = SharedHttpClient.Instance;
-                    var delUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/blocked_devices?id=eq.{item.Id}";
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new
+                        {
+                            action = "unblock-device",
+                            deviceId = DeviceIdentifier.GetDeviceId(),
+                            blockedId = item.Id
+                        },
+                        requireAdminSecret: true);
 
-                    using var req = new HttpRequestMessage(HttpMethod.Delete, delUrl);
-                    req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                    var resp = await http.SendAsync(req);
-                    if (resp.IsSuccessStatusCode)
-                    {
-                        LogConsole($"[BlockedDevices] Unblocked device '{item.DeviceId}'.");
-                        ModernMessageBox.ShowInformation($"Hardware ban for '{item.DeviceId}' has been lifted.", "Success");
-                        await LoadBlockedDevicesAsync();
-                    }
+                    LogConsole($"[BlockedDevices] Unblocked device '{item.DeviceId}'.");
+                    ModernMessageBox.ShowInformation($"Hardware ban for '{item.DeviceId}' has been lifted.", "Success");
+                    await LoadBlockedDevicesAsync();
                 }
                 catch (Exception ex)
                 {
@@ -1324,45 +1335,33 @@ namespace SteamPluginManager.Views
             try
             {
                 _allUsers.Clear();
-                var http = SharedHttpClient.Instance;
-                var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?select=*&order=created_at.desc&limit=1000";
                 var profiles = new List<UserProfile>();
+                var usersBody = await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new { action = "list-users", deviceId = DeviceIdentifier.GetDeviceId() },
+                    requireAdminSecret: true);
 
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var resp = await http.SendAsync(req);
-                if (resp.IsSuccessStatusCode)
+                using (var uDoc = JsonDocument.Parse(usersBody))
                 {
-                    var content = await resp.Content.ReadAsStringAsync();
-                    profiles = JsonSerializer.Deserialize<List<UserProfile>>(content, _jsonOpts) ?? new();
-                }
-                else
-                {
-                    LogConsole($"[Users] Failed to load user profiles: {resp.StatusCode}");
-                    return;
+                    if (uDoc.RootElement.TryGetProperty("users", out var usersEl))
+                    {
+                        profiles = JsonSerializer.Deserialize<List<UserProfile>>(usersEl.GetRawText(), _jsonOpts) ?? new();
+                    }
                 }
 
                 var tokenBoundDeviceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 bool tokenBindingsAvailable = false;
                 try
                 {
-                    var tokenUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?select=*";
-                    using var tokenReq = new HttpRequestMessage(HttpMethod.Get, tokenUrl);
-                    tokenReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    tokenReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                    var tokenResp = await http.SendAsync(tokenReq);
-                    if (tokenResp.IsSuccessStatusCode)
+                    var tokensBody = await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new { action = "list-tokens", deviceId = DeviceIdentifier.GetDeviceId() },
+                        requireAdminSecret: true);
+                    using var tDoc = JsonDocument.Parse(tokensBody);
+                    if (tDoc.RootElement.TryGetProperty("tokens", out var tokensEl))
                     {
-                        var tokenContent = await tokenResp.Content.ReadAsStringAsync();
-                        tokenBoundDeviceIds = GetTokenBoundDeviceIds(tokenContent);
+                        tokenBoundDeviceIds = GetTokenBoundDeviceIds(tokensEl.GetRawText());
                         tokenBindingsAvailable = true;
-                    }
-                    else
-                    {
-                        LogConsole($"[Users] Failed to load token bindings: {tokenResp.StatusCode}");
                     }
                 }
                 catch (Exception ex)
@@ -1487,7 +1486,7 @@ namespace SteamPluginManager.Views
             bool confirm = ModernMessageBox.ShowConfirm(
                 $"Are you sure you want to delete profile '{user.DisplayName}' (UID {user.Id})?\n\n" +
                 $"Token binding: {user.TokenBindingText}.\n" +
-                "This removes only the profile; any token and device binding will remain unchanged.",
+                "This removes the profile and unbinds its device from any active token(s).",
                 "Delete User Profile",
                 isDestructive: true
             );
@@ -1496,55 +1495,21 @@ namespace SteamPluginManager.Views
 
             try
             {
-                var http = SharedHttpClient.Instance;
-                var deleteUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?id=eq.{user.Id}";
-                using var req = new HttpRequestMessage(HttpMethod.Delete, deleteUrl);
-                req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                req.Headers.Add("Prefer", "return=representation");
+                var delBody = await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "delete-user",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        userId = user.Id
+                    },
+                    requireAdminSecret: true);
 
-                var resp = await http.SendAsync(req);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    ModernMessageBox.ShowError($"Failed to delete profile: {resp.StatusCode}", "Delete Error");
-                    LogConsole($"[UserRoles] Failed to delete profile '{user.DisplayName}' (UID {user.Id}): {resp.StatusCode}");
-                    return;
-                }
-
-                var deletedContent = await resp.Content.ReadAsStringAsync();
-                var deletedProfiles = string.IsNullOrWhiteSpace(deletedContent)
-                    ? null
-                    : JsonSerializer.Deserialize<List<UserProfile>>(deletedContent, _jsonOpts);
-                bool deletionConfirmed = deletedProfiles?.Any(profile => profile.Id == user.Id) == true;
+                using var delDoc = JsonDocument.Parse(delBody);
+                bool deletionConfirmed = delDoc.RootElement.TryGetProperty("deletedCount", out var dcEl) &&
+                                         dcEl.TryGetInt32(out int deletedCount) &&
+                                         deletedCount > 0;
                 string verificationFailure = string.Empty;
-
-                if (!deletionConfirmed)
-                {
-                    try
-                    {
-                        var verifyUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?id=eq.{user.Id}&select=id";
-                        using var verifyReq = new HttpRequestMessage(HttpMethod.Get, verifyUrl);
-                        verifyReq.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                        verifyReq.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                        var verifyResp = await http.SendAsync(verifyReq);
-                        if (verifyResp.IsSuccessStatusCode)
-                        {
-                            var remainingContent = await verifyResp.Content.ReadAsStringAsync();
-                            var remainingProfiles = JsonSerializer.Deserialize<List<UserProfile>>(remainingContent, _jsonOpts);
-                            deletionConfirmed = remainingProfiles != null &&
-                                remainingProfiles.All(profile => profile.Id != user.Id);
-                        }
-                        else
-                        {
-                            verificationFailure = $"Verification request failed: {verifyResp.StatusCode}.";
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        verificationFailure = $"Verification request failed: {ex.Message}";
-                    }
-                }
 
                 if (!deletionConfirmed)
                 {
@@ -1577,14 +1542,79 @@ namespace SteamPluginManager.Views
 
                 LogConsole($"[UserRoles] Profile '{user.DisplayName}' (UID {user.Id}) deleted.");
 
+                int unboundCount = 0;
+                if (!string.IsNullOrWhiteSpace(user.DeviceId))
+                {
+                    try
+                    {
+                        var tokensBody = await EdgeFunctionClient.PostJsonAsync(
+                            "admin-ops",
+                            new { action = "list-tokens", deviceId = DeviceIdentifier.GetDeviceId() },
+                            requireAdminSecret: true);
+                        using var tDoc = JsonDocument.Parse(tokensBody);
+                        if (tDoc.RootElement.TryGetProperty("tokens", out var tokensEl) &&
+                            tokensEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var tok in tokensEl.EnumerateArray())
+                            {
+                                bool isActive = !tok.TryGetProperty("is_active", out var aEl) || aEl.ValueKind != JsonValueKind.False;
+                                if (!isActive)
+                                    continue;
+
+                                string tokenStr = tok.TryGetProperty("token", out var tEl) ? (tEl.GetString() ?? string.Empty) : string.Empty;
+                                if (string.IsNullOrWhiteSpace(tokenStr))
+                                    continue;
+
+                                bool boundToThisToken = false;
+                                if (tok.TryGetProperty("device_ids", out var idsEl) && idsEl.ValueKind == JsonValueKind.Array)
+                                {
+                                    boundToThisToken = idsEl.EnumerateArray().Any(idEl =>
+                                        idEl.ValueKind == JsonValueKind.String &&
+                                        string.Equals(idEl.GetString()?.Trim(), user.DeviceId, StringComparison.OrdinalIgnoreCase));
+                                }
+                                if (!boundToThisToken &&
+                                    tok.TryGetProperty("device_id", out var legacyIdEl) &&
+                                    legacyIdEl.ValueKind == JsonValueKind.String)
+                                {
+                                    boundToThisToken = string.Equals(legacyIdEl.GetString()?.Trim(), user.DeviceId, StringComparison.OrdinalIgnoreCase);
+                                }
+
+                                if (!boundToThisToken)
+                                    continue;
+
+                                await EdgeFunctionClient.PostJsonAsync(
+                                    "admin-ops",
+                                    new
+                                    {
+                                        action = "unbind-device",
+                                        deviceId = DeviceIdentifier.GetDeviceId(),
+                                        token = tokenStr,
+                                        targetDeviceId = user.DeviceId
+                                    },
+                                    requireAdminSecret: true);
+                                unboundCount++;
+                                LogConsole($"[UserRoles] Unbound device '{user.DeviceId}' from active token '{tokenStr}'.");
+                            }
+                        }
+
+                        if (unboundCount > 0)
+                            await LoadTokensAndDevicesAsync();
+                    }
+                    catch (Exception unbindEx)
+                    {
+                        LogConsole($"[UserRoles] Failed to unbind device '{user.DeviceId}' from active token: {unbindEx.Message}");
+                    }
+                }
+
+                string unbindSuffix = unboundCount > 0 ? $" Unbound from {unboundCount} active token(s)." : string.Empty;
                 if (avatarDeleted)
                 {
-                    ModernMessageBox.ShowInformation($"Profile '{user.DisplayName}' has been deleted.", "Profile Deleted");
+                    ModernMessageBox.ShowInformation($"Profile '{user.DisplayName}' has been deleted.{unbindSuffix}", "Profile Deleted");
                 }
                 else
                 {
                     ModernMessageBox.ShowWarning(
-                        $"Profile '{user.DisplayName}' was deleted, but its avatar could not be removed from storage.",
+                        $"Profile '{user.DisplayName}' was deleted, but its avatar could not be removed from storage.{unbindSuffix}",
                         "Profile Deleted with Warning"
                     );
                 }
@@ -1635,31 +1665,24 @@ namespace SteamPluginManager.Views
 
             try
             {
-                var http = SharedHttpClient.Instance;
-                var patchUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?id=eq.{_selectedUser.Id}";
-                var payload = JsonSerializer.Serialize(new { level = newLevel });
+                await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "update-user",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        userId = _selectedUser.Id,
+                        level = newLevel
+                    },
+                    requireAdminSecret: true);
 
-                using var req = new HttpRequestMessage(HttpMethod.Patch, patchUrl)
-                {
-                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
-                };
-                req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var resp = await http.SendAsync(req);
-                if (resp.IsSuccessStatusCode)
-                {
-                    LogConsole($"[UserRoles] User '{_selectedUser.DisplayName}' (UID {_selectedUser.Id}) level updated to {newLevel} [{roleName}].");
-                    ModernMessageBox.ShowInformation($"User '{_selectedUser.DisplayName}' role has been updated to [{roleName}].", "Success");
-                    await LoadUsersAsync();
-                }
-                else
-                {
-                    ModernMessageBox.ShowError($"Failed to update role: {resp.StatusCode}", "Error");
-                }
+                LogConsole($"[UserRoles] User '{_selectedUser.DisplayName}' (UID {_selectedUser.Id}) level updated to {newLevel} [{roleName}].");
+                ModernMessageBox.ShowInformation($"User '{_selectedUser.DisplayName}' role has been updated to [{roleName}].", "Success");
+                await LoadUsersAsync();
             }
             catch (Exception ex)
             {
+                ModernMessageBox.ShowError($"Failed to update role: {ex.Message}", "Error");
                 LogConsole($"[UserRoles] Error updating role: {ex.Message}");
             }
         }
@@ -1683,24 +1706,20 @@ namespace SteamPluginManager.Views
             {
                 await ProfilePictureCacheService.DeleteAvatarAsync(_selectedUser.Id);
 
-                var http = SharedHttpClient.Instance;
-                var patchUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?id=eq.{_selectedUser.Id}";
-                var payload = JsonSerializer.Serialize(new { avatar_url = (string?)null });
+                await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "update-user",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        userId = _selectedUser.Id,
+                        avatar_url = (string?)null
+                    },
+                    requireAdminSecret: true);
 
-                using var req = new HttpRequestMessage(HttpMethod.Patch, patchUrl)
-                {
-                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
-                };
-                req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var resp = await http.SendAsync(req);
-                if (resp.IsSuccessStatusCode)
-                {
-                    LogConsole($"[UserRoles] Avatar for user '{_selectedUser.DisplayName}' reset.");
-                    ModernMessageBox.ShowInformation("User profile picture has been reset to default initial.", "Success");
-                    await LoadUsersAsync();
-                }
+                LogConsole($"[UserRoles] Avatar for user '{_selectedUser.DisplayName}' reset.");
+                ModernMessageBox.ShowInformation("User profile picture has been reset to default initial.", "Success");
+                await LoadUsersAsync();
             }
             catch (Exception ex)
             {
@@ -1725,24 +1744,20 @@ namespace SteamPluginManager.Views
 
             try
             {
-                var http = SharedHttpClient.Instance;
-                var patchUrl = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?id=eq.{_selectedUser.Id}";
-                var payload = JsonSerializer.Serialize(new { bio = "" });
+                await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "update-user",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        userId = _selectedUser.Id,
+                        bio = ""
+                    },
+                    requireAdminSecret: true);
 
-                using var req = new HttpRequestMessage(HttpMethod.Patch, patchUrl)
-                {
-                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
-                };
-                req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                req.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var resp = await http.SendAsync(req);
-                if (resp.IsSuccessStatusCode)
-                {
-                    LogConsole($"[UserRoles] Bio for user '{_selectedUser.DisplayName}' cleared.");
-                    ModernMessageBox.ShowInformation("User bio has been cleared.", "Success");
-                    await LoadUsersAsync();
-                }
+                LogConsole($"[UserRoles] Bio for user '{_selectedUser.DisplayName}' cleared.");
+                ModernMessageBox.ShowInformation("User bio has been cleared.", "Success");
+                await LoadUsersAsync();
             }
             catch (Exception ex)
             {
@@ -2041,28 +2056,18 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void CopyStorageFileUrl_Click(object sender, RoutedEventArgs e)
+        private async void CopyStorageFileUrl_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button && ((Button)sender).DataContext is DevStorageFileItem item)
             {
                 try
                 {
-                    string url = item.Url;
-                    if (string.IsNullOrEmpty(url))
-                    {
-                        if (item.StorageProvider == "gamebypass")
-                        {
-                            url = $"{R2Config.R2Endpoint}/{R2Config.R2Bucket}/{item.Key}";
-                        }
-                        else
-                        {
-                            url = $"{OnlineFixR2Config.Endpoint}/{OnlineFixR2Config.Bucket}/{item.Key}";
-                        }
-                    }
+                    string bucketType = item.StorageProvider == "onlinefix" ? "onlinefix" : "bypass";
+                    string url = await R2Config.GetPresignedDownloadUrlAsync(item.Key, bucketType);
 
                     Clipboard.SetText(url);
-                    LogConsole($"[DevConsole] Copied storage URL for '{item.Key}' to clipboard.");
-                    ModernMessageBox.ShowInformation($"Storage URL copied to clipboard:\n\n{url}", "Link Copied");
+                    LogConsole($"[DevConsole] Copied signed download URL (valid 5 min) for '{item.Key}' to clipboard.");
+                    ModernMessageBox.ShowInformation($"Signed download URL (valid 5 minutes) copied to clipboard:\n\n{url}", "Link Copied");
                 }
                 catch (Exception ex)
                 {
@@ -2374,12 +2379,12 @@ namespace SteamPluginManager.Views
                 }),
                 ("Supabase Storage API", async () => {
                     var sw = Stopwatch.StartNew();
-                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-                    using var req = new HttpRequestMessage(HttpMethod.Get, $"{SupabaseConfig.SupabaseUrl}/storage/v1/bucket");
-                    req.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                    var resp = await http.SendAsync(req);
+                    await EdgeFunctionClient.PostJsonAsync(
+                        "admin-ops",
+                        new { action = "ping-storage", deviceId = DeviceIdentifier.GetDeviceId() },
+                        requireAdminSecret: true);
                     sw.Stop();
-                    return resp.IsSuccessStatusCode ? sw.ElapsedMilliseconds : throw new Exception($"HTTP {(int)resp.StatusCode}");
+                    return sw.ElapsedMilliseconds;
                 }),
                 ("Cloudflare R2 OnlineFix Endpoint", async () => {
                     var sw = Stopwatch.StartNew();

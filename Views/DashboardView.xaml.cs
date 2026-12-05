@@ -138,8 +138,6 @@ namespace SteamPluginManager.Views
 
         }
 
-        private string _activeRecentTab = "Manifest";
-
         private Panel? NewestManifestCardsPanel => RecentCardsPanel;
 
         private TextBlock? NewestManifestPlaceholder => RecentPlaceholder;
@@ -485,14 +483,7 @@ namespace SteamPluginManager.Views
 
 
 
-                var activeRecentTask = _activeRecentTab switch
-                {
-                    "Bypass" => _bypassLoadingTask,
-                    "OnlineFix" => _onlineFixLoadingTask,
-                    _ => cardsTask
-                };
-
-                await Task.WhenAll(sliderTask, activeRecentTask);
+                await Task.WhenAll(sliderTask, cardsTask);
 
                 sw.Stop();
 
@@ -2090,6 +2081,20 @@ namespace SteamPluginManager.Views
             NavigateToCurrentSlideManifest();
         }
 
+        private static void ApplyRoundedClip(UIElement target, Size size, double radius)
+        {
+            if (size.Width <= 0 || size.Height <= 0) return;
+            var clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, size.Width, size.Height), radius, radius);
+            clip.Freeze();
+            target.Clip = clip;
+        }
+
+        private void FeaturedSliderInnerGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (sender is UIElement el)
+                ApplyRoundedClip(el, e.NewSize, 13);
+        }
+
         private Border CreatePortraitCoverCard(string titleText, int? appId, string? thumbnailPath, Action onClick, Action<string>? onThumbnailCached = null, double height = 245)
         {
             var card = new Border
@@ -2111,26 +2116,7 @@ namespace SteamPluginManager.Views
             card.MouseLeftButtonUp += (s, e) => onClick();
 
             var grid = new Grid();
-            grid.SizeChanged += (s, e) =>
-            {
-                if (e.NewSize.Width > 0 && e.NewSize.Height > 0)
-                {
-                    var clip = new System.Windows.Media.RectangleGeometry(
-                        new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 11, 11);
-                    clip.Freeze();
-                    grid.Clip = clip;
-                }
-            };
-            var fallback = new TextBlock
-            {
-                Text = "\uE7FC",
-                FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
-                FontSize = 36,
-                Opacity = 0.2,
-                Foreground = Application.Current.Resources["MutedForegroundBrush"] as System.Windows.Media.Brush,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            grid.SizeChanged += (s, e) => ApplyRoundedClip(grid, e.NewSize, 11);
             var img = new Image
             {
                 Stretch = System.Windows.Media.Stretch.UniformToFill,
@@ -2142,27 +2128,37 @@ namespace SteamPluginManager.Views
             var scrim = new Border
             {
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Height = 64,
+                Height = 76,
                 IsHitTestVisible = false,
-                Background = new System.Windows.Media.LinearGradientBrush(
-                    System.Windows.Media.Color.FromArgb(0, 7, 8, 12),
-                    System.Windows.Media.Color.FromArgb(230, 7, 8, 12),
-                    90)
+                Background = new System.Windows.Media.LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0, 1),
+                    GradientStops = new System.Windows.Media.GradientStopCollection
+                    {
+                        new System.Windows.Media.GradientStop(System.Windows.Media.Color.FromArgb(0, 7, 8, 12), 0),
+                        new System.Windows.Media.GradientStop(System.Windows.Media.Color.FromArgb(0xCC, 7, 8, 12), 0.65),
+                        new System.Windows.Media.GradientStop(System.Windows.Media.Color.FromArgb(0xF2, 7, 8, 12), 1)
+                    }
+                }
             };
 
             var title = new TextBlock
             {
                 Text = titleText,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
+                FontWeight = FontWeights.Bold,
+                FontSize = 12.5,
                 Foreground = System.Windows.Media.Brushes.White,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxHeight = 42,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(10, 0, 10, 10),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(10, 0, 10, 12),
                 IsHitTestVisible = false
             };
 
-            grid.Children.Add(fallback);
             grid.Children.Add(img);
             grid.Children.Add(scrim);
             grid.Children.Add(title);
@@ -2820,7 +2816,7 @@ namespace SteamPluginManager.Views
 
                     if (appId.HasValue && appId.Value > 0)
                     {
-                            string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbnailFolder);
+                        string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbnailFolder);
                         if (!string.IsNullOrEmpty(portraitUri))
                         {
                             bypassFile.ThumbnailPath = portraitUri;
@@ -3025,7 +3021,7 @@ namespace SteamPluginManager.Views
 
                     if (appId.HasValue && appId.Value > 0)
                     {
-                            string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbnailFolder);
+                        string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbnailFolder);
                         if (!string.IsNullOrEmpty(portraitUri))
                         {
                             fixFile.ThumbnailPath = portraitUri;
@@ -3178,161 +3174,45 @@ namespace SteamPluginManager.Views
 
 
 
-                if (_activeRecentTab == "Bypass")
-
-                {
-
-                    RenderActiveRecentCards();
-
-                }
-
+                RenderRecentBypassShelf();
             }
-
             catch (Exception ex)
-
             {
-
                 Logger.Log($"[DashboardView] LoadRecentBypassesAsync failed: {ex.Message}");
-
-                if (IsLoaded && gen == _navigationGeneration && _activeRecentTab == "Bypass")
-
-                {
-
-                    UpdateRecentPlaceholder();
-
-                }
-
+                if (IsLoaded && gen == _navigationGeneration)
+                    RenderRecentBypassShelf("No recent game bypasses available.");
             }
-
         }
-
-
 
         private async Task LoadRecentOnlineFixesAsync(long? generation = null, bool forceRefresh = false)
-
         {
-
             long gen = generation ?? _navigationGeneration;
-
             try
-
             {
-
                 Logger.Log($"[DashboardView] LoadRecentOnlineFixesAsync started (gen {gen}, forceRefresh={forceRefresh})");
-
                 var fixes = await FetchNewestOnlineFixFilesAsync(18, forceRefresh: forceRefresh);
 
-
-
                 if (!IsLoaded || gen != _navigationGeneration)
-
                 {
-
                     Logger.Log($"[DashboardView] Discarding LoadRecentOnlineFixesAsync for obsolete gen {gen} (current {_navigationGeneration}, IsLoaded={IsLoaded})");
-
                     return;
-
                 }
-
-
 
                 _newestOnlineFixes = fixes;
-
                 _cachedOnlineFixCards.Clear();
-
                 Logger.Log($"[DashboardView] LoadRecentOnlineFixesAsync loaded {_newestOnlineFixes.Count} online fixes (gen {gen})");
 
-
-
-                if (_activeRecentTab == "OnlineFix")
-
-                {
-
-                    RenderActiveRecentCards();
-
-                }
-
+                RenderRecentOnlineFixShelf();
             }
-
             catch (Exception ex)
-
             {
-
                 Logger.Log($"[DashboardView] LoadRecentOnlineFixesAsync failed: {ex.Message}");
-
-                if (IsLoaded && gen == _navigationGeneration && _activeRecentTab == "OnlineFix")
-
-                {
-
-                    UpdateRecentPlaceholder();
-
-                }
-
+                if (IsLoaded && gen == _navigationGeneration)
+                    RenderRecentOnlineFixShelf("No recent online fix entries available.");
             }
-
         }
 
-
-
-        private void UpdateNewestManifestPlaceholder() => UpdateRecentPlaceholder();
-
-
-
-        private void UpdateRecentPlaceholder()
-
-        {
-
-            if (RecentPlaceholder == null || RecentCardsPanel == null)
-
-                return;
-
-
-
-            int count = _activeRecentTab switch
-
-            {
-
-                "Bypass" => _newestBypasses.Count,
-
-                "OnlineFix" => _newestOnlineFixes.Count,
-
-                _ => _newestManifests.Count
-
-            };
-
-
-
-            if (count == 0)
-
-            {
-
-                RecentPlaceholder.Text = _activeRecentTab switch
-
-                {
-
-                    "Bypass" => "No recent bypass entries available.",
-
-                    "OnlineFix" => "No recent online fix entries available.",
-
-                    _ => "No newest manifests available."
-
-                };
-
-                RecentPlaceholder.Visibility = Visibility.Visible;
-
-            }
-
-            else
-
-            {
-
-                RecentPlaceholder.Visibility = Visibility.Collapsed;
-
-            }
-
-        }
-
-
+        private void UpdateNewestManifestPlaceholder() => RenderAllRecentShelves();
 
         private void UnusedOriginalPlaceholder()
 
@@ -3416,284 +3296,101 @@ namespace SteamPluginManager.Views
 
 
 
-        private void CreateNewestManifestCards()
+        private void CreateNewestManifestCards() => RenderAllRecentShelves();
 
+        private void RenderAllRecentShelves()
         {
-
-            RenderActiveRecentCards();
-
+            RenderRecentManifestShelf();
+            RenderRecentOnlineFixShelf();
+            RenderRecentBypassShelf();
         }
 
-
-
-        private async void RecentTab_Checked(object sender, RoutedEventArgs e)
-
+        private void RenderRecentManifestShelf()
         {
-
-            if (sender is not RadioButton radio || !radio.IsLoaded)
-
-                return;
-
-
-
-            string selectedTab = "Manifest";
-
-            if (radio == TabBypassRadio)
-
-                selectedTab = "Bypass";
-
-            else if (radio == TabOnlineFixRadio)
-
-                selectedTab = "OnlineFix";
-
-
-
-            await SwitchRecentTabAsync(selectedTab);
-
+            var manifests = _recentlyUpdatedManifests.Count > 0 ? _recentlyUpdatedManifests : _newestManifests;
+            RenderRecentShelf(
+                RecentCardsPanel,
+                RecentPlaceholder,
+                manifests,
+                _cachedNewestManifestCards,
+                CreateNewestManifestCard,
+                rows: 2,
+                emptyText: "No newest manifests available.");
         }
 
-
-
-        private async Task SwitchRecentTabAsync(string tab)
-
+        private void RenderRecentOnlineFixShelf(string? emptyOverride = null)
         {
-
-            _activeRecentTab = tab;
-
-
-
-            if (tab == "Bypass" && _newestBypasses.Count == 0)
-
-            {
-
-                if (RecentPlaceholder != null)
-
-                {
-
-                    RecentPlaceholder.Text = "Loading recent bypasses...";
-
-                    RecentPlaceholder.Visibility = Visibility.Visible;
-
-                }
-
-                RecentCardsPanel?.Children.Clear();
-
-
-
-                if (_bypassLoadingTask != null && !_bypassLoadingTask.IsCompleted)
-
-                {
-
-                    await _bypassLoadingTask;
-
-                }
-
-                else
-
-                {
-
-                    _bypassLoadingTask = LoadRecentBypassesAsync(_navigationGeneration);
-
-                    await _bypassLoadingTask;
-
-                }
-
-            }
-
-            else if (tab == "OnlineFix" && _newestOnlineFixes.Count == 0)
-
-            {
-
-                if (RecentPlaceholder != null)
-
-                {
-
-                    RecentPlaceholder.Text = "Loading recent online fixes...";
-
-                    RecentPlaceholder.Visibility = Visibility.Visible;
-
-                }
-
-                RecentCardsPanel?.Children.Clear();
-
-
-
-                if (_onlineFixLoadingTask != null && !_onlineFixLoadingTask.IsCompleted)
-
-                {
-
-                    await _onlineFixLoadingTask;
-
-                }
-
-                else
-
-                {
-
-                    _onlineFixLoadingTask = LoadRecentOnlineFixesAsync(_navigationGeneration);
-
-                    await _onlineFixLoadingTask;
-
-                }
-
-            }
-
-
-
-            RenderActiveRecentCards();
-
+            bool stillLoading = _newestOnlineFixes.Count == 0 && _onlineFixLoadingTask != null && !_onlineFixLoadingTask.IsCompleted;
+            RenderRecentShelf(
+                RecentOnlineFixPanel,
+                RecentOnlineFixPlaceholder,
+                _newestOnlineFixes,
+                _cachedOnlineFixCards,
+                CreateOnlineFixCard,
+                rows: 1,
+                emptyText: stillLoading ? "Loading recent online fixes..." : (emptyOverride ?? "No recent online fix entries available."));
         }
 
-
-
-        private void RenderActiveRecentCards()
-
+        private void RenderRecentBypassShelf(string? emptyOverride = null)
         {
+            bool stillLoading = _newestBypasses.Count == 0 && _bypassLoadingTask != null && !_bypassLoadingTask.IsCompleted;
+            RenderRecentShelf(
+                RecentBypassPanel,
+                RecentBypassPlaceholder,
+                _newestBypasses,
+                _cachedBypassCards,
+                CreateBypassCard,
+                rows: 1,
+                emptyText: stillLoading ? "Loading recent game bypasses..." : (emptyOverride ?? "No recent game bypasses available."));
+        }
 
-            if (RecentCardsPanel == null)
-
+        private void RenderRecentShelf<T>(
+            Panel? targetPanel,
+            TextBlock? placeholder,
+            List<T> items,
+            List<Border> cache,
+            Func<T, Border> cardFactory,
+            int rows,
+            string emptyText)
+        {
+            if (targetPanel == null)
                 return;
 
-
-
-            List<Border> targetCachedCards;
-
-            int totalItems;
-
-
-
-            if (_activeRecentTab == "Bypass")
-
+            if (targetPanel is UniformGrid uniformGrid)
             {
-
-                targetCachedCards = _cachedBypassCards;
-
-                totalItems = _newestBypasses.Count;
-
+                uniformGrid.Columns = _newestManifestColumns;
+                uniformGrid.Rows = _newestManifestColumns <= 1 ? 0 : rows;
             }
 
-            else if (_activeRecentTab == "OnlineFix")
-
+            if (items.Count == 0)
             {
-
-                targetCachedCards = _cachedOnlineFixCards;
-
-                totalItems = _newestOnlineFixes.Count;
-
-            }
-
-            else
-
-            {
-
-                targetCachedCards = _cachedNewestManifestCards;
-
-                totalItems = _recentlyUpdatedManifests.Count;
-
-            }
-
-
-
-            if (totalItems == 0)
-
-            {
-
-                RecentCardsPanel.Children.Clear();
-
-                UpdateRecentPlaceholder();
-
+                targetPanel.Children.Clear();
+                if (placeholder != null)
+                {
+                    placeholder.Text = emptyText;
+                    placeholder.Visibility = Visibility.Visible;
+                }
                 return;
-
             }
-
-
 
             int shownCount = _newestManifestColumns <= 1
+                ? items.Count
+                : Math.Min(items.Count, _newestManifestColumns * rows);
 
-                ? totalItems
+            while (cache.Count < shownCount && cache.Count < items.Count)
+                cache.Add(cardFactory(items[cache.Count]));
 
-                : Math.Min(totalItems, _newestManifestColumns * 2);
-
-
-
-            if (_activeRecentTab == "Bypass")
-
+            targetPanel.Children.Clear();
+            for (int i = 0; i < shownCount && i < cache.Count; i++)
             {
-
-                while (_cachedBypassCards.Count < shownCount && _cachedBypassCards.Count < _newestBypasses.Count)
-
-                {
-
-                    int index = _cachedBypassCards.Count;
-
-                    _cachedBypassCards.Add(CreateBypassCard(_newestBypasses[index]));
-
-                }
-
-            }
-
-            else if (_activeRecentTab == "OnlineFix")
-
-            {
-
-                while (_cachedOnlineFixCards.Count < shownCount && _cachedOnlineFixCards.Count < _newestOnlineFixes.Count)
-
-                {
-
-                    int index = _cachedOnlineFixCards.Count;
-
-                    _cachedOnlineFixCards.Add(CreateOnlineFixCard(_newestOnlineFixes[index]));
-
-                }
-
-            }
-
-            else
-
-            {
-
-                while (_cachedNewestManifestCards.Count < shownCount && _cachedNewestManifestCards.Count < _recentlyUpdatedManifests.Count)
-
-                {
-
-                    int index = _cachedNewestManifestCards.Count;
-
-                    _cachedNewestManifestCards.Add(CreateNewestManifestCard(_recentlyUpdatedManifests[index]));
-
-                }
-
-            }
-
-
-
-            UpdateUniformGridColumns();
-
-
-
-            RecentCardsPanel.Children.Clear();
-
-            for (int i = 0; i < shownCount && i < targetCachedCards.Count; i++)
-
-            {
-
-                var card = targetCachedCards[i];
-
+                var card = cache[i];
                 if (card.Parent is Panel p)
-
-                {
-
                     p.Children.Remove(card);
-
-                }
-
-                RecentCardsPanel.Children.Add(card);
-
+                targetPanel.Children.Add(card);
             }
 
-
-
-            UpdateRecentPlaceholder();
-
+            if (placeholder != null)
+                placeholder.Visibility = Visibility.Collapsed;
         }
 
 
@@ -3858,7 +3555,7 @@ namespace SteamPluginManager.Views
                 appId: bypass.AppId,
                 thumbnailPath: bypass.ThumbnailPath,
                 onClick: () => WindowNavigator.NavigateToGameBypassDetail(bypass),
-        onThumbnailCached: path => bypass.ThumbnailPath = path,
+                onThumbnailCached: path => bypass.ThumbnailPath = path,
                 height: 245);
         }
 
@@ -3869,7 +3566,7 @@ namespace SteamPluginManager.Views
                 appId: onlineFix.AppId,
                 thumbnailPath: onlineFix.ThumbnailPath,
                 onClick: () => WindowNavigator.NavigateToOnlineFixDetail(onlineFix),
-        onThumbnailCached: path => onlineFix.ThumbnailPath = path,
+                onThumbnailCached: path => onlineFix.ThumbnailPath = path,
                 height: 245);
         }
 
@@ -3987,22 +3684,6 @@ namespace SteamPluginManager.Views
 
             var thumbnailGrid = new Grid();
 
-            var placeholderIcon = new TextBlock
-
-            {
-
-                Text = "🎮",
-
-                FontSize = 54,
-
-                Opacity = 0.26,
-
-                HorizontalAlignment = HorizontalAlignment.Center,
-
-                VerticalAlignment = VerticalAlignment.Center
-
-            };
-
             var imageElement = new Image
 
             {
@@ -4014,8 +3695,6 @@ namespace SteamPluginManager.Views
                 HorizontalAlignment = HorizontalAlignment.Stretch
 
             };
-
-            thumbnailGrid.Children.Add(placeholderIcon);
 
             thumbnailGrid.Children.Add(imageElement);
 
@@ -4323,22 +4002,6 @@ namespace SteamPluginManager.Views
 
             var thumbnailGrid = new Grid();
 
-            var placeholderIcon = new TextBlock
-
-            {
-
-                Text = "🎮",
-
-                FontSize = 54,
-
-                Opacity = 0.26,
-
-                HorizontalAlignment = HorizontalAlignment.Center,
-
-                VerticalAlignment = VerticalAlignment.Center
-
-            };
-
             var imageElement = new Image
 
             {
@@ -4350,8 +4013,6 @@ namespace SteamPluginManager.Views
                 HorizontalAlignment = HorizontalAlignment.Stretch
 
             };
-
-            thumbnailGrid.Children.Add(placeholderIcon);
 
             thumbnailGrid.Children.Add(imageElement);
 
@@ -4750,11 +4411,11 @@ namespace SteamPluginManager.Views
                 string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId, _thumbnailCacheFolder)
                     ?? await SharedHttpClient.EnsurePortraitCoverCachedAsync(appId, _thumbnailCacheFolder);
 
-                    if (!string.IsNullOrEmpty(portraitUri))
-                    {
-                        await LoadCardThumbnailPathAsync(portraitUri, image);
-                        return true;
-                    }
+                if (!string.IsNullOrEmpty(portraitUri))
+                {
+                    await LoadCardThumbnailPathAsync(portraitUri, image);
+                    return true;
+                }
 
                 if (!string.IsNullOrWhiteSpace(fallbackThumbnailPath))
                 {
@@ -5225,34 +4886,13 @@ namespace SteamPluginManager.Views
 
 
         private void SeeMoreRecent_Click(object sender, RoutedEventArgs e)
+            => WindowNavigator.NavigateToHZManifestWithSort("DateDesc");
 
-        {
+        private void SeeMoreOnlineFix_Click(object sender, RoutedEventArgs e)
+            => WindowNavigator.NavigateToOnlineFixWithSort("DateDesc");
 
-            if (_activeRecentTab == "Bypass")
-
-            {
-
-                WindowNavigator.NavigateToGameBypassWithSort("DateDesc");
-
-            }
-
-            else if (_activeRecentTab == "OnlineFix")
-
-            {
-
-                WindowNavigator.NavigateToOnlineFixWithSort("DateDesc");
-
-            }
-
-            else
-
-            {
-
-                WindowNavigator.NavigateToHZManifestWithSort("DateDesc");
-
-            }
-
-        }
+        private void SeeMoreBypass_Click(object sender, RoutedEventArgs e)
+            => WindowNavigator.NavigateToGameBypassWithSort("DateDesc");
 
 
 
@@ -5770,13 +5410,29 @@ namespace SteamPluginManager.Views
 
             {
 
-                var progressWindow = new Window { Title = "Downloading Update", WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 400, Height = 150, WindowStyle = WindowStyle.ToolWindow, ShowInTaskbar = false };
+                var progressWindow = new Window
+                {
+                    Title = "Downloading Update",
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    Width = 400,
+                    Height = 150,
+                    WindowStyle = WindowStyle.ToolWindow,
+                    ShowInTaskbar = false,
+                    Background = Application.Current.Resources["CardBackgroundBrush"] as System.Windows.Media.Brush
+                };
 
-                var textBlock = new TextBlock { Text = "Downloading update...", VerticalAlignment = VerticalAlignment.Center, TextAlignment = System.Windows.TextAlignment.Center, Foreground = System.Windows.Media.Brushes.White, Margin = new Thickness(20, 0, 20, 20) };
+                var textBlock = new TextBlock
+                {
+                    Text = "Downloading update...",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = System.Windows.TextAlignment.Center,
+                    Foreground = Application.Current.Resources["ForegroundBrush"] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White,
+                    Margin = new Thickness(20, 0, 20, 20)
+                };
 
                 var progressBar = new ProgressBar { Height = 20, IsIndeterminate = true, Margin = new Thickness(20, 50, 20, 20) };
 
-                var panel = new StackPanel { Background = System.Windows.Media.Brushes.DarkGray, Margin = new Thickness(20, 0, 20, 20) };
+                var panel = new StackPanel { Margin = new Thickness(20, 0, 20, 20) };
 
                 panel.Children.Add(textBlock); panel.Children.Add(progressBar); progressWindow.Content = panel; progressWindow.Show();
 
@@ -6513,76 +6169,41 @@ namespace SteamPluginManager.Views
 
 
                 var http = SharedHttpClient.Instance;
-
-                var queryDeviceId = Uri.EscapeDataString(deviceId);
-
-                var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/device_tokens?or=(device_id.eq.{queryDeviceId},device_ids.cs.{{{queryDeviceId}}})&select=device_id,device_ids,is_active";
-
-
+                var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/rpc/check_device_token_active";
+                var rpcJson = JsonSerializer.Serialize(new { p_device_id = deviceId });
 
                 // Toleransi network startup (coba hingga 3x jika koneksi internet masih inisialisasi)
-
                 HttpResponseMessage? response = null;
-
                 for (int attempt = 0; attempt < 3; attempt++)
-
                 {
-
                     try
-
                     {
-
-                        var request = new HttpRequestMessage(HttpMethod.Get, url);
-
-                        request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-
-                        request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
+                        var request = new HttpRequestMessage(HttpMethod.Post, url)
+                        {
+                            Content = new StringContent(rpcJson, Encoding.UTF8, "application/json")
+                        };
+                        request.Headers.Add("apikey", SupabaseConfig.AnonKey);
+                        request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.AnonKey}");
                         request.Headers.Add("Accept", "application/json");
 
-
-
                         response = await http.SendAsync(request);
-
                         if (response.IsSuccessStatusCode)
-
                             break;
-
                     }
-
                     catch
-
                     {
-
                         if (attempt == 2) throw;
-
                         await Task.Delay(400);
-
                     }
-
                 }
 
-
-
                 if (response == null || !response.IsSuccessStatusCode)
-
                     return false;
 
-
-
                 var content = await response.Content.ReadAsStringAsync();
-
-                var tokens = JsonSerializer.Deserialize<List<DeviceTokenStatus>>(content, new JsonSerializerOptions
-
-                {
-
-                    PropertyNameCaseInsensitive = true
-
-                });
-
-
-
-                return tokens != null && tokens.Count > 0 && tokens.Any(token => token.IsActive == true);
+                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(content) ? "{}" : content);
+                return doc.RootElement.TryGetProperty("is_active", out var activeEl) &&
+                       activeEl.ValueKind == JsonValueKind.True;
 
             }
 

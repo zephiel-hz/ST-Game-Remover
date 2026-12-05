@@ -604,15 +604,15 @@ namespace SteamPluginManager.Services.API
         }
 
         /// <summary>
-        /// Mengambil daftar pengguna yang sedang online (last_seen dalam 10 detik terakhir).
+        /// Mengambil daftar pengguna yang sedang online (last_seen dalam 45 detik terakhir).
         /// </summary>
         public static async Task<List<UserProfile>> GetOnlineUsersAsync()
         {
             try
             {
                 var http = SharedHttpClient.Instance;
-                // Threshold 10 detik untuk deteksi online/offline cepat
-                var cutoff = DateTime.UtcNow.AddSeconds(-10).ToString("o");
+                // Threshold 45 detik agar aman terhadap interval heartbeat 15 detik dan jitter jaringan
+                var cutoff = DateTime.UtcNow.AddSeconds(-45).ToString("o");
                 var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?last_seen=gte.{Uri.EscapeDataString(cutoff)}&display_name=not.is.null&select=id,device_id,display_name,bio,level,last_seen,avatar_url&order=last_seen.desc&limit=50";
 
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -652,7 +652,7 @@ namespace SteamPluginManager.Services.API
             try
             {
                 var http = SharedHttpClient.Instance;
-                var cutoffTime = DateTime.UtcNow.AddSeconds(-10);
+                var cutoffTime = DateTime.UtcNow.AddSeconds(-45);
                 var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/user_profiles?display_name=not.is.null&select=id,device_id,display_name,bio,level,last_seen,avatar_url&order=last_seen.desc.nullslast&limit={limit}";
 
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -673,7 +673,17 @@ namespace SteamPluginManager.Services.API
 
                 foreach (var p in profiles)
                 {
-                    p.IsOnline = p.LastSeen.HasValue && p.LastSeen.Value.ToUniversalTime() >= cutoffTime;
+                    if (p.LastSeen.HasValue)
+                    {
+                        var lastSeenUtc = p.LastSeen.Value.Kind == DateTimeKind.Unspecified
+                            ? DateTime.SpecifyKind(p.LastSeen.Value, DateTimeKind.Utc)
+                            : p.LastSeen.Value.ToUniversalTime();
+                        p.IsOnline = lastSeenUtc >= cutoffTime;
+                    }
+                    else
+                    {
+                        p.IsOnline = false;
+                    }
                 }
                 return profiles.Where(p => !string.IsNullOrWhiteSpace(p.DisplayName)).ToList();
             }

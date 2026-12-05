@@ -1,16 +1,10 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-const jsonResponse = (status: number, body: Record<string, unknown>) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
+import {
+  corsHeaders,
+  createServiceAdminClient,
+  jsonResponse,
+  normalizeDeviceId,
+  verifyAdminSecretAndDevice,
+} from "../_shared/admin-auth.ts";
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
@@ -18,13 +12,6 @@ Deno.serve(async (request: Request) => {
   }
   if (request.method !== "POST") {
     return jsonResponse(405, { error: "Method not allowed." });
-  }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !serviceRoleKey) {
-    console.error("Request source credential function is missing Supabase configuration.");
-    return jsonResponse(503, { error: "Credential service is not configured." });
   }
 
   let body: {
@@ -42,27 +29,22 @@ Deno.serve(async (request: Request) => {
   }
 
   const action = typeof body.action === "string" ? body.action : "";
-  const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+  const deviceId = normalizeDeviceId(body.deviceId);
   if (!["load", "save"].includes(action) || deviceId.length < 4 || deviceId.length > 256) {
     return jsonResponse(400, { error: "Invalid credential request." });
   }
 
-  const admin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { data: profile, error: profileError } = await admin
-    .from("user_profiles")
-    .select("level")
-    .eq("device_id", deviceId)
-    .maybeSingle();
-
-  if (profileError) {
-    console.error("Could not verify credential administrator:", profileError.message);
-    return jsonResponse(503, { error: "Could not verify administrator access." });
+  let admin;
+  try {
+    admin = createServiceAdminClient();
+  } catch (error) {
+    console.error("Request source credential function is missing Supabase configuration:", error);
+    return jsonResponse(503, { error: "Credential service is not configured." });
   }
-  if (!profile || profile.level !== 0) {
-    return jsonResponse(403, { error: "Administrator access is required." });
+
+  const adminAuth = await verifyAdminSecretAndDevice(request, admin, deviceId);
+  if (!adminAuth.ok) {
+    return adminAuth.response;
   }
 
   if (action === "load") {

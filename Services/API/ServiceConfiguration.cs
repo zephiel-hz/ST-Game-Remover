@@ -9,11 +9,6 @@ namespace SteamPluginManager
         private static readonly object LockObj = new();
         private static ServiceConfigModel? _cachedConfig;
 
-        static ServiceConfiguration()
-        {
-            LoadDotEnvIfPresent();
-        }
-
         public static ServiceConfigModel Current
         {
             get
@@ -27,11 +22,11 @@ namespace SteamPluginManager
                         return _cachedConfig;
 
                     var config = new ServiceConfigModel();
-                    var configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", "service-config.json");
+                    var publicConfigPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", "service-config.public.json");
 
-                    if (File.Exists(configPath))
+                    if (File.Exists(publicConfigPath))
                     {
-                        var json = File.ReadAllText(configPath);
+                        var json = File.ReadAllText(publicConfigPath);
                         if (!string.IsNullOrWhiteSpace(json))
                         {
                             var fileConfig = JsonSerializer.Deserialize<ServiceConfigModel>(json, new JsonSerializerOptions
@@ -40,11 +35,17 @@ namespace SteamPluginManager
                             });
 
                             if (fileConfig != null)
-                                config = fileConfig;
+                            {
+                                if (!string.IsNullOrWhiteSpace(fileConfig.Supabase.Url))
+                                    config.Supabase.Url = fileConfig.Supabase.Url.Trim();
+                                if (!string.IsNullOrWhiteSpace(fileConfig.Supabase.AnonKey))
+                                    config.Supabase.AnonKey = fileConfig.Supabase.AnonKey.Trim();
+                                if (!string.IsNullOrWhiteSpace(fileConfig.Supabase.StorageBucketName))
+                                    config.Supabase.StorageBucketName = fileConfig.Supabase.StorageBucketName.Trim();
+                            }
                         }
                     }
 
-                    ApplyEnvironmentOverrides(config);
                     _cachedConfig = config;
                     return _cachedConfig;
                 }
@@ -57,88 +58,6 @@ namespace SteamPluginManager
             {
                 _cachedConfig = null;
             }
-        }
-
-        private static void ApplyEnvironmentOverrides(ServiceConfigModel config)
-        {
-            config.Supabase.Url = GetSetting(Environment.GetEnvironmentVariable("SUPABASE_URL"), config.Supabase.Url);
-            config.Supabase.StorageUrl = GetSetting(Environment.GetEnvironmentVariable("SUPABASE_STORAGE_URL"), config.Supabase.StorageUrl);
-            config.Supabase.AnonKey = GetSetting(Environment.GetEnvironmentVariable("SUPABASE_ANON_KEY"), config.Supabase.AnonKey);
-            config.Supabase.ServiceRoleKey = GetSetting(Environment.GetEnvironmentVariable("SUPABASE_SERVICE_ROLE_KEY"), config.Supabase.ServiceRoleKey);
-            config.Supabase.StorageBucketName = GetSetting(Environment.GetEnvironmentVariable("SUPABASE_STORAGE_BUCKET_NAME"), config.Supabase.StorageBucketName);
-
-            config.CloudflareR2.Endpoint = GetSetting(Environment.GetEnvironmentVariable("R2_ENDPOINT"), config.CloudflareR2.Endpoint);
-            config.CloudflareR2.AccessKey = GetSetting(Environment.GetEnvironmentVariable("R2_ACCESS_KEY"), config.CloudflareR2.AccessKey);
-            config.CloudflareR2.SecretKey = GetSetting(Environment.GetEnvironmentVariable("R2_SECRET_KEY"), config.CloudflareR2.SecretKey);
-            config.CloudflareR2.Bucket = GetSetting(Environment.GetEnvironmentVariable("R2_BUCKET"), config.CloudflareR2.Bucket);
-
-            config.OnlineFixCloudflareR2.Endpoint = GetSetting(Environment.GetEnvironmentVariable("ONLINEFIX_R2_ENDPOINT"), config.OnlineFixCloudflareR2.Endpoint);
-            config.OnlineFixCloudflareR2.AccessKey = GetSetting(Environment.GetEnvironmentVariable("ONLINEFIX_R2_ACCESS_KEY"), config.OnlineFixCloudflareR2.AccessKey);
-            config.OnlineFixCloudflareR2.SecretKey = GetSetting(Environment.GetEnvironmentVariable("ONLINEFIX_R2_SECRET_KEY"), config.OnlineFixCloudflareR2.SecretKey);
-            config.OnlineFixCloudflareR2.Bucket = GetSetting(Environment.GetEnvironmentVariable("ONLINEFIX_R2_BUCKET"), config.OnlineFixCloudflareR2.Bucket);
-
-            config.Discord.GameRequestWebhookUrl = GetSetting(Environment.GetEnvironmentVariable("DISCORD_GAME_REQUEST_WEBHOOK_URL"), config.Discord.GameRequestWebhookUrl);
-            config.Discord.BugReportWebhookUrl = GetSetting(Environment.GetEnvironmentVariable("DISCORD_BUG_REPORT_WEBHOOK_URL"), config.Discord.BugReportWebhookUrl);
-
-            config.Hubcap.ApiKey = GetSetting(Environment.GetEnvironmentVariable("HUBCAP_API_KEY"), config.Hubcap.ApiKey);
-            config.Hubcap.BaseUrl = GetSetting(Environment.GetEnvironmentVariable("HUBCAP_BASE_URL"), config.Hubcap.BaseUrl);
-
-            config.ResourceSource.UploadsBaseUrl = GetSetting(Environment.GetEnvironmentVariable("RESOURCE_UPLOADS_URL"), config.ResourceSource.UploadsBaseUrl);
-            config.ResourceSource.Username = GetSetting(Environment.GetEnvironmentVariable("RESOURCE_USERNAME"), config.ResourceSource.Username);
-            config.ResourceSource.Password = GetSetting(Environment.GetEnvironmentVariable("RESOURCE_PASSWORD"), config.ResourceSource.Password);
-            config.ResourceSource.ArchivePassword = GetSetting(Environment.GetEnvironmentVariable("RESOURCE_ARCHIVE_PASSWORD"), config.ResourceSource.ArchivePassword);
-            config.ResourceSource.StoragePrefix = GetSetting(Environment.GetEnvironmentVariable("RESOURCE_STORAGE_PREFIX"), config.ResourceSource.StoragePrefix);
-        }
-
-        private static void LoadDotEnvIfPresent()
-        {
-            var candidates = new[]
-            {
-                Path.Combine(AppContext.BaseDirectory, ".env"),
-                Path.Combine(Directory.GetCurrentDirectory(), ".env"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".env")
-            };
-
-            foreach (var candidate in candidates.Distinct())
-            {
-                if (!File.Exists(candidate))
-                    continue;
-
-                foreach (var line in File.ReadAllLines(candidate))
-                {
-                    var trimmed = line.Trim();
-                    if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith("#"))
-                        continue;
-
-                    var separatorIndex = trimmed.IndexOf('=');
-                    if (separatorIndex <= 0)
-                        continue;
-
-                    var key = trimmed.Substring(0, separatorIndex).Trim();
-                    var value = trimmed.Substring(separatorIndex + 1).Trim();
-
-                    if ((value.StartsWith("\"") && value.EndsWith("\"")) ||
-                        (value.StartsWith("'") && value.EndsWith("'")))
-                    {
-                        value = value.Substring(1, value.Length - 2);
-                    }
-
-                    if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(key)))
-                    {
-                        Environment.SetEnvironmentVariable(key, value);
-                    }
-                }
-
-                return;
-            }
-        }
-
-        private static string GetSetting(string? environmentValue, string fallbackValue)
-        {
-            if (!string.IsNullOrWhiteSpace(environmentValue))
-                return environmentValue.Trim();
-
-            return fallbackValue;
         }
     }
 
@@ -155,8 +74,8 @@ namespace SteamPluginManager
     public class ResourceSourceSettings
     {
         public string UploadsBaseUrl { get; set; } = "https://uploads.online-fix.me:2053";
-        public string Username { get; set; } = "hzluamanager";
-        public string Password { get; set; } = "hzluamanager";
+        public string Username { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
         public string ArchivePassword { get; set; } = "online-fix.me";
         public string StoragePrefix { get; set; } = "onlinefix/";
         public bool AutoProcessOnManifestSuccess { get; set; } = true;

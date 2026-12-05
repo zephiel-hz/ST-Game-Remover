@@ -359,7 +359,7 @@
                                 Padding="9,4"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="SettingsCurrentVersionBadge"
-                                       Text="v3.2.0"
+                                       Text="v3.2.1"
                                        FontSize="11"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource ForegroundBrush}"/>
@@ -399,18 +399,24 @@
                                     </StackPanel>
                                     <ComboBox Grid.Column="1"
                                               x:Name="ThemeSelector"
-                                              Width="156"
+                                              Width="168"
                                               VerticalAlignment="Center"
                                               Style="{StaticResource SettingsComboBoxStyle}"
                                               AutomationProperties.Name="Theme selector"
                                               SelectionChanged="ThemeSelector_SelectionChanged">
                                         <ComboBoxItem Content="Dark Orange"/>
                                         <ComboBoxItem Content="Dark Blue"/>
+                                        <ComboBoxItem Content="Dark Cyan"/>
                                         <ComboBoxItem Content="Dark Green"/>
                                         <ComboBoxItem Content="Dark Pink"/>
                                         <ComboBoxItem Content="Dark Purple"/>
                                         <ComboBoxItem Content="Dark Yellow"/>
                                         <ComboBoxItem Content="Dark Red"/>
+                                        <ComboBoxItem Content="Dark Mint"/>
+                                        <ComboBoxItem Content="Dark Sky"/>
+                                        <ComboBoxItem Content="Dark Lavender"/>
+                                        <ComboBoxItem Content="Dark Rose"/>
+                                        <ComboBoxItem Content="Dark Peach"/>
                                     </ComboBox>
                                 </Grid>
 
@@ -428,7 +434,7 @@
                                     </StackPanel>
                                     <ComboBox Grid.Column="1"
                                               x:Name="LangSelector"
-                                              Width="156"
+                                              Width="168"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Language selector"
                                               Style="{StaticResource SettingsComboBoxStyle}">
@@ -928,7 +934,7 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="Release Notes &amp; Changelog" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
                                         <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="ChangelogModalVersionText" Text="v3.2.0" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="ChangelogModalVersionText" Text="v3.2.1" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Text="Version history and updates across all releases" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0"/>
@@ -979,7 +985,7 @@
                                                  TextChanged="ChangelogSearchTextBox_TextChanged"/>
                                         <TextBlock Grid.Column="1"
                                                    x:Name="ChangelogSearchPlaceholder"
-                                                   Text="Filter by version or keyword (e.g. 3.2.0, chat, backup)..."
+                                                   Text="Filter by version or keyword (e.g. 3.2.1, chat, backup)..."
                                                    Foreground="{DynamicResource MutedForegroundBrush}"
                                                    FontSize="12"
                                                    VerticalAlignment="Center"
@@ -1037,7 +1043,7 @@
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="ChangelogVersionCountText" Text="Full version history from v1.0.6 to v3.2.0" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="ChangelogVersionCountText" Text="Full version history from v1.0.6 to v3.2.1" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
                                 </StackPanel>
 
                                 <Button HorizontalAlignment="Right"
