@@ -1,6 +1,6 @@
 # HZ Lua Manager
 
-**Current Version:** `v3.2.1` | Desktop Client for Windows (`.NET 9` WPF)
+**Current Version:** `v3.2.2` | Desktop Client for Windows (`.NET 9` WPF)
 
 HZ Lua Manager is a Windows desktop utility for managing Steam game manifests, bypasses, multiplayer online fixes, mods, trainers, local backups, and Bring-Your-Own-Copy (BYOC) game recompilations from a single dark-themed workspace.
 

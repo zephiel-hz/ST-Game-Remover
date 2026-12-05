@@ -474,53 +474,196 @@ namespace SteamPluginManager.Services.API
             return res;
         }
 
+        private const string GitHubReleasesProxyUrl = "https://recomplauncher.com/api/gh.php?repo=";
+
+        private static readonly HashSet<string> WindowsAssetTokens = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "windows", "win", "win64", "win32", "win10", "msvc", "pc"
+        };
+
+        private static readonly HashSet<string> OtherPlatformAssetTokens = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "linux", "appimage", "ubuntu", "debian", "flatpak", "steamdeck",
+            "macos", "mac", "osx", "darwin", "dmg",
+            "android", "apk", "ios", "ipa",
+            "switch", "nx", "ps4", "ps5"
+        };
+
+        private static readonly HashSet<string> NonBuildAssetTokens = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "symbols", "pdb", "debug", "dbg", "source", "sources", "src", "deps", "sdk"
+        };
+
         public static async Task<List<RecompReleaseAsset>> GetLatestWindowsAssetsAsync(string repo, CancellationToken ct = default)
         {
-            var result = new List<RecompReleaseAsset>();
             if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
-                return result;
+                return new List<RecompReleaseAsset>();
 
-            string url = $"https://api.github.com/repos/{repo}/releases/latest";
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
-
-            using var res = await Http.SendAsync(req, ct);
-            if (!res.IsSuccessStatusCode)
-                return result;
-
-            await using var stream = await res.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            string tag = GetStr(doc.RootElement, "tag_name");
-
-            if (doc.RootElement.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
+            string cleanRepo = repo.Trim().Trim('/');
+            string[] releaseEndpoints =
             {
-                foreach (var a in assetsEl.EnumerateArray())
+                $"{GitHubReleasesProxyUrl}{Uri.EscapeDataString(cleanRepo)}",
+                $"https://api.github.com/repos/{cleanRepo}/releases?per_page=30"
+            };
+
+            foreach (string url in releaseEndpoints)
+            {
+                try
                 {
-                    string name = GetStr(a, "name");
-                    string dlUrl = GetStr(a, "browser_download_url");
-                    long size = a.TryGetProperty("size", out var sEl) && sEl.TryGetInt64(out long sb) ? sb : 0;
-                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dlUrl))
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+
+                    using var res = await Http.SendAsync(req, ct);
+                    if (!res.IsSuccessStatusCode)
                         continue;
 
-                    if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
-                        name.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) ||
-                        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                    {
-                        result.Add(new RecompReleaseAsset
-                        {
-                            Name = name,
-                            DownloadUrl = dlUrl,
-                            SizeBytes = size,
-                            Version = tag
-                        });
-                    }
+                    await using var stream = await res.Content.ReadAsStreamAsync(ct);
+                    using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                    var assets = SelectWindowsAssetsFromReleasesJson(doc.RootElement);
+                    if (assets.Count > 0 || doc.RootElement.ValueKind == JsonValueKind.Array)
+                        return assets;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // Fall back to the next endpoint if the cached proxy fails or times out.
                 }
             }
 
+            return new List<RecompReleaseAsset>();
+        }
+
+        public static List<RecompReleaseAsset> SelectWindowsAssetsFromReleasesJson(JsonElement root)
+        {
+            IEnumerable<JsonElement> releases = root.ValueKind switch
+            {
+                JsonValueKind.Array => root.EnumerateArray(),
+                JsonValueKind.Object => new[] { root },
+                _ => Array.Empty<JsonElement>()
+            };
+
+            List<RecompReleaseAsset>? firstStable = null;
+            List<RecompReleaseAsset>? firstPrerelease = null;
+
+            foreach (var release in releases)
+            {
+                bool isDraft = release.TryGetProperty("draft", out var draftEl) && draftEl.ValueKind == JsonValueKind.True;
+                if (isDraft)
+                    continue;
+
+                bool isPrerelease = release.TryGetProperty("prerelease", out var preEl) && preEl.ValueKind == JsonValueKind.True;
+                if (!isPrerelease && firstStable != null)
+                    continue;
+                if (isPrerelease && (firstStable != null || firstPrerelease != null))
+                    continue;
+
+                string tag = GetStr(release, "tag_name");
+                if (string.IsNullOrWhiteSpace(tag))
+                    tag = GetStr(release, "name");
+
+                var windowsAssets = ExtractWindowsAssets(release, tag);
+                if (windowsAssets.Count == 0)
+                    continue;
+
+                if (!isPrerelease)
+                {
+                    firstStable = windowsAssets;
+                    break;
+                }
+
+                firstPrerelease = windowsAssets;
+            }
+
+            return firstStable ?? firstPrerelease ?? new List<RecompReleaseAsset>();
+        }
+
+        private static List<RecompReleaseAsset> ExtractWindowsAssets(JsonElement release, string tag)
+        {
+            var result = new List<RecompReleaseAsset>();
+            if (!release.TryGetProperty("assets", out var assetsEl) || assetsEl.ValueKind != JsonValueKind.Array)
+                return result;
+
+            foreach (var a in assetsEl.EnumerateArray())
+            {
+                string name = GetStr(a, "name");
+                string dlUrl = GetStr(a, "browser_download_url");
+                long size = a.TryGetProperty("size", out var sEl) && sEl.TryGetInt64(out long sb) ? sb : 0;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dlUrl))
+                    continue;
+
+                if (!IsWindowsBuildAsset(name))
+                    continue;
+
+                result.Add(new RecompReleaseAsset
+                {
+                    Name = name,
+                    DownloadUrl = dlUrl,
+                    SizeBytes = size,
+                    Version = tag
+                });
+            }
+
             return result
-                .OrderByDescending(a => a.Name.Contains("win", StringComparison.OrdinalIgnoreCase) || a.Name.Contains("x64", StringComparison.OrdinalIgnoreCase))
-                .ThenByDescending(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(a => ContainsAnyToken(a.Name, WindowsAssetTokens))
+                .ThenByDescending(a => !ContainsToken(a.Name, "arm64") && !ContainsToken(a.Name, "aarch64"))
+                .ThenByDescending(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || a.Name.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(a => !a.Name.Contains("NoAVX2", StringComparison.OrdinalIgnoreCase))
                 .ToList();
+        }
+
+        private static bool IsWindowsBuildAsset(string name)
+        {
+            string lower = name.ToLowerInvariant();
+            if (lower.EndsWith(".sha256") || lower.EndsWith(".sig") || lower.EndsWith(".asc") ||
+                lower.EndsWith(".pdb") || lower.EndsWith(".txt") || lower.EndsWith(".md"))
+                return false;
+
+            var tokens = TokenizeAssetName(lower);
+            if (tokens.Any(t => NonBuildAssetTokens.Contains(t)))
+                return false;
+
+            bool hasWinToken = tokens.Any(t => WindowsAssetTokens.Contains(t));
+            bool isTarGz = lower.EndsWith(".tar.gz") || lower.EndsWith(".tgz");
+            if (isTarGz)
+                return hasWinToken;
+
+            bool supportedExt = lower.EndsWith(".zip") || lower.EndsWith(".7z") ||
+                                lower.EndsWith(".rar") || lower.EndsWith(".exe");
+            if (!supportedExt)
+                return false;
+
+            bool hasOtherPlatform = tokens.Any(t => OtherPlatformAssetTokens.Contains(t));
+            return hasWinToken || !hasOtherPlatform;
+        }
+
+        private static bool ContainsAnyToken(string name, HashSet<string> targetTokens)
+            => TokenizeAssetName(name.ToLowerInvariant()).Any(targetTokens.Contains);
+
+        private static bool ContainsToken(string name, string token)
+            => TokenizeAssetName(name.ToLowerInvariant()).Any(t => string.Equals(t, token, StringComparison.OrdinalIgnoreCase));
+
+        private static List<string> TokenizeAssetName(string lowerName)
+        {
+            string normalized = lowerName.Replace("x86_64", "x64").Replace("x86-64", "x64");
+            var tokens = new List<string>();
+            int start = -1;
+            for (int i = 0; i <= normalized.Length; i++)
+            {
+                bool isAlnum = i < normalized.Length && char.IsAsciiLetterOrDigit(normalized[i]);
+                if (isAlnum && start < 0)
+                {
+                    start = i;
+                }
+                else if (!isAlnum && start >= 0)
+                {
+                    tokens.Add(normalized.Substring(start, i - start));
+                    start = -1;
+                }
+            }
+            return tokens;
         }
 
         public readonly record struct DownloadProgressUpdate(

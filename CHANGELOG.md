@@ -2,6 +2,14 @@
 
 ---
 
+## [3.2.2] - 2026-12-05
+
+### Fixed
+* **HZ Recomp Alpha, Beta & Pre-Release Installs:** Fixed an issue where some games in HZ Recomp failed to show downloadable Windows builds when the developer only published alpha, beta, nightly, or pre-release builds on GitHub. HZ Recomp now checks the full release list (while still prioritizing stable releases first when available) so you can install pre-release projects directly inside the app.
+* **Cleaner Windows Download Selection:** Filtered out source archives, debug symbols, checksums, and non-Windows platform files (Linux, macOS, Android, console packages) when picking downloadable builds, preventing wrong-platform files from blocking Windows installs.
+
+---
+
 ## [3.2.1] - 2026-12-05
 
 ### Added
