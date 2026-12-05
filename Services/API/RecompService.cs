@@ -810,6 +810,7 @@ namespace SteamPluginManager.Services.API
                 };
                 installed.Add(entry);
                 SaveInstalledRecomps(installed);
+                EnsureSavedInLibrary(app);
 
                 if (keepDownloadedArchive && File.Exists(tempFile))
                 {
@@ -1111,6 +1112,33 @@ namespace SteamPluginManager.Services.API
             return true;
         }
 
+        public static void EnsureSavedInLibrary(SavedLibraryEntry entry)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Id))
+                return;
+
+            var list = LoadSavedLibrary();
+            if (list.Any(x => string.Equals(x.Id, entry.Id, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            list.Add(entry);
+            SaveSavedLibrary(list);
+        }
+
+        public static void EnsureSavedInLibrary(RecompApp app)
+        {
+            EnsureSavedInLibrary(new SavedLibraryEntry
+            {
+                Id = app.Id,
+                Name = app.Name,
+                Game = app.Game,
+                OriginDisplayName = app.OriginDisplayName,
+                CoverUrl = app.CoverUrl,
+                Repo = app.Repo,
+                AddedAt = DateTime.UtcNow
+            });
+        }
+
         public static void AddSavedLibraryEntry(SavedLibraryEntry entry)
         {
             var list = LoadSavedLibrary();
@@ -1159,12 +1187,21 @@ namespace SteamPluginManager.Services.API
             catch { }
         }
 
-        public static InstalledRecompEntry AddLocalInstalledRecomp(string name, string exePath, string coverUrl = "", string origin = "PC")
+        public static InstalledRecompEntry AddLocalInstalledRecomp(
+            string name,
+            string exePath,
+            string coverUrl = "",
+            string origin = "PC",
+            string? catalogId = null,
+            string? gameTitle = null,
+            string? repo = null)
         {
             var list = LoadInstalledRecomps();
             string cleanName = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(exePath) : name.Trim();
             string slug = new string(cleanName.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-            string id = string.IsNullOrWhiteSpace(slug) ? $"local-{Guid.NewGuid():N}" : $"local-{slug}";
+            string id = !string.IsNullOrWhiteSpace(catalogId)
+                ? catalogId.Trim()
+                : (string.IsNullOrWhiteSpace(slug) ? $"local-{Guid.NewGuid():N}" : $"local-{slug}");
 
             list.RemoveAll(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(x.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
@@ -1182,6 +1219,16 @@ namespace SteamPluginManager.Services.API
             };
             list.Add(entry);
             SaveInstalledRecomps(list);
+            EnsureSavedInLibrary(new SavedLibraryEntry
+            {
+                Id = id,
+                Name = cleanName,
+                Game = string.IsNullOrWhiteSpace(gameTitle) ? cleanName : gameTitle,
+                OriginDisplayName = origin,
+                CoverUrl = coverUrl,
+                Repo = repo ?? string.Empty,
+                AddedAt = DateTime.UtcNow
+            });
             return entry;
         }
 

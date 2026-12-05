@@ -464,12 +464,11 @@ namespace SteamPluginManager.Views
                     CompletedAt = dlItem.CompletedAt
                 });
 
-                if (!RecompService.IsInSavedLibrary(app.Id))
-                    RecompService.ToggleSavedInLibrary(app);
-
                 DetailView.OnInstallCompleted(app);
                 HomeView.BuildShelves();
+                CatalogView.ApplyFilters();
                 LibraryView.Refresh();
+                SavesView.Refresh();
             }
             catch (OperationCanceledException)
             {
@@ -640,7 +639,10 @@ namespace SteamPluginManager.Views
                     effectiveName,
                     exePath,
                     catalogMatch?.CoverUrl ?? string.Empty,
-                    catalogMatch?.OriginDisplayName ?? "PC");
+                    catalogMatch?.OriginDisplayName ?? "PC",
+                    catalogMatch?.Id,
+                    catalogMatch?.Game,
+                    catalogMatch?.Repo);
             }
             else if (!string.IsNullOrEmpty(repoInput))
             {
@@ -698,6 +700,8 @@ namespace SteamPluginManager.Views
             AddRecompModal.Visibility = Visibility.Collapsed;
             LibraryView.Refresh();
             HomeView.BuildShelves();
+            CatalogView.ApplyFilters();
+            SavesView.Refresh();
         }
 
         internal static void OpenScreenshotsFolder()
