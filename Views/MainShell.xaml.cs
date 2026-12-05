@@ -110,12 +110,13 @@ namespace SteamPluginManager.Views
                 string deviceId = DeviceIdentifier.GetDeviceId();
                 string? currentUsername = HeaderProfileName?.Text;
 
-                // 1. Broadcast user offline immediately to connected peers (<10ms)
-                CommunityChatRealtimeClient.BroadcastUserOffline(currentUsername, deviceId);
-
-                // 2. Set last_seen to past timestamp in Supabase so subsequent queries see user offline immediately (max 800ms)
+                // 1. Untrack presence and broadcast user offline immediately to connected peers
                 using var cts = new System.Threading.CancellationTokenSource(800);
+                await CommunityChatRealtimeClient.BroadcastUserOfflineAsync(currentUsername, deviceId, cts.Token);
+
+                // 2. Set last_seen to past timestamp in Supabase so subsequent queries see user offline immediately
                 await CommunityChatService.SetUserOfflineAsync(deviceId, cts.Token);
+                CommunityChatRealtimeClient.Stop();
             }
             catch { }
             finally
@@ -485,12 +486,15 @@ namespace SteamPluginManager.Views
                     UpdateHeaderProfileVisibility(false);
                     WindowNavigator.NextViewAfterVerify = "Dashboard";
                     WindowNavigator.NavigateToVerifyToken();
+                    _ = CheckForUpdatesOnStartupAsync();
                     return;
                 }
 
                 UpdateHeaderProfileVisibility(true);
                 bool savedRecompMode = RecompService.GetSavedRecompMode();
                 ApplyAppMode(savedRecompMode, navigate: true);
+
+                _ = CheckForUpdatesOnStartupAsync();
 
                 if (this.DataContext is MainWindow mw)
                 {
@@ -502,6 +506,7 @@ namespace SteamPluginManager.Views
                 try { Logger.Log($"[MainShell] Failed startup activation check: {ex.Message}"); } catch { }
                 UpdateHeaderProfileVisibility(false);
                 NavigateToDashboard();
+                _ = CheckForUpdatesOnStartupAsync();
             }
         }
 
@@ -1536,9 +1541,39 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private bool _startupUpdateCheckStarted;
+
         public void CheckForUpdates()
         {
-            _ = CheckForUpdatesAsync();
+            _ = CheckForUpdatesAsync(isAutoUpdate: false);
+        }
+
+        private async Task CheckForUpdatesOnStartupAsync()
+        {
+            if (_startupUpdateCheckStarted) return;
+            _startupUpdateCheckStarted = true;
+
+            try
+            {
+                string appDataPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SteamPluginManager");
+                string autoUpdateFile = System.IO.Path.Combine(appDataPath, "autoupdate.txt");
+
+                bool autoUpdateEnabled = true;
+                if (System.IO.File.Exists(autoUpdateFile))
+                {
+                    string content = System.IO.File.ReadAllText(autoUpdateFile).Trim().ToLowerInvariant();
+                    autoUpdateEnabled = (content == "true" || content == "1");
+                }
+
+                if (!autoUpdateEnabled) return;
+
+                await Task.Delay(500);
+                await CheckForUpdatesAsync(isAutoUpdate: true);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[MainShell] Startup update check error: {ex.Message}");
+            }
         }
 
         public void ShowAboutDialog()
@@ -1549,14 +1584,15 @@ namespace SteamPluginManager.Views
             dialog.ShowDialog();
         }
 
-        private async Task CheckForUpdatesAsync()
+        private async Task CheckForUpdatesAsync(bool isAutoUpdate = false)
         {
             try
             {
                 var updateInfo = await UpdateChecker.CheckForUpdatesAsync();
                 if (updateInfo.ErrorMessage != null)
                 {
-                    ModernMessageBox.Show($"Failed to check for updates: {updateInfo.ErrorMessage}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    if (!isAutoUpdate)
+                        ModernMessageBox.Show($"Failed to check for updates: {updateInfo.ErrorMessage}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                     return;
                 }
 
@@ -1564,19 +1600,9 @@ namespace SteamPluginManager.Views
                 {
                     bool shouldUpdate = UpdateAvailableDialog.ShowUpdate(this, updateInfo);
                     if (shouldUpdate && !string.IsNullOrEmpty(updateInfo.DownloadUrl))
-                    {
-                        var (success, message) = await UpdateChecker.DownloadAndInstallUpdateAsync(updateInfo.DownloadUrl);
-                        if (success)
-                        {
-                            return;
-                        }
-                        else
-                        {
-                            ModernMessageBox.Show($"Failed to download and install update: {message}", "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-                        }
-                    }
+                        await DownloadAndInstallUpdateWithProgressAsync(updateInfo.DownloadUrl);
                 }
-                else
+                else if (!isAutoUpdate)
                 {
                     var dialog = new StyledMessageDialog("Up to Date", "You are already running the latest version.");
                     dialog.Owner = this;
@@ -1585,7 +1611,69 @@ namespace SteamPluginManager.Views
             }
             catch (Exception ex)
             {
-                ModernMessageBox.Show($"An error occurred while checking for updates: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!isAutoUpdate)
+                    ModernMessageBox.Show($"An error occurred while checking for updates: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async Task DownloadAndInstallUpdateWithProgressAsync(string downloadUrl)
+        {
+            Window? progressWindow = null;
+            try
+            {
+                progressWindow = new Window
+                {
+                    Title = "Downloading Update",
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Owner = this,
+                    Width = 400,
+                    Height = 150,
+                    WindowStyle = WindowStyle.ToolWindow,
+                    ShowInTaskbar = false,
+                    Background = Application.Current.Resources["CardBackgroundBrush"] as System.Windows.Media.Brush
+                };
+
+                var textBlock = new TextBlock
+                {
+                    Text = "Downloading update...",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                    Foreground = Application.Current.Resources["ForegroundBrush"] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White,
+                    Margin = new Thickness(20, 0, 20, 20)
+                };
+
+                var progressBar = new ProgressBar { Height = 20, IsIndeterminate = true, Margin = new Thickness(20, 50, 20, 20) };
+                var panel = new StackPanel { Margin = new Thickness(20, 0, 20, 20) };
+                panel.Children.Add(textBlock);
+                panel.Children.Add(progressBar);
+                progressWindow.Content = panel;
+                progressWindow.Show();
+
+                void OnProgressChanged(long downloaded, long total)
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (total > 0)
+                        {
+                            progressBar.IsIndeterminate = false;
+                            progressBar.Maximum = total;
+                            progressBar.Value = downloaded;
+                            textBlock.Text = $"Downloading update... ({((double)downloaded / total):P0})";
+                        }
+                    });
+                }
+
+                var (success, message) = await UpdateChecker.DownloadAndInstallUpdateAsync(downloadUrl, OnProgressChanged);
+                progressWindow.Close();
+                progressWindow = null;
+
+                if (!success)
+                    ModernMessageBox.Show($"Failed to download and install update: {message}", "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                try { progressWindow?.Close(); } catch { }
+                ModernMessageBox.Show($"Error during update: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

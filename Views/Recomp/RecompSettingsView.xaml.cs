@@ -223,6 +223,9 @@ namespace SteamPluginManager.Views.Recomp
             _owner?.OnSettingsChanged(RecompService.LoadSettings());
         }
 
+        private void CheckAppUpdates_Click(object sender, RoutedEventArgs e)
+            => WindowNavigator.CheckForUpdates();
+
         private async void RefreshCatalog_Click(object sender, RoutedEventArgs e)
         {
             if (_owner != null)

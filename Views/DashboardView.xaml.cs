@@ -234,8 +234,6 @@ namespace SteamPluginManager.Views
 
                 _ = LoadUserProfileAsync();
 
-                _ = CheckForUpdatesOnStartupAsync();
-
             }
 
 
@@ -706,132 +704,6 @@ namespace SteamPluginManager.Views
             int maxColumns = Math.Max(1, (int)Math.Floor(availableWidth / (minCardWidth + cardMargin)));
 
             return Math.Min(maxColumns, 6);
-        }
-
-
-
-        private async Task CheckForUpdatesOnStartupAsync()
-
-        {
-
-            try
-
-            {
-
-                string appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SteamPluginManager");
-
-                string autoUpdateFile = Path.Combine(appDataPath, "autoupdate.txt");
-
-
-
-                bool autoUpdateEnabled = true;
-
-                if (File.Exists(autoUpdateFile))
-
-                {
-
-                    string content = File.ReadAllText(autoUpdateFile).Trim().ToLower();
-
-                    autoUpdateEnabled = (content == "true" || content == "1");
-
-                }
-
-
-
-                if (!autoUpdateEnabled) return;
-
-
-
-                await Task.Delay(500);
-
-                await DoCheckForUpdatesAndNotifyAsync(isAutoUpdate: true);
-
-            }
-
-            catch { }
-
-        }
-
-
-
-        private async Task DoCheckForUpdatesAndNotifyAsync(bool isAutoUpdate = false)
-
-        {
-
-            try
-
-            {
-
-                var updateInfo = await UpdateChecker.CheckForUpdatesAsync();
-
-                if (updateInfo.ErrorMessage != null)
-
-                {
-
-                    Logger.Log($"[DashboardView] Update check error: {updateInfo.ErrorMessage}");
-
-                    // Hanya tampilkan error popup untuk manual check, tidak untuk auto update
-
-                    if (!isAutoUpdate)
-
-                    {
-
-                        ModernMessageBox.Show($"Failed to check for updates: {updateInfo.ErrorMessage}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-
-                    }
-
-                    return;
-
-                }
-
-
-
-                if (updateInfo.HasUpdate)
-
-                {
-
-                    bool shouldUpdate = UpdateAvailableDialog.ShowUpdate(Window.GetWindow(this), updateInfo);
-
-                    if (shouldUpdate && !string.IsNullOrEmpty(updateInfo.DownloadUrl))
-
-                        await DownloadAndInstallUpdateAsync(updateInfo.DownloadUrl);
-
-                }
-
-                else if (!isAutoUpdate)
-
-                {
-
-                    // Hanya tampilkan "Up to Date" untuk manual check, tidak untuk auto update
-
-                    var dialog = new StyledMessageDialog("Up to Date", "You are already running the latest version.");
-
-                    dialog.Owner = Window.GetWindow(this);
-
-                    dialog.ShowDialog();
-
-                }
-
-            }
-
-            catch (Exception ex)
-
-            {
-
-                Logger.Log($"[DashboardView] Exception during update check: {ex.Message}");
-
-                // Hanya tampilkan error popup untuk manual check, tidak untuk auto update
-
-                if (!isAutoUpdate)
-
-                {
-
-                    ModernMessageBox.Show($"Failed to check for updates: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-
-                }
-
-            }
-
         }
 
 
@@ -5334,27 +5206,7 @@ namespace SteamPluginManager.Views
 
 
 
-        private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
-
-        {
-
-            try
-
-            {
-
-                await DoCheckForUpdatesAndNotifyAsync();
-
-            }
-
-            catch (Exception ex)
-
-            {
-
-                ModernMessageBox.Show($"Failed to check for updates: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-
-            }
-
-        }
+        private void CheckUpdates_Click(object sender, RoutedEventArgs e) => WindowNavigator.CheckForUpdates();
 
 
 
@@ -5395,78 +5247,6 @@ namespace SteamPluginManager.Views
             {
 
                 return "License: Not Activated";
-
-            }
-
-        }
-
-
-
-        private async Task DownloadAndInstallUpdateAsync(string downloadUrl)
-
-        {
-
-            try
-
-            {
-
-                var progressWindow = new Window
-                {
-                    Title = "Downloading Update",
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                    Width = 400,
-                    Height = 150,
-                    WindowStyle = WindowStyle.ToolWindow,
-                    ShowInTaskbar = false,
-                    Background = Application.Current.Resources["CardBackgroundBrush"] as System.Windows.Media.Brush
-                };
-
-                var textBlock = new TextBlock
-                {
-                    Text = "Downloading update...",
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextAlignment = System.Windows.TextAlignment.Center,
-                    Foreground = Application.Current.Resources["ForegroundBrush"] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White,
-                    Margin = new Thickness(20, 0, 20, 20)
-                };
-
-                var progressBar = new ProgressBar { Height = 20, IsIndeterminate = true, Margin = new Thickness(20, 50, 20, 20) };
-
-                var panel = new StackPanel { Margin = new Thickness(20, 0, 20, 20) };
-
-                panel.Children.Add(textBlock); panel.Children.Add(progressBar); progressWindow.Content = panel; progressWindow.Show();
-
-                void OnProgressChanged(long downloaded, long total) { Application.Current.Dispatcher.Invoke(() => { if (total > 0) { progressBar.IsIndeterminate = false; progressBar.Maximum = total; progressBar.Value = downloaded; textBlock.Text = $"Downloading update... ({((double)downloaded / total):P0})"; } }); }
-
-                var (success, message) = await UpdateChecker.DownloadAndInstallUpdateAsync(downloadUrl, OnProgressChanged);
-
-                progressWindow.Close();
-
-                if (success)
-
-                {
-
-                    // Silent update; current process terminates after installer starts.
-
-                    return;
-
-                }
-
-                else
-
-                {
-
-                    ModernMessageBox.Show($"Failed to download and install update:\n{message}", "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-
-                }
-
-            }
-
-            catch (Exception ex)
-
-            {
-
-                ModernMessageBox.Show($"Error during update: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 
             }
 

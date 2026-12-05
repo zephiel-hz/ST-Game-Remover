@@ -230,14 +230,24 @@
                     </Border>
 
                     <TextBlock Text="Catalog &amp; Releases" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,10"/>
-                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14">
-                        <Grid>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Check for Catalog Updates" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                <TextBlock Text="Pull the latest release tags and trending rankings from RecompLauncher." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
-                            </StackPanel>
-                            <Button Content="Check now" HorizontalAlignment="Right" VerticalAlignment="Center" Height="32" Padding="16,0" FontSize="12" FontWeight="SemiBold" Click="RefreshCatalog_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
-                        </Grid>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18,4">
+                        <StackPanel>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Check for App Updates" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Check GitHub Releases for a newer version of HZ Lua Manager." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button Content="Check now" HorizontalAlignment="Right" VerticalAlignment="Center" Height="32" Padding="16,0" FontSize="12" FontWeight="SemiBold" Click="CheckAppUpdates_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                            <Grid Margin="0,12">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Check for Catalog Updates" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                    <TextBlock Text="Pull the latest release tags and trending rankings from RecompLauncher." FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Button Content="Check now" HorizontalAlignment="Right" VerticalAlignment="Center" Height="32" Padding="16,0" FontSize="12" FontWeight="SemiBold" Click="RefreshCatalog_Click" Style="{StaticResource RecompRoundedBtnStyle}"/>
+                            </Grid>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
 

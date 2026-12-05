@@ -2,6 +2,17 @@
 
 ---
 
+## [3.2.3] - 2026-12-05
+
+### Improved
+* **Real-Time Online Users List:** Upgraded community presence to live WebSocket presence tracking so online counts and user status indicators update immediately when members open or close the app (or lose connection), without re-downloading profile avatars on every heartbeat.
+* **Auto-Add Installed Recomps to Library:** Installing a game in HZ Recomp (or adding a local build manually) now automatically saves it to your Recomp Library and keeps Home, Catalog, Library, and Saves updated right away.
+
+### Fixed
+* **App Update Checks in HZ Recomp Mode:** Fixed automatic startup update checks only running when starting in HZ Lua Manager mode — update checks now run on startup regardless of which workspace you use, and **Updates & Downloads** in HZ Recomp Settings includes a **Check for App Updates** button so you never miss new app releases.
+
+---
+
 ## [3.2.2] - 2026-12-05
 
 ### Fixed

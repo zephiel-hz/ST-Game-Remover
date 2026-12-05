@@ -15,9 +15,13 @@ namespace SteamPluginManager.Services.API
         private static ClientWebSocket? _webSocket;
         private static CancellationTokenSource? _cts;
         private static bool _isRunning;
+        private static bool _messagesChannelJoined;
+        private static string _localDeviceId = string.Empty;
+        private static UserProfile? _localProfile;
         private static readonly object _lock = new();
         private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
         private static readonly HashSet<string> _onlineUsers = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Dictionary<string, UserProfile>> _presenceByKey = new(StringComparer.OrdinalIgnoreCase);
 
         public static event Action<ChatMessage>? OnMessageReceived;
         public static event Action<long>? OnMessageDeleted;
@@ -25,6 +29,7 @@ namespace SteamPluginManager.Services.API
         public static event Action<bool>? OnConnectionStatusChanged;
         public static event Action<HashSet<string>>? OnOnlineUsersChanged;
         public static event Action<string?, string?>? OnUserOffline;
+        public static event Action<List<UserProfile>>? OnPresenceSynced;
 
         public static bool IsConnected => _webSocket != null && _webSocket.State == WebSocketState.Open;
 
@@ -103,6 +108,73 @@ namespace SteamPluginManager.Services.API
             }
         }
 
+        public static List<UserProfile> GetLivePresenceUsers()
+        {
+            lock (_presenceByKey)
+            {
+                return BuildPresenceSnapshotLocked();
+            }
+        }
+
+        public static bool IsDeviceOrNamePresent(string? deviceId, string? username)
+        {
+            string cleanName = string.IsNullOrWhiteSpace(username) ? string.Empty : username.Trim().TrimStart('@');
+            lock (_presenceByKey)
+            {
+                foreach (var refs in _presenceByKey.Values)
+                {
+                    foreach (var p in refs.Values)
+                    {
+                        if (!string.IsNullOrWhiteSpace(deviceId) &&
+                            !string.IsNullOrWhiteSpace(p.DeviceId) &&
+                            string.Equals(deviceId, p.DeviceId, StringComparison.OrdinalIgnoreCase))
+                            return true;
+
+                        if (!string.IsNullOrEmpty(cleanName) &&
+                            !string.IsNullOrWhiteSpace(p.DisplayName) &&
+                            string.Equals(cleanName, p.DisplayName.Trim().TrimStart('@'), StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public static void SetCurrentUserPresence(UserProfile? profile, string? deviceId)
+        {
+            _localProfile = profile;
+            _localDeviceId = !string.IsNullOrWhiteSpace(deviceId)
+                ? deviceId.Trim()
+                : (profile?.DeviceId?.Trim() ?? string.Empty);
+
+            if (!string.IsNullOrWhiteSpace(profile?.DisplayName))
+                RegisterOnlineUser(profile.DisplayName);
+
+            var ws = _webSocket;
+            if (_messagesChannelJoined && ws != null && ws.State == WebSocketState.Open)
+                _ = TrackPresenceAsync(ws, CancellationToken.None);
+        }
+
+        private static List<UserProfile> BuildPresenceSnapshotLocked()
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var list = new List<UserProfile>();
+            foreach (var refs in _presenceByKey.Values)
+            {
+                foreach (var meta in refs.Values)
+                {
+                    string identity = !string.IsNullOrWhiteSpace(meta.DeviceId)
+                        ? $"d:{meta.DeviceId}"
+                        : (!string.IsNullOrWhiteSpace(meta.DisplayName) ? $"n:{meta.DisplayName.Trim().TrimStart('@')}" : string.Empty);
+                    if (string.IsNullOrEmpty(identity) || !seen.Add(identity))
+                        continue;
+
+                    list.Add(meta);
+                }
+            }
+            return list;
+        }
+
         public static void Start()
         {
             lock (_lock)
@@ -119,6 +191,11 @@ namespace SteamPluginManager.Services.API
             lock (_lock)
             {
                 _isRunning = false;
+                _messagesChannelJoined = false;
+                lock (_presenceByKey)
+                {
+                    _presenceByKey.Clear();
+                }
                 try
                 {
                     _cts?.Cancel();
@@ -183,9 +260,29 @@ namespace SteamPluginManager.Services.API
 
         public static void BroadcastUserOffline(string? username, string? deviceId)
         {
-            if (_webSocket == null || _webSocket.State != WebSocketState.Open) return;
+            _ = BroadcastUserOfflineAsync(username, deviceId, CancellationToken.None);
+        }
+
+        public static async Task BroadcastUserOfflineAsync(string? username, string? deviceId, CancellationToken ct = default)
+        {
+            var ws = _webSocket;
+            if (ws == null || ws.State != WebSocketState.Open) return;
             try
             {
+                var untrack = new
+                {
+                    topic = "realtime:public:community_messages",
+                    @event = "presence",
+                    payload = new
+                    {
+                        type = "presence",
+                        @event = "untrack"
+                    },
+                    @ref = $"presence_untrack_{DateTime.UtcNow.Ticks}"
+                };
+                byte[] untrackBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(untrack));
+                await ws.SendAsync(new ArraySegment<byte>(untrackBytes), WebSocketMessageType.Text, true, ct);
+
                 var msg = new
                 {
                     topic = "realtime:public:community_messages",
@@ -201,7 +298,7 @@ namespace SteamPluginManager.Services.API
                 };
                 string json = JsonSerializer.Serialize(msg);
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
-                _ = _webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+                await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
                 Logger.Log($"[CommunityChatRealtime] Broadcasted user offline: {username} ({deviceId})");
             }
             catch (Exception ex)
@@ -242,7 +339,8 @@ namespace SteamPluginManager.Services.API
                         Logger.Log("[CommunityChatRealtime] Connected to Supabase Realtime!");
                         OnConnectionStatusChanged?.Invoke(true);
 
-                        // Join community_messages channel (INSERT and DELETE events)
+                        _messagesChannelJoined = false;
+                        // Join community_messages channel (INSERT, DELETE, Broadcast, and Presence)
                         await JoinChannelAsync(ws, ct);
 
                         // Start heartbeat task
@@ -278,7 +376,11 @@ namespace SteamPluginManager.Services.API
 
         private static async Task JoinChannelAsync(ClientWebSocket ws, CancellationToken ct)
         {
-            // 1. Join community_messages (INSERT & DELETE & BROADCAST)
+            string presenceKey = !string.IsNullOrWhiteSpace(_localDeviceId)
+                ? _localDeviceId
+                : (_localProfile?.Id?.ToString() ?? string.Empty);
+
+            // 1. Join community_messages (INSERT & DELETE & BROADCAST & PRESENCE)
             var joinMessages = new
             {
                 topic = "realtime:public:community_messages",
@@ -288,6 +390,7 @@ namespace SteamPluginManager.Services.API
                     config = new
                     {
                         broadcast = new { ack = false, self = false },
+                        presence = new { key = presenceKey },
                         postgres_changes = new object[]
                         {
                             new
@@ -346,6 +449,48 @@ namespace SteamPluginManager.Services.API
             byte[] bytesProfiles = Encoding.UTF8.GetBytes(jsonProfiles);
             await ws.SendAsync(new ArraySegment<byte>(bytesProfiles), WebSocketMessageType.Text, true, ct);
             Logger.Log("[CommunityChatRealtime] Sent phx_join for user_profiles (INSERT & UPDATE)");
+        }
+
+        private static async Task TrackPresenceAsync(ClientWebSocket ws, CancellationToken ct)
+        {
+            if (ws.State != WebSocketState.Open) return;
+            string deviceId = !string.IsNullOrWhiteSpace(_localDeviceId)
+                ? _localDeviceId
+                : (_localProfile?.DeviceId ?? string.Empty);
+            string displayName = _localProfile?.DisplayName ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(deviceId) && string.IsNullOrWhiteSpace(displayName))
+                return;
+
+            try
+            {
+                var trackMsg = new
+                {
+                    topic = "realtime:public:community_messages",
+                    @event = "presence",
+                    payload = new
+                    {
+                        type = "presence",
+                        @event = "track",
+                        payload = new
+                        {
+                            id = _localProfile?.Id,
+                            device_id = deviceId,
+                            display_name = displayName,
+                            bio = _localProfile?.Bio ?? string.Empty,
+                            avatar_url = _localProfile?.AvatarUrl ?? string.Empty,
+                            level = _localProfile?.Level ?? 1
+                        }
+                    },
+                    @ref = $"presence_track_{DateTime.UtcNow.Ticks}"
+                };
+
+                byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(trackMsg));
+                await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[CommunityChatRealtime] TrackPresenceAsync error: {ex.Message}");
+            }
         }
 
         private static async Task HeartbeatLoopAsync(ClientWebSocket ws, CancellationToken ct)
@@ -413,6 +558,36 @@ namespace SteamPluginManager.Services.API
 
                 string topic = root.TryGetProperty("topic", out var topicProp) ? topicProp.GetString() ?? "" : "";
                 string eventName = root.TryGetProperty("event", out var ev) ? ev.GetString() ?? "" : "";
+
+                if (string.Equals(eventName, "phx_reply", StringComparison.OrdinalIgnoreCase))
+                {
+                    string msgRef = root.TryGetProperty("ref", out var refProp) ? refProp.GetString() ?? "" : "";
+                    if (string.Equals(msgRef, "join_messages", StringComparison.OrdinalIgnoreCase) &&
+                        root.TryGetProperty("payload", out var replyPayload) &&
+                        replyPayload.TryGetProperty("status", out var statusProp) &&
+                        string.Equals(statusProp.GetString(), "ok", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _messagesChannelJoined = true;
+                        var ws = _webSocket;
+                        if (ws != null && ws.State == WebSocketState.Open)
+                            _ = TrackPresenceAsync(ws, CancellationToken.None);
+                    }
+                    return;
+                }
+
+                if (string.Equals(eventName, "presence_state", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (root.TryGetProperty("payload", out var statePayload))
+                        ApplyPresenceState(statePayload);
+                    return;
+                }
+
+                if (string.Equals(eventName, "presence_diff", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (root.TryGetProperty("payload", out var diffPayload))
+                        ApplyPresenceDiff(diffPayload);
+                    return;
+                }
 
                 if (!string.Equals(eventName, "postgres_changes", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(eventName, "broadcast", StringComparison.OrdinalIgnoreCase) &&
@@ -579,6 +754,162 @@ namespace SteamPluginManager.Services.API
             catch (Exception ex)
             {
                 Logger.Log($"[CommunityChatRealtime] ProcessIncomingMessage error: {ex.Message}");
+            }
+        }
+
+        private static void ApplyPresenceState(JsonElement payload)
+        {
+            if (payload.ValueKind != JsonValueKind.Object) return;
+
+            List<UserProfile> snapshot;
+            HashSet<string> onlineCopy;
+            lock (_presenceByKey)
+            {
+                _presenceByKey.Clear();
+                MergePresenceEntriesLocked(payload, isJoin: true);
+                snapshot = BuildPresenceSnapshotLocked();
+                SyncOnlineNamesLocked(snapshot);
+                lock (_onlineUsers)
+                {
+                    onlineCopy = new HashSet<string>(_onlineUsers, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            OnPresenceSynced?.Invoke(snapshot);
+            OnOnlineUsersChanged?.Invoke(onlineCopy);
+        }
+
+        private static void ApplyPresenceDiff(JsonElement payload)
+        {
+            if (payload.ValueKind != JsonValueKind.Object) return;
+
+            List<UserProfile> leftUsers = new();
+            List<UserProfile> snapshot;
+            HashSet<string> onlineCopy;
+
+            lock (_presenceByKey)
+            {
+                if (payload.TryGetProperty("joins", out var joinsEl) && joinsEl.ValueKind == JsonValueKind.Object)
+                    MergePresenceEntriesLocked(joinsEl, isJoin: true);
+
+                if (payload.TryGetProperty("leaves", out var leavesEl) && leavesEl.ValueKind == JsonValueKind.Object)
+                    leftUsers = RemovePresenceEntriesLocked(leavesEl);
+
+                snapshot = BuildPresenceSnapshotLocked();
+                SyncOnlineNamesLocked(snapshot);
+                foreach (var left in leftUsers)
+                {
+                    if (!string.IsNullOrWhiteSpace(left.DisplayName))
+                    {
+                        string clean = left.DisplayName.Trim().TrimStart('@');
+                        if (!snapshot.Exists(s => string.Equals(s.DisplayName?.Trim().TrimStart('@'), clean, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            lock (_onlineUsers) { _onlineUsers.Remove(clean); }
+                        }
+                    }
+                }
+                lock (_onlineUsers)
+                {
+                    onlineCopy = new HashSet<string>(_onlineUsers, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            foreach (var left in leftUsers)
+            {
+                bool stillPresent = snapshot.Exists(s =>
+                    (!string.IsNullOrWhiteSpace(left.DeviceId) && string.Equals(s.DeviceId, left.DeviceId, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(left.DisplayName) && string.Equals(s.DisplayName, left.DisplayName, StringComparison.OrdinalIgnoreCase)));
+                if (!stillPresent)
+                    OnUserOffline?.Invoke(left.DisplayName, left.DeviceId);
+            }
+
+            OnPresenceSynced?.Invoke(snapshot);
+            OnOnlineUsersChanged?.Invoke(onlineCopy);
+        }
+
+        private static void MergePresenceEntriesLocked(JsonElement mapElement, bool isJoin)
+        {
+            if (!isJoin) return;
+            foreach (var prop in mapElement.EnumerateObject())
+            {
+                if (!prop.Value.TryGetProperty("metas", out var metasEl) || metasEl.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                if (!_presenceByKey.TryGetValue(prop.Name, out var refs))
+                {
+                    refs = new Dictionary<string, UserProfile>(StringComparer.OrdinalIgnoreCase);
+                    _presenceByKey[prop.Name] = refs;
+                }
+
+                foreach (var meta in metasEl.EnumerateArray())
+                {
+                    string phxRef = meta.TryGetProperty("phx_ref", out var refEl) ? refEl.GetString() ?? Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N");
+                    var profile = ParsePresenceMeta(meta, prop.Name);
+                    if (profile != null)
+                        refs[phxRef] = profile;
+                }
+
+                if (refs.Count == 0)
+                    _presenceByKey.Remove(prop.Name);
+            }
+        }
+
+        private static List<UserProfile> RemovePresenceEntriesLocked(JsonElement mapElement)
+        {
+            var removed = new List<UserProfile>();
+            foreach (var prop in mapElement.EnumerateObject())
+            {
+                if (!_presenceByKey.TryGetValue(prop.Name, out var refs))
+                    continue;
+
+                if (prop.Value.TryGetProperty("metas", out var metasEl) && metasEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var meta in metasEl.EnumerateArray())
+                    {
+                        string phxRef = meta.TryGetProperty("phx_ref", out var refEl) ? refEl.GetString() ?? string.Empty : string.Empty;
+                        if (!string.IsNullOrEmpty(phxRef) && refs.TryGetValue(phxRef, out var existing))
+                        {
+                            removed.Add(existing);
+                            refs.Remove(phxRef);
+                        }
+                    }
+                }
+
+                if (refs.Count == 0)
+                    _presenceByKey.Remove(prop.Name);
+            }
+            return removed;
+        }
+
+        private static UserProfile? ParsePresenceMeta(JsonElement meta, string fallbackKey)
+        {
+            string displayName = meta.TryGetProperty("display_name", out var dnEl) ? dnEl.GetString() ?? string.Empty : string.Empty;
+            string deviceId = meta.TryGetProperty("device_id", out var devEl) ? devEl.GetString() ?? fallbackKey : fallbackKey;
+            if (string.IsNullOrWhiteSpace(displayName) && string.IsNullOrWhiteSpace(deviceId))
+                return null;
+
+            return new UserProfile
+            {
+                Id = meta.TryGetProperty("id", out var idEl) && idEl.TryGetInt32(out int uid) ? uid : null,
+                DeviceId = deviceId,
+                DisplayName = displayName,
+                Bio = meta.TryGetProperty("bio", out var bioEl) ? bioEl.GetString() ?? string.Empty : string.Empty,
+                AvatarUrl = meta.TryGetProperty("avatar_url", out var avEl) ? avEl.GetString() ?? string.Empty : string.Empty,
+                Level = meta.TryGetProperty("level", out var lvlEl) && lvlEl.TryGetInt32(out int lvl) ? lvl : 1,
+                IsOnline = true,
+                LastSeen = DateTime.UtcNow
+            };
+        }
+
+        private static void SyncOnlineNamesLocked(List<UserProfile> snapshot)
+        {
+            lock (_onlineUsers)
+            {
+                foreach (var p in snapshot)
+                {
+                    if (!string.IsNullOrWhiteSpace(p.DisplayName))
+                        _onlineUsers.Add(p.DisplayName.Trim().TrimStart('@'));
+                }
             }
         }
     }

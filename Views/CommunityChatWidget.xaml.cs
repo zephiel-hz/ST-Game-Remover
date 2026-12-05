@@ -402,6 +402,9 @@ namespace SteamPluginManager.Views
                 CommunityChatRealtimeClient.OnUserOffline -= HandleUserOffline;
                 CommunityChatRealtimeClient.OnUserOffline += HandleUserOffline;
 
+                CommunityChatRealtimeClient.OnPresenceSynced -= HandlePresenceSynced;
+                CommunityChatRealtimeClient.OnPresenceSynced += HandlePresenceSynced;
+
                 CommunityChatRealtimeClient.Start();
                 _presenceTimer.Start();
 
@@ -424,6 +427,7 @@ namespace SteamPluginManager.Views
             CommunityChatRealtimeClient.OnUserProfileUpdated -= HandleRealtimeUserProfileUpdated;
             CommunityChatRealtimeClient.OnOnlineUsersChanged -= HandleOnlineUsersChanged;
             CommunityChatRealtimeClient.OnUserOffline -= HandleUserOffline;
+            CommunityChatRealtimeClient.OnPresenceSynced -= HandlePresenceSynced;
             CommunityChatRealtimeClient.Stop();
 
             if (CurrentInstance == this)
@@ -512,22 +516,109 @@ namespace SteamPluginManager.Views
             });
         }
 
+        private static bool IsSameProfile(UserProfile a, UserProfile b)
+        {
+            if (a.Id.HasValue && b.Id.HasValue && a.Id.Value == b.Id.Value) return true;
+            if (!string.IsNullOrWhiteSpace(a.DeviceId) && !string.IsNullOrWhiteSpace(b.DeviceId) &&
+                string.Equals(a.DeviceId, b.DeviceId, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrWhiteSpace(a.DisplayName) && !string.IsNullOrWhiteSpace(b.DisplayName) &&
+                string.Equals(a.DisplayName.Trim().TrimStart('@'), b.DisplayName.Trim().TrimStart('@'), StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private string? FindKnownAvatarUrl(UserProfile target)
+        {
+            var match = _onlineUsersList.Concat(_offlineUsersList).FirstOrDefault(u => IsSameProfile(u, target));
+            if (match != null) return match.AvatarUrl;
+            if (_currentProfile != null && IsSameProfile(_currentProfile, target)) return _currentProfile.AvatarUrl;
+            return _messages.FirstOrDefault(m =>
+                (m.UserId.HasValue && target.Id.HasValue && m.UserId.Value == target.Id.Value) ||
+                (!string.IsNullOrWhiteSpace(m.DeviceId) && !string.IsNullOrWhiteSpace(target.DeviceId) && string.Equals(m.DeviceId, target.DeviceId, StringComparison.OrdinalIgnoreCase)))?.AvatarUrl;
+        }
+
+        private void HandlePresenceSynced(List<UserProfile> liveUsers)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                bool listChanged = false;
+                var onlineNames = CommunityChatRealtimeClient.GetOnlineUsersSnapshot();
+
+                foreach (var live in liveUsers)
+                {
+                    if (!string.IsNullOrWhiteSpace(live.DisplayName))
+                        onlineNames.Add(live.DisplayName.Trim().TrimStart('@'));
+
+                    var existingOnline = _onlineUsersList.FirstOrDefault(u => IsSameProfile(u, live));
+                    if (existingOnline != null)
+                    {
+                        existingOnline.IsOnline = true;
+                        existingOnline.LastSeen = DateTime.UtcNow;
+                        continue;
+                    }
+
+                    var existingOffline = _offlineUsersList.FirstOrDefault(u => IsSameProfile(u, live));
+                    if (existingOffline != null)
+                    {
+                        _offlineUsersList.Remove(existingOffline);
+                        existingOffline.IsOnline = true;
+                        existingOffline.LastSeen = DateTime.UtcNow;
+                        _onlineUsersList.Add(existingOffline);
+                        listChanged = true;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(live.DisplayName))
+                    {
+                        var added = new UserProfile
+                        {
+                            Id = live.Id,
+                            DeviceId = live.DeviceId,
+                            DisplayName = live.DisplayName,
+                            Bio = live.Bio,
+                            AvatarUrl = live.AvatarUrl,
+                            Level = live.Level,
+                            IsOnline = true,
+                            LastSeen = DateTime.UtcNow
+                        };
+                        _onlineUsersList.Add(added);
+                        listChanged = true;
+                        if (added.Id.HasValue && !string.IsNullOrWhiteSpace(added.AvatarUrl))
+                            _ = added.LoadAvatarImageAsync();
+                    }
+                }
+
+                if (listChanged)
+                    ReorderDirectoryLists();
+
+                UpdateOnlineStatusOnMessages(onlineNames);
+                UpdateOnlineCountDisplay(Math.Max(onlineNames.Count, _onlineUsersList.Count));
+            });
+        }
+
         private void HandleRealtimeUserProfileUpdated(UserProfile updatedProfile)
         {
             Dispatcher.Invoke(async () =>
             {
                 if (updatedProfile == null || (!updatedProfile.Id.HasValue && string.IsNullOrWhiteSpace(updatedProfile.DeviceId))) return;
 
-                // 1. Fetch updated avatar if any
-                System.Windows.Media.ImageSource? updatedAvatarImg = null;
-                if (updatedProfile.Id.HasValue)
+                // 1. Only invalidate & re-download avatar when AvatarUrl actually changed (heartbeats update last_seen only)
+                string? previousAvatarUrl = FindKnownAvatarUrl(updatedProfile);
+                bool avatarUrlChanged = previousAvatarUrl == null ||
+                    !string.Equals(previousAvatarUrl.Trim(), (updatedProfile.AvatarUrl ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+
+                System.Windows.Media.ImageSource? updatedAvatarImg = _onlineUsersList.Concat(_offlineUsersList)
+                    .FirstOrDefault(u => IsSameProfile(u, updatedProfile))?.AvatarImage;
+
+                if (updatedProfile.Id.HasValue && (avatarUrlChanged || updatedAvatarImg == null))
                 {
-                    Services.Profile.ProfilePictureCacheService.InvalidateCache(updatedProfile.Id.Value);
+                    if (avatarUrlChanged)
+                        Services.Profile.ProfilePictureCacheService.InvalidateCache(updatedProfile.Id.Value);
+
                     if (!string.IsNullOrWhiteSpace(updatedProfile.AvatarUrl))
-                    {
-                        updatedAvatarImg = await Services.Profile.ProfilePictureCacheService.GetAvatarAsync(updatedProfile.Id.Value, updatedProfile.AvatarUrl, forceRefresh: true);
-                    }
-                    Services.Profile.ProfilePictureCacheService.TriggerAvatarUpdated(updatedProfile.Id.Value, updatedAvatarImg);
+                        updatedAvatarImg = await Services.Profile.ProfilePictureCacheService.GetAvatarAsync(updatedProfile.Id.Value, updatedProfile.AvatarUrl, forceRefresh: avatarUrlChanged);
+                    else
+                        updatedAvatarImg = null;
+
+                    if (avatarUrlChanged)
+                        Services.Profile.ProfilePictureCacheService.TriggerAvatarUpdated(updatedProfile.Id.Value, updatedAvatarImg);
                 }
 
                 // 2. Update sender name, level, and avatar across all chat messages from this user in realtime
@@ -563,6 +654,7 @@ namespace SteamPluginManager.Views
                     _currentProfile.Bio = updatedProfile.Bio;
                     _currentProfile.AvatarUrl = updatedProfile.AvatarUrl;
                     _currentProfile.AvatarImage = updatedAvatarImg;
+                    CommunityChatRealtimeClient.SetCurrentUserPresence(_currentProfile, _currentDeviceId);
                     await CheckUserProfileStatusAsync();
                 }
 
@@ -591,50 +683,71 @@ namespace SteamPluginManager.Views
                     }
                 }
 
-                // 5. Update online / offline directory lists
-                bool found = false;
-                foreach (var u in _onlineUsersList)
-                {
-                    if ((u.Id.HasValue && updatedProfile.Id.HasValue && u.Id.Value == updatedProfile.Id.Value) ||
-                        (!string.IsNullOrWhiteSpace(u.DeviceId) && !string.IsNullOrWhiteSpace(updatedProfile.DeviceId) && string.Equals(u.DeviceId, updatedProfile.DeviceId, StringComparison.OrdinalIgnoreCase)) ||
-                        (!string.IsNullOrWhiteSpace(u.DisplayName) && !string.IsNullOrWhiteSpace(updatedProfile.DisplayName) && string.Equals(u.DisplayName, updatedProfile.DisplayName, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        u.DisplayName = updatedProfile.DisplayName;
-                        u.Level = updatedProfile.Level;
-                        u.Bio = updatedProfile.Bio;
-                        if (updatedProfile.Id.HasValue) u.Id = updatedProfile.Id;
-                        u.AvatarUrl = updatedProfile.AvatarUrl;
-                        u.AvatarImage = updatedAvatarImg;
-                        if (updatedProfile.LastSeen.HasValue) u.LastSeen = updatedProfile.LastSeen;
-                        found = true;
-                        break;
-                    }
-                }
+                // 5. Update online / offline directory lists and promote offline -> online immediately when LastSeen is fresh
+                DateTime cutoff = DateTime.UtcNow.AddSeconds(-45);
+                bool hasFreshHeartbeat = updatedProfile.LastSeen.HasValue &&
+                    (updatedProfile.LastSeen.Value.Kind == DateTimeKind.Unspecified
+                        ? DateTime.SpecifyKind(updatedProfile.LastSeen.Value, DateTimeKind.Utc)
+                        : updatedProfile.LastSeen.Value.ToUniversalTime()) >= cutoff;
+                bool isNowOnline = hasFreshHeartbeat || CommunityChatRealtimeClient.IsDeviceOrNamePresent(updatedProfile.DeviceId, updatedProfile.DisplayName);
 
-                foreach (var u in _offlineUsersList)
-                {
-                    if ((u.Id.HasValue && updatedProfile.Id.HasValue && u.Id.Value == updatedProfile.Id.Value) ||
-                        (!string.IsNullOrWhiteSpace(u.DeviceId) && !string.IsNullOrWhiteSpace(updatedProfile.DeviceId) && string.Equals(u.DeviceId, updatedProfile.DeviceId, StringComparison.OrdinalIgnoreCase)) ||
-                        (!string.IsNullOrWhiteSpace(u.DisplayName) && !string.IsNullOrWhiteSpace(updatedProfile.DisplayName) && string.Equals(u.DisplayName, updatedProfile.DisplayName, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        u.DisplayName = updatedProfile.DisplayName;
-                        u.Level = updatedProfile.Level;
-                        u.Bio = updatedProfile.Bio;
-                        if (updatedProfile.Id.HasValue) u.Id = updatedProfile.Id;
-                        u.AvatarUrl = updatedProfile.AvatarUrl;
-                        u.AvatarImage = updatedAvatarImg;
-                        if (updatedProfile.LastSeen.HasValue) u.LastSeen = updatedProfile.LastSeen;
-                        found = true;
-                        break;
-                    }
-                }
+                var onlineMatch = _onlineUsersList.FirstOrDefault(u => IsSameProfile(u, updatedProfile));
+                var offlineMatch = _offlineUsersList.FirstOrDefault(u => IsSameProfile(u, updatedProfile));
+                var existingMatch = onlineMatch ?? offlineMatch;
 
-                if (!found)
+                if (existingMatch != null)
                 {
-                    await RefreshOnlinePresenceAsync();
+                    if (!string.IsNullOrWhiteSpace(updatedProfile.DisplayName))
+                        existingMatch.DisplayName = updatedProfile.DisplayName;
+                    existingMatch.Level = updatedProfile.Level;
+                    existingMatch.Bio = updatedProfile.Bio;
+                    if (updatedProfile.Id.HasValue) existingMatch.Id = updatedProfile.Id;
+                    existingMatch.AvatarUrl = updatedProfile.AvatarUrl;
+                    existingMatch.AvatarImage = updatedAvatarImg;
+                    if (updatedProfile.LastSeen.HasValue) existingMatch.LastSeen = updatedProfile.LastSeen;
+                    existingMatch.IsOnline = isNowOnline;
+
+                    if (offlineMatch != null && isNowOnline)
+                    {
+                        _offlineUsersList.Remove(offlineMatch);
+                        _onlineUsersList.Add(offlineMatch);
+                    }
+                    else if (onlineMatch != null && !isNowOnline)
+                    {
+                        _onlineUsersList.Remove(onlineMatch);
+                        _offlineUsersList.Add(onlineMatch);
+                    }
+
+                    if (isNowOnline && !string.IsNullOrWhiteSpace(existingMatch.DisplayName))
+                        CommunityChatRealtimeClient.RegisterOnlineUser(existingMatch.DisplayName);
+                    else if (!isNowOnline && !string.IsNullOrWhiteSpace(existingMatch.DisplayName))
+                        CommunityChatRealtimeClient.UnregisterOnlineUser(existingMatch.DisplayName);
+
+                    ReorderDirectoryLists();
                 }
-                else
+                else if (!string.IsNullOrWhiteSpace(updatedProfile.DisplayName))
                 {
+                    var added = new UserProfile
+                    {
+                        Id = updatedProfile.Id,
+                        DeviceId = updatedProfile.DeviceId,
+                        DisplayName = updatedProfile.DisplayName,
+                        Bio = updatedProfile.Bio,
+                        Level = updatedProfile.Level,
+                        AvatarUrl = updatedProfile.AvatarUrl,
+                        AvatarImage = updatedAvatarImg,
+                        LastSeen = updatedProfile.LastSeen,
+                        IsOnline = isNowOnline
+                    };
+                    if (isNowOnline)
+                    {
+                        _onlineUsersList.Add(added);
+                        CommunityChatRealtimeClient.RegisterOnlineUser(added.DisplayName);
+                    }
+                    else
+                    {
+                        _offlineUsersList.Add(added);
+                    }
                     ReorderDirectoryLists();
                 }
             });
@@ -777,6 +890,7 @@ namespace SteamPluginManager.Views
             {
                 _currentProfile = await DashboardView.LoadUserProfileForEditingAsync();
                 _currentDeviceId = _currentProfile?.DeviceId ?? string.Empty;
+                CommunityChatRealtimeClient.SetCurrentUserPresence(_currentProfile, _currentDeviceId);
                 bool hasName = !string.IsNullOrWhiteSpace(_currentProfile?.DisplayName);
 
                 if (hasName)
@@ -1467,6 +1581,12 @@ namespace SteamPluginManager.Views
                         .Select(u => u.DisplayName.Trim().TrimStart('@'))
                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+                    foreach (var live in CommunityChatRealtimeClient.GetLivePresenceUsers())
+                    {
+                        if (!string.IsNullOrWhiteSpace(live.DisplayName))
+                            onlineOnlyNames.Add(live.DisplayName.Trim().TrimStart('@'));
+                    }
+
                     if (_currentProfile != null && !string.IsNullOrWhiteSpace(_currentProfile.DisplayName))
                         onlineOnlyNames.Add(_currentProfile.DisplayName.Trim().TrimStart('@'));
 
@@ -1474,8 +1594,21 @@ namespace SteamPluginManager.Views
                     return;
                 }
 
-                // 2. Fetch all users directory (online + offline)
+                // 2. Fetch all users directory (online + offline) and merge live WebSocket presence
                 var allUsers = await CommunityChatService.GetAllUsersDirectoryAsync(100);
+                foreach (var u in allUsers)
+                {
+                    if (!u.IsOnline && CommunityChatRealtimeClient.IsDeviceOrNamePresent(u.DeviceId, u.DisplayName))
+                    {
+                        u.IsOnline = true;
+                        u.LastSeen = DateTime.UtcNow;
+                    }
+                }
+                foreach (var live in CommunityChatRealtimeClient.GetLivePresenceUsers())
+                {
+                    if (!string.IsNullOrWhiteSpace(live.DisplayName) && !allUsers.Any(u => IsSameProfile(u, live)))
+                        allUsers.Insert(0, live);
+                }
 
                 // 3. Ensure current user is present if logged in and marked online
                 if (_currentProfile != null && !string.IsNullOrWhiteSpace(_currentProfile.DisplayName))
