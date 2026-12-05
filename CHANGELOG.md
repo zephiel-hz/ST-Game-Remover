@@ -5,24 +5,24 @@
 ## [3.2.1] - 2026-12-05
 
 ### Added
-* **HZ Recomp Workspace:** Added a dedicated **HZ Recomp** mode in the top workspace switcher (available when an active device token is present) with Home, Catalog, Coming Soon, Library, Downloads with an active badge counter, Screenshots, Saves, Settings, and a **Request a Recomp** submission form.
-* **BYOC & DMCA Disclaimer Gate:** Added a mandatory 10-second acknowledgement modal on first access to HZ Recomp clarifying that no game files are included.
-* **Mod Manager View:** Added a dedicated Mods section in the sidebar for browsing and managing mods.
-* **6 New Dark Themes:** Added **Dark Cyan** (with matching icon), **Dark Mint**, **Dark Sky**, **Dark Lavender**, **Dark Rose**, and **Dark Peach** to Settings.
-* **Dedicated Dashboard Shelves:** Added separate **Recent Online Fixes** and **Recent Game Bypasses** shelves beneath Recently Updated on Home.
+* **HZ Recomp Workspace:** Added a built-in **HZ Recomp** mode in the top workspace switcher so verified users can browse, install, and launch classic game recompilations, monitor active downloads, organize game saves and screenshots, track upcoming releases, and submit new recomp requests without leaving the app.
+* **BYOC & DMCA First-Run Notice:** Added a 10-second acknowledgement prompt when opening HZ Recomp for the first time to clearly remind users that no game files are provided and a legitimate copy of the game is required.
+* **Built-In Mod Manager (Thunderstore & NexusMods):** Added a dedicated **Mods** section so you can find, install, enable/disable, and update mods directly for your installed Steam games — including one-click **Thunderstore** installs (with automatic BepInEx and dependency setup) and **NexusMods** browsing with archive/API Key support — eliminating the need for external mod managers.
+* **Dedicated Online Fix & Game Bypass Shelves on Home:** Split **Recent Online Fixes** and **Recent Game Bypasses** into their own visible shelves on the Dashboard so newly uploaded multiplayer fixes and bypasses stand out immediately without digging through separate pages.
+* **6 New Dark Accent Themes:** Added **Dark Cyan** (with matching tray/app icon), **Dark Mint**, **Dark Sky**, **Dark Lavender**, **Dark Rose**, and **Dark Peach** in Settings so you can customize the interface with calmer, high-contrast pastel dark palettes.
 
 ### Changed
-* **Dashboard Cleanup & Hero Scrim Tuning:** Removed unnecessary decorative icons, emojis, glow overlays, and header badges on Home cards and sections, smoothed the hero carousel scrims for better left-side artwork visibility, and centered Dashboard card titles to match HZ Manifest cards.
-* **Token-Gated Workspace Switcher:** The HZ Lua Manager / HZ Recomp workspace switcher now appears only for active device tokens and stays hidden on token verification screens.
-* **HZ Recomp Theme Integration:** Unified HZ Recomp screens with the app's dynamic theme colors.
+* **Cleaner Home Screen & Better Artwork Visibility:** Removed distracting decorative icons, emojis, and badges from Dashboard sections and cards, matched card title placement with HZ Manifest for visual consistency, and balanced the Featured Game gradient so game artwork stays vibrant while text remains easy to read.
+* **Token-Gated Mode Switcher:** The HZ Lua Manager / HZ Recomp switcher now stays hidden until your device token is active, keeping verification and first-time setup screens clean and focused.
+* **Unified Theme Support in HZ Recomp:** Connected HZ Recomp screens to your selected app theme so colors, buttons, and cards automatically adapt whenever you switch themes in Settings.
 
 ### Improved
-* **Hover Animations on Library Cards:** Added smooth scale and lift hover effects on Game Library cards.
-* **Cloud Security & Service Hardening:** Moved sensitive admin, storage, and publishing operations behind server-side endpoints with updated security checks.
+* **Responsive Library Card Feedback:** Added smooth scale-and-lift hover animations on Game Library cards so navigating your installed games feels clearer and more responsive.
+* **Stronger Cloud & Account Protection:** Kept private service credentials off your PC and routed sensitive cloud and publishing actions securely through server-side verification.
 
 ### Fixed
-* **Verify Token Header Title & Cover Clipping:** Fixed the title bar showing "Dashboard" instead of "HZ Lua Manager" on Verify Token, and clipped showcase artwork cleanly to rounded card corners.
-* **Hero Carousel Corner Clipping:** Clipped hero artwork inside `FeaturedSliderCard` to match its rounded border radius.
+* **Verify Token Title & Cover Corners:** Fixed the top bar mistakenly showing "Dashboard" instead of "HZ Lua Manager" on the Verify Token screen, and fixed the showcase artwork spilling out with square edges instead of following the card's rounded corners.
+* **Seamless Featured Carousel Bottom & Corners:** Fixed artwork clipping along the rounded corners and smoothed out the bottom gradient fade of the Featured Game carousel so there is no harsh cutoff against the dark background.
 
 ---
 
