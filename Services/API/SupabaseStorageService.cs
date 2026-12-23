@@ -94,6 +94,8 @@ namespace SteamPluginManager.Services.API
 
             long totalBytes = 0;
             int uploadedCount = 0;
+            string? bestLuaContent = null;
+            bool hasExactAppIdLua = false;
 
             for (int i = 0; i < files.Count; i++)
             {
@@ -125,12 +127,33 @@ namespace SteamPluginManager.Services.API
                         client: SharedHttpClient.StorageInstance);
 
                     uploadedCount++;
+                    if (file.FileName.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool isExact = string.Equals(Path.GetFileName(file.FileName), $"{appId}.lua", StringComparison.OrdinalIgnoreCase);
+                        if (isExact || !hasExactAppIdLua && bestLuaContent == null)
+                        {
+                            bestLuaContent = System.Text.Encoding.UTF8.GetString(fileBytes);
+                            hasExactAppIdLua |= isExact;
+                        }
+                    }
                     Logger.Log($"[SupabaseStorageService] ✓ Uploaded {appId}/{file.FileName} ({fileBytes.Length} bytes)");
                 }
                 catch (Exception ex)
                 {
                     Logger.Log($"[SupabaseStorageService] Failed to upload {file.FileName}: {ex.Message}");
                     return (false, uploadedCount, totalBytes, $"Failed to upload '{file.FileName}': {ex.Message}");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(bestLuaContent))
+            {
+                try
+                {
+                    await SupabaseDlcService.SyncDlcItemsFromLuaContentAsync(appId, bestLuaContent);
+                }
+                catch (Exception dlcEx)
+                {
+                    Logger.Log($"[SupabaseStorageService] Non-fatal DLC sync error on replace for {appId}: {dlcEx.Message}");
                 }
             }
 

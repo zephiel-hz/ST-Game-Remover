@@ -425,6 +425,57 @@
                         <ComboBoxItem Content="OTHERS" Tag="OTHERS"/>
                     </ComboBox>
                 </Grid>
+
+                <StackPanel x:Name="GameBypassProviderPanel" Margin="0,12,0,0">
+                    <TextBlock Text="GameBypass upload provider" FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" Margin="0,0,0,8"/>
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="TargetGameBypassR2Radio"
+                                     GroupName="GameBypassProvider"
+                                     Content="Cloudflare R2"
+                                     IsChecked="True"
+                                     Foreground="#E2E8F0"
+                                     Cursor="Hand"
+                                     Margin="0,0,22,0"
+                                     Checked="GameBypassProvider_Changed"/>
+                        <RadioButton x:Name="TargetGitHubReleaseRadio"
+                                     GroupName="GameBypassProvider"
+                                     Content="GitHub Releases"
+                                     Foreground="#E2E8F0"
+                                     Cursor="Hand"
+                                     Checked="GameBypassProvider_Changed"/>
+                    </StackPanel>
+                    <StackPanel x:Name="GitHubTokenPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                        <TextBlock Text="GitHub token (Contents: write)" FontSize="11.5" Foreground="#CBD5E1" Margin="0,0,0,5"/>
+                        <PasswordBox x:Name="GitHubTokenPasswordBox"
+                                     Height="38"
+                                     Padding="12,7"
+                                     Background="{StaticResource DialogInputBrush}"
+                                     Foreground="#F8FAFC"
+                                     BorderBrush="{StaticResource DialogBorderBrush}"
+                                     BorderThickness="1"
+                                     PasswordChanged="GitHubTokenPasswordBox_PasswordChanged"
+                                     AutomationProperties.Name="GitHub access token"/>
+                        <Grid Margin="0,7,0,0">
+                            <CheckBox x:Name="RememberGitHubTokenCheckBox"
+                                      Content="Remember securely on this Windows account"
+                                      IsChecked="True"
+                                      Foreground="#CBD5E1"
+                                      VerticalAlignment="Center"
+                                      Cursor="Hand"
+                                      AutomationProperties.Name="Remember GitHub token securely"/>
+                            <Button Content="Clear saved token"
+                                    HorizontalAlignment="Right"
+                                    Padding="9,3"
+                                    Background="Transparent"
+                                    Foreground="#F9A8D4"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Click="ClearSavedGitHubToken_Click"/>
+                        </Grid>
+                        <TextBlock Text="Stored in Windows Credential Manager. Assets are grouped in a release for the selected category."
+                                   FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                    </StackPanel>
+                </StackPanel>
             </StackPanel>
 
             <!-- 3. Local Archive Source (Drag & Drop or Browse) -->

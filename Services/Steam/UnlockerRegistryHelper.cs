@@ -94,15 +94,11 @@ namespace SteamPluginManager
             try
             {
                 string? steamPath = SteamHelper.GetSteamPath();
-                if (string.IsNullOrWhiteSpace(steamPath))
+                if (string.IsNullOrWhiteSpace(steamPath) || !Directory.Exists(steamPath))
                     return false;
 
-                if (OpenSteamToolDeploymentService.HasDeploymentRecord(steamPath))
-                    return true;
-
-                string[] candidateFiles = [OpenSteamToolDllFileName, "dwmapi.dll", "xinput1_4.dll"];
-                return candidateFiles.Any(file => File.Exists(Path.Combine(steamPath, file)))
-                    || File.Exists(Path.Combine(steamPath, OpenSteamToolBakFileName));
+                string[] candidateFiles = [OpenSteamToolDllFileName, OpenSteamToolBakFileName, "dwmapi.dll", "xinput1_4.dll"];
+                return candidateFiles.Any(file => File.Exists(Path.Combine(steamPath, file)));
             }
             catch (Exception ex)
             {

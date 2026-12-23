@@ -31,7 +31,7 @@ namespace SteamPluginManager
 
         private void ManifestAndLua_Click(object sender, RoutedEventArgs e)
         {
-            var template = TryFindResource("DeleteDialog.Confirm.ManifestAndLua") as string ?? "Delete manifest and Lua files for {0} item(s)? This will not trigger Steam uninstall.";
+            var template = TryFindResource("DeleteDialog.Confirm.ManifestAndLua") as string ?? "Remove {0} item(s) from your Steam library? This will not uninstall the game files.";
             var confirmTitle = TryFindResource("Dialog.Confirm") as string ?? "Confirm";
             var msg = string.Format(template, _selectedCount);
             if (ModernMessageBox.Show(this, msg, confirmTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -42,7 +42,7 @@ namespace SteamPluginManager
 
         private void Uninstall_Click(object sender, RoutedEventArgs e)
         {
-            var template = TryFindResource("DeleteDialog.Confirm.Uninstall") as string ?? "Trigger uninstall for {0} item(s)? This will not delete manifest or Lua files.";
+            var template = TryFindResource("DeleteDialog.Confirm.Uninstall") as string ?? "Uninstall {0} item(s)? They will remain in your library.";
             var confirmTitle = TryFindResource("Dialog.Confirm") as string ?? "Confirm";
             var msg = string.Format(template, _selectedCount);
             if (ModernMessageBox.Show(this, msg, confirmTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -53,7 +53,7 @@ namespace SteamPluginManager
 
         private void Both_Click(object sender, RoutedEventArgs e)
         {
-            var template = TryFindResource("DeleteDialog.Confirm.Both") as string ?? "Delete manifest and Lua files and trigger uninstall for {0} item(s)? This will remove files and start the uninstall process.";
+            var template = TryFindResource("DeleteDialog.Confirm.Both") as string ?? "Remove {0} item(s) from your Steam library and uninstall their game files?";
             var confirmTitle = TryFindResource("Dialog.Confirm") as string ?? "Confirm";
             var msg = string.Format(template, _selectedCount);
             if (ModernMessageBox.Show(this, msg, confirmTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;

@@ -19,8 +19,26 @@ const jsonResponse = (
 ) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, ...extraHeaders, "Content-Type": "application/json" },
+    headers: {
+      ...corsHeaders,
+      "Access-Control-Expose-Headers": "X-Game-Denuvo, X-Game-Source, X-Lua-Tools-Cookie-Alert, X-Request-Source-Debug",
+      ...extraHeaders,
+      "Content-Type": "application/json",
+    },
   });
+
+const buildDebugHeaders = (
+  debugSummary: string,
+  luaToolsCookieAlert: string | null = null,
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    "X-Request-Source-Debug": debugSummary,
+  };
+  if (luaToolsCookieAlert) {
+    headers["X-Lua-Tools-Cookie-Alert"] = luaToolsCookieAlert;
+  }
+  return headers;
+};
 
 const safeFileName = (value: string, fallback: string): string => {
   const name = value.replace(/[\r\n"]/g, "").split(/[\\/]/).pop()?.trim() ?? "";
@@ -239,42 +257,58 @@ const detectDenuvo = async (appId: number, apiKey: string): Promise<boolean | nu
   return null;
 };
 
-const downloadHubcapFiles = async (
-  appId: number,
-  isDenuvo: boolean,
-  apiKey: string,
-  hubcapBaseUrl: string,
-) => {
-  const files: UpstreamFile[] = [];
-  const paths = [
-    { path: `/lua/${appId}`, fallback: `${appId}.lua` },
-    ...(isDenuvo ? [{ path: `/manifest/${appId}`, fallback: `${appId}.manifest` }] : []),
-  ];
+type HubcapFetchResult =
+  | { kind: "ok"; detail: string; file: UpstreamFile }
+  | { kind: "not_found"; detail: string }
+  | { kind: "access_denied"; detail: string }
+  | { kind: "rate_limited"; detail: string }
+  | { kind: "error"; detail: string };
 
-  for (const item of paths) {
+const fetchHubcapEndpoint = async (
+  hubcapBaseUrl: string,
+  path: string,
+  fallback: string,
+  apiKey: string,
+  timeoutMs: number,
+): Promise<HubcapFetchResult> => {
+  try {
     const response = await fetch(
-      `${hubcapBaseUrl}${item.path}`,
-      { headers: hubcapHeaders(apiKey), signal: AbortSignal.timeout(20000) },
+      `${hubcapBaseUrl}${path}`,
+      { headers: hubcapHeaders(apiKey), signal: AbortSignal.timeout(timeoutMs) },
     );
     if (response.status === 401 || response.status === 403) {
-      return { accessDenied: true, rateLimited: false, files: [] as UpstreamFile[] };
+      return { kind: "access_denied", detail: `http_${response.status}` };
     }
     if (response.status === 429) {
-      return { accessDenied: false, rateLimited: true, files: [] as UpstreamFile[] };
+      return { kind: "rate_limited", detail: "http_429" };
     }
-    if (response.status === 404) continue;
+    if (response.status === 404) {
+      return { kind: "not_found", detail: "http_404" };
+    }
     if (!response.ok) {
-      throw new Error(`Hubcap Manifest returned HTTP ${response.status}.`);
+      return { kind: "error", detail: `http_${response.status}` };
     }
 
-    files.push({
-      fileName: fileNameFromResponse(response, item.fallback),
-      contentType: response.headers.get("content-type") ?? "application/octet-stream",
-      content: new Uint8Array(await response.arrayBuffer()),
-    });
-  }
+    const content = new Uint8Array(await response.arrayBuffer());
+    if (content.length === 0) {
+      return { kind: "not_found", detail: "empty_body" };
+    }
 
-  return { accessDenied: false, rateLimited: false, files };
+    return {
+      kind: "ok",
+      detail: `http_${response.status}_ok(${content.length}B)`,
+      file: {
+        fileName: fileNameFromResponse(response, fallback),
+        contentType: response.headers.get("content-type") ?? "application/octet-stream",
+        content,
+      },
+    };
+  } catch (error) {
+    const errName = error instanceof Error ? error.name : "";
+    const detail = errName === "TimeoutError" || errName === "AbortError" ? "timeout" : "network_error";
+    console.error(`Hubcap fetch failed for ${path}:`, error);
+    return { kind: "error", detail };
+  }
 };
 
 Deno.serve(async (request: Request) => {
@@ -354,6 +388,8 @@ Deno.serve(async (request: Request) => {
     let source = isDenuvo ? "Hubcap Manifest" : "lua.tools";
     let luaToolsCookieAlert: string | null = null;
     let luaToolsStatus = isDenuvo ? "skipped_denuvo" : "not_checked";
+    let hubcapLuaStatus = "not_checked";
+    let hubcapManifestStatus = isDenuvo ? "not_checked" : "skipped_non_denuvo";
 
     if (isDenuvo) {
       if (hubcapApiKeys.length === 0) {
@@ -362,55 +398,126 @@ Deno.serve(async (request: Request) => {
           "hubcap_api_key_invalid",
           "Hubcap Manifest",
           "No Hubcap API key is configured.",
+          buildDebugHeaders(`denuvo=true; lua_tools=${luaToolsStatus}; hubcap_lua=no_keys; hubcap_manifest=no_keys; source=${source}`),
         );
       }
 
+      let luaFile: UpstreamFile | null = null;
+      let manifestFile: UpstreamFile | null = null;
       let accessDeniedCount = 0;
       let rateLimited = false;
+      let hadError = false;
+      let lastErrorDetail = "";
+
       for (const { accountNumber, apiKey: candidateKey } of hubcapApiKeys) {
-        let result: Awaited<ReturnType<typeof downloadHubcapFiles>>;
-        try {
-          result = await downloadHubcapFiles(appId, true, candidateKey, hubcapBaseUrl);
-        } catch (error) {
-          console.error("Could not download game files from Hubcap:", error);
-          return jsonResponse(502, { error: "Could not download this game's files from Hubcap." });
+        let luaWasNotFound = false;
+        if (!luaFile) {
+          const luaResult = await fetchHubcapEndpoint(
+            hubcapBaseUrl,
+            `/lua/${appId}`,
+            `${appId}.lua`,
+            candidateKey,
+            60000,
+          );
+          hubcapLuaStatus = `acc${accountNumber}:${luaResult.detail}`;
+
+          if (luaResult.kind === "ok") {
+            luaFile = luaResult.file;
+            selectedHubcapAccount ??= accountNumber;
+          } else if (luaResult.kind === "not_found") {
+            luaWasNotFound = true;
+            selectedHubcapAccount ??= accountNumber;
+          } else if (luaResult.kind === "access_denied") {
+            accessDeniedCount++;
+            continue;
+          } else if (luaResult.kind === "rate_limited") {
+            rateLimited = true;
+            continue;
+          } else {
+            hadError = true;
+            lastErrorDetail = `lua=${luaResult.detail}`;
+            if (luaResult.detail === "timeout") {
+              break;
+            }
+            continue;
+          }
         }
 
-        if (result.accessDenied) {
-          accessDeniedCount++;
-          continue;
-        }
-        if (result.rateLimited) {
-          rateLimited = true;
-          continue;
+        let manifestWasNotFound = false;
+        if (!manifestFile) {
+          const manifestResult = await fetchHubcapEndpoint(
+            hubcapBaseUrl,
+            `/manifest/${appId}`,
+            `${appId}.manifest`,
+            candidateKey,
+            60000,
+          );
+          hubcapManifestStatus = `acc${accountNumber}:${manifestResult.detail}`;
+
+          if (manifestResult.kind === "ok") {
+            manifestFile = manifestResult.file;
+            selectedHubcapAccount ??= accountNumber;
+          } else if (manifestResult.kind === "not_found") {
+            manifestWasNotFound = true;
+            selectedHubcapAccount ??= accountNumber;
+          } else if (manifestResult.kind === "access_denied") {
+            if (!luaFile) accessDeniedCount++;
+            continue;
+          } else if (manifestResult.kind === "rate_limited") {
+            rateLimited = true;
+            continue;
+          } else {
+            hadError = true;
+            lastErrorDetail = `manifest=${manifestResult.detail}`;
+            if (manifestResult.detail === "timeout") {
+              break;
+            }
+            continue;
+          }
         }
 
-        selectedHubcapAccount = accountNumber;
-        files = result.files;
-        break;
+        if ((luaFile || luaWasNotFound) && (manifestFile || manifestWasNotFound)) {
+          break;
+        }
       }
 
-      if (selectedHubcapAccount === null) {
+      files = [luaFile, manifestFile].filter((file): file is UpstreamFile => file !== null);
+
+      if (files.length === 0 && (selectedHubcapAccount === null || rateLimited || hadError)) {
+        const errorHeaders = buildDebugHeaders(
+          `denuvo=true; lua_tools=${luaToolsStatus}; hubcap_lua=${hubcapLuaStatus}; hubcap_manifest=${hubcapManifestStatus}; source=${source}`,
+        );
         if (accessDeniedCount === hubcapApiKeys.length) {
           return errorResponse(
             401,
             "hubcap_api_key_invalid",
             "Hubcap Manifest",
             "All configured Hubcap API keys were rejected or denied access.",
+            errorHeaders,
           );
         }
         if (rateLimited) {
-          return jsonResponse(502, { error: "All configured Hubcap accounts are rate limited." });
+          return jsonResponse(502, { error: "All configured Hubcap accounts are rate limited." }, errorHeaders);
+        }
+        if (hadError) {
+          return jsonResponse(
+            502,
+            { error: `Could not download this game's files from Hubcap (${lastErrorDetail}).` },
+            errorHeaders,
+          );
         }
         return errorResponse(
           502,
           "hubcap_keys_unavailable",
           "Hubcap Manifest",
           "No configured Hubcap account could process this request.",
+          errorHeaders,
         );
       }
 
-      console.log(`Hubcap request completed using account ${selectedHubcapAccount}.`);
+      if (files.length > 0) {
+        console.log(`Hubcap request completed using account ${selectedHubcapAccount} (lua=${hubcapLuaStatus}, manifest=${hubcapManifestStatus}).`);
+      }
     } else {
       const luaToolsCookie = await getCredential(admin, "lua_tools_cookie");
       let luaToolsFileMissing = false;
@@ -482,31 +589,44 @@ Deno.serve(async (request: Request) => {
         let accessDeniedCount = 0;
         let rateLimited = false;
         let fallbackFailed = false;
+        let lastFallbackError = "";
 
         for (const { accountNumber, apiKey: candidateKey } of hubcapApiKeys) {
-          let result: Awaited<ReturnType<typeof downloadHubcapFiles>>;
-          try {
-            result = await downloadHubcapFiles(appId, false, candidateKey, hubcapBaseUrl);
-          } catch (error) {
-            console.error("Could not check Hubcap fallback account:", error);
-            fallbackFailed = true;
-            continue;
-          }
+          const result = await fetchHubcapEndpoint(
+            hubcapBaseUrl,
+            `/lua/${appId}`,
+            `${appId}.lua`,
+            candidateKey,
+            60000,
+          );
+          hubcapLuaStatus = `acc${accountNumber}:${result.detail}`;
 
-          const availableFiles = result.files.filter((file) => file.content.length > 0);
-          if (availableFiles.length > 0) {
-            files = availableFiles;
+          if (result.kind === "ok") {
+            files = [result.file];
             source = "Hubcap Manifest";
             selectedHubcapAccount = accountNumber;
             break;
           }
-          if (result.accessDenied) accessDeniedCount++;
-          if (result.rateLimited) rateLimited = true;
+          if (result.kind === "access_denied") {
+            accessDeniedCount++;
+          } else if (result.kind === "rate_limited") {
+            rateLimited = true;
+          } else if (result.kind === "error") {
+            fallbackFailed = true;
+            lastFallbackError = result.detail;
+            if (result.detail === "timeout") {
+              break;
+            }
+          }
         }
 
         if (files.length === 0) {
+          const fallbackHeaders = buildDebugHeaders(
+            `denuvo=false; lua_tools=${luaToolsStatus}; hubcap_lua=${hubcapLuaStatus}; source=Hubcap Manifest`,
+            luaToolsCookieAlert,
+          );
           if (rateLimited) {
-            return jsonResponse(502, { error: "Hubcap fallback is rate limited." });
+            return jsonResponse(502, { error: "Hubcap fallback is rate limited." }, fallbackHeaders);
           }
           if (accessDeniedCount === hubcapApiKeys.length) {
             return errorResponse(
@@ -514,14 +634,17 @@ Deno.serve(async (request: Request) => {
               "hubcap_game_access_denied",
               "Hubcap Manifest",
               "Hubcap denied access to this game's files for all configured accounts.",
+              fallbackHeaders,
             );
           }
           if (fallbackFailed || accessDeniedCount > 0) {
+            const detailSuffix = lastFallbackError ? ` (${lastFallbackError})` : "";
             return errorResponse(
               502,
               "hubcap_keys_unavailable",
               "Hubcap Manifest",
-              "Could not check this game's files with all configured Hubcap accounts.",
+              `Could not check this game's files with all configured Hubcap accounts${detailSuffix}.`,
+              fallbackHeaders,
             );
           }
           source = "lua.tools and Hubcap Manifest";
@@ -532,14 +655,9 @@ Deno.serve(async (request: Request) => {
     }
 
     const debugSummary =
-      `denuvo=${isDenuvo}; lua_tools=${luaToolsStatus}; source=${source}` +
+      `denuvo=${isDenuvo}; lua_tools=${luaToolsStatus}; hubcap_lua=${hubcapLuaStatus}; hubcap_manifest=${hubcapManifestStatus}; source=${source}` +
       (selectedHubcapAccount ? `; hubcap_account=${selectedHubcapAccount}` : "");
-    const extraHeaders: Record<string, string> = {
-      "X-Request-Source-Debug": debugSummary,
-    };
-    if (luaToolsCookieAlert) {
-      extraHeaders["X-Lua-Tools-Cookie-Alert"] = luaToolsCookieAlert;
-    }
+    const extraHeaders = buildDebugHeaders(debugSummary, luaToolsCookieAlert);
 
     if (files.length === 0 || files.every((file) => file.content.length === 0)) {
       return errorResponse(404, "game_not_found", source, `Game was not found on ${source}.`, extraHeaders);

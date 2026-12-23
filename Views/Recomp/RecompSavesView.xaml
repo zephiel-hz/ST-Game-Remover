@@ -5,15 +5,12 @@
       xmlns:recomp="clr-namespace:SteamPluginManager.Views.Recomp"
       x:Name="SavesPanel"
       Margin="22,22,22,18">
-    <Grid.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </Grid.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
         <StackPanel Margin="6,0,6,12">
             <!-- Page Header -->
             <StackPanel Margin="0,0,0,20">
-                <TextBlock Text="Saves" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                <TextBlock Text="Saves" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
                 <TextBlock Text="After every session the launcher keeps a copy of each game's saves. Pick a game to restore an older one."
                            FontSize="12.5"
                            Foreground="{DynamicResource MutedForegroundBrush}"

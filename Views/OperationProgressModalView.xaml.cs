@@ -6,14 +6,77 @@ using System.Windows.Media;
 
 namespace SteamPluginManager.Views
 {
+    public sealed record InlineProgressSnapshot(
+        bool IsVisible,
+        string Title,
+        string Status,
+        string Detail,
+        double Percent,
+        bool IsIndeterminate,
+        bool ShowProgressBar,
+        bool IsResult,
+        bool IsSuccess,
+        bool IsError,
+        bool CanPauseResume,
+        bool IsPaused,
+        Action? OnPauseResume,
+        bool CanCancel,
+        Action? OnCancel,
+        Action? OnDismiss);
+
     public partial class OperationProgressModalView : UserControl
     {
         private Action? _onPauseResume;
         private Action? _onCancel;
         private Action? _onClose;
         private bool _isPaused;
+        private string _inlineTitle = "Processing...";
+        private string _inlineStatus = "Processing...";
+        private string _inlineDetail = string.Empty;
+        private double _inlinePercent;
+        private bool _inlineIndeterminate = true;
+        private bool _inlineShowBar = true;
+        private bool _inlineIsResult;
+        private bool _inlineIsSuccess;
+        private bool _inlineIsError;
+        private bool _inlineShowControls;
 
         public bool IsOpen { get; private set; }
+        public bool IsStandaloneHost { get; set; }
+        public bool SuppressPopupPresentation { get; set; }
+        public event Action<InlineProgressSnapshot>? InlineProgressChanged;
+        public bool IsShowingResult => SuppressPopupPresentation
+            ? _inlineIsResult
+            : ResultNotification?.Visibility == Visibility.Visible;
+
+        private void EmitInlineSnapshot(bool isVisible)
+        {
+            InlineProgressChanged?.Invoke(new InlineProgressSnapshot(
+                isVisible,
+                _inlineTitle,
+                _inlineStatus,
+                _inlineDetail,
+                _inlinePercent,
+                _inlineIndeterminate,
+                _inlineShowBar,
+                _inlineIsResult,
+                _inlineIsSuccess,
+                _inlineIsError,
+                _inlineShowControls && _onPauseResume != null && !_inlineIsResult,
+                _isPaused,
+                _onPauseResume,
+                _inlineShowControls && _onCancel != null && !_inlineIsResult,
+                _onCancel,
+                _onClose));
+        }
+
+        private bool IsHostedExternally() =>
+            IsStandaloneHost ||
+            (VisualTreeHelper.GetParent(this) != null && Window.GetWindow(this) is not MainShell);
+
+        private int _currentStepNumber;
+        private bool _currentStepCompleted;
+        private bool _currentStepFailed;
 
         public OperationProgressModalView()
         {
@@ -32,6 +95,7 @@ namespace SteamPluginManager.Views
         {
             Dispatcher.Invoke(() =>
             {
+                _inlineTitle = string.IsNullOrWhiteSpace(title) ? "Processing..." : title;
                 ProgressTitle.Text = title;
                 HeaderIcon.Text = headerGlyph;
                 Step1Text.Text = step1;
@@ -44,8 +108,10 @@ namespace SteamPluginManager.Views
                 {
                     GameInfoPill.Visibility = Visibility.Visible;
                     GameTitleText.Text = string.IsNullOrWhiteSpace(gameTitle) ? "Steam Game" : gameTitle;
-                    GameAppIdText.Text = string.IsNullOrWhiteSpace(appId) ? string.Empty : $"AppID: {appId}";
-                    GameAppIdText.Visibility = string.IsNullOrWhiteSpace(appId) ? Visibility.Collapsed : Visibility.Visible;
+                    bool hasAppId = !string.IsNullOrWhiteSpace(appId);
+                    GameAppIdSep.Visibility = hasAppId ? Visibility.Visible : Visibility.Collapsed;
+                    GameAppIdText.Text = hasAppId ? appId! : string.Empty;
+                    GameAppIdText.Visibility = hasAppId ? Visibility.Visible : Visibility.Collapsed;
                 }
                 else
                 {
@@ -65,8 +131,10 @@ namespace SteamPluginManager.Views
                 {
                     GameInfoPill.Visibility = Visibility.Visible;
                     GameTitleText.Text = string.IsNullOrWhiteSpace(gameTitle) ? "Steam Game" : gameTitle;
-                    GameAppIdText.Text = string.IsNullOrWhiteSpace(appId) ? string.Empty : $"AppID: {appId}";
-                    GameAppIdText.Visibility = string.IsNullOrWhiteSpace(appId) ? Visibility.Collapsed : Visibility.Visible;
+                    bool hasAppId = !string.IsNullOrWhiteSpace(appId);
+                    GameAppIdSep.Visibility = hasAppId ? Visibility.Visible : Visibility.Collapsed;
+                    GameAppIdText.Text = hasAppId ? appId! : string.Empty;
+                    GameAppIdText.Visibility = hasAppId ? Visibility.Visible : Visibility.Collapsed;
                 }
                 else
                 {
@@ -79,6 +147,14 @@ namespace SteamPluginManager.Views
         {
             Dispatcher.Invoke(() =>
             {
+                _inlineDetail = string.Empty;
+                _inlinePercent = 0;
+                _inlineIndeterminate = true;
+                _inlineShowBar = true;
+                _inlineIsResult = false;
+                _inlineIsSuccess = false;
+                _inlineIsError = false;
+                _inlineShowControls = false;
                 ResultNotification.Visibility = Visibility.Collapsed;
                 ProgressDetail.Visibility = Visibility.Collapsed;
                 ProgressDetail.Text = string.Empty;
@@ -93,7 +169,9 @@ namespace SteamPluginManager.Views
                 StepsPanel.Visibility = Visibility.Visible;
                 DismissButton.Visibility = Visibility.Collapsed;
                 ControlButtonsPanel.Visibility = Visibility.Collapsed;
+                ControlButtonsPanel.Margin = new Thickness(0, 12, 0, 0);
                 CloseModalButton.Visibility = Visibility.Collapsed;
+                CloseModalButton.Background = FindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue;
 
                 ResetStepNodes();
             });
@@ -101,41 +179,37 @@ namespace SteamPluginManager.Views
 
         private void ResetStepNodes()
         {
-            var buttonBg = FindResource("ButtonBackgroundBrush") as Brush ?? Brushes.DarkSlateGray;
-            var borderBrush = FindResource("BorderBrush") as Brush ?? Brushes.Gray;
+            _currentStepNumber = 0;
+            _currentStepCompleted = false;
+            _currentStepFailed = false;
+
+            var accentBrush = FindResource("AccentBrush") as Brush ?? Brushes.DeepSkyBlue;
             var mutedBrush = FindResource("MutedForegroundBrush") as Brush ?? Brushes.Gray;
 
-            Border[] circles = { Step1Circle, Step2Circle, Step3Circle, Step4Circle };
+            Border[] boxes = { Step1Circle, Step2Circle, Step3Circle, Step4Circle };
             TextBlock[] icons = { Step1Icon, Step2Icon, Step3Icon, Step4Icon };
+            System.Windows.Shapes.Ellipse[] dots = { Step1Dot, Step2Dot, Step3Dot, Step4Dot };
             TextBlock[] labels = { Step1Text, Step2Text, Step3Text, Step4Text };
-            Border[] conns = { StepConn1, StepConn2, StepConn3 };
+            TextBlock[] badges = { Step1Badge, Step2Badge, Step3Badge, Step4Badge };
+
+            HeaderStepBadge.Text = "STEP 1 / 4";
+            HeaderStepBadge.Foreground = accentBrush;
 
             for (int i = 0; i < 4; i++)
             {
-                if (circles[i] != null)
-                {
-                    circles[i].Background = buttonBg;
-                    circles[i].BorderBrush = borderBrush;
-                }
-                if (icons[i] != null)
-                {
-                    icons[i].Text = (i + 1).ToString();
-                    icons[i].Foreground = mutedBrush;
-                }
-                if (labels[i] != null)
-                {
-                    labels[i].Foreground = mutedBrush;
-                    labels[i].FontWeight = FontWeights.SemiBold;
-                }
+                boxes[i].Background = Brushes.Transparent;
+                icons[i].Visibility = Visibility.Collapsed;
+                dots[i].Visibility = Visibility.Visible;
+                dots[i].Fill = mutedBrush;
+                dots[i].Opacity = 0.45;
+                labels[i].Foreground = mutedBrush;
+                labels[i].FontWeight = FontWeights.Normal;
+                badges[i].Text = "—";
+                badges[i].Foreground = mutedBrush;
             }
 
-            for (int i = 0; i < 3; i++)
-            {
-                if (conns[i] != null)
-                {
-                    conns[i].Background = borderBrush;
-                }
-            }
+            ProgressFooterBorder.Visibility = Visibility.Visible;
+            ProgressBar.Foreground = accentBrush;
         }
 
         public void ShowModal(string status = "Processing...", string detail = "")
@@ -143,6 +217,11 @@ namespace SteamPluginManager.Views
             Dispatcher.Invoke(() =>
             {
                 IsOpen = true;
+                _inlineStatus = status;
+                _inlineDetail = detail ?? string.Empty;
+                _inlineIsResult = false;
+                _inlineIsSuccess = false;
+                _inlineIsError = false;
                 ProgressStatus.Text = status;
 
                 if (!string.IsNullOrWhiteSpace(detail))
@@ -153,6 +232,20 @@ namespace SteamPluginManager.Views
                 else
                 {
                     ProgressDetail.Visibility = Visibility.Collapsed;
+                }
+
+                EmitInlineSnapshot(true);
+
+                if (SuppressPopupPresentation)
+                {
+                    this.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                if (IsHostedExternally())
+                {
+                    this.Visibility = Visibility.Visible;
+                    return;
                 }
 
                 var mainShell = WindowNavigator.GetMainShell();
@@ -171,6 +264,9 @@ namespace SteamPluginManager.Views
         {
             Dispatcher.Invoke(() =>
             {
+                _inlineStatus = status;
+                _inlineDetail = detail ?? string.Empty;
+                _inlineIsError = isError;
                 ProgressStatus.Text = status;
                 ProgressStatus.Foreground = isError
                     ? FindResource("DangerButtonBrush") as Brush ?? Brushes.Crimson
@@ -184,6 +280,8 @@ namespace SteamPluginManager.Views
                 {
                     ProgressDetail.Visibility = Visibility.Collapsed;
                 }
+
+                EmitInlineSnapshot(IsOpen);
             });
         }
 
@@ -191,118 +289,97 @@ namespace SteamPluginManager.Views
         {
             Dispatcher.Invoke(() =>
             {
+                _currentStepNumber = stepNumber;
+                _currentStepCompleted = completed;
+                _currentStepFailed = failed;
+
                 var successBrush = FindResource("SuccessButtonBrush") as Brush ?? Brushes.MediumSeaGreen;
                 var accentBrush = FindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue;
                 var dangerBrush = FindResource("DangerButtonBrush") as Brush ?? Brushes.Crimson;
-                var borderBrush = FindResource("BorderBrush") as Brush ?? Brushes.Gray;
-                var buttonBg = FindResource("ButtonBackgroundBrush") as Brush ?? Brushes.DarkSlateGray;
                 var mutedBrush = FindResource("MutedForegroundBrush") as Brush ?? Brushes.Gray;
                 var foregroundBrush = FindResource("ForegroundBrush") as Brush ?? Brushes.White;
 
-                Border[] circles = { Step1Circle, Step2Circle, Step3Circle, Step4Circle };
+                Border[] boxes = { Step1Circle, Step2Circle, Step3Circle, Step4Circle };
                 TextBlock[] icons = { Step1Icon, Step2Icon, Step3Icon, Step4Icon };
+                System.Windows.Shapes.Ellipse[] dots = { Step1Dot, Step2Dot, Step3Dot, Step4Dot };
                 TextBlock[] labels = { Step1Text, Step2Text, Step3Text, Step4Text };
-                Border[] conns = { StepConn1, StepConn2, StepConn3 };
+                TextBlock[] badges = { Step1Badge, Step2Badge, Step3Badge, Step4Badge };
+
+                var activeBg = new SolidColorBrush(Color.FromArgb(0x22, 0x38, 0xBD, 0xF8));
+                var doneBg = new SolidColorBrush(Color.FromArgb(0x1C, 0x10, 0xB9, 0x81));
+                var errBg = new SolidColorBrush(Color.FromArgb(0x22, 0xEF, 0x44, 0x44));
+
+                int clampedStep = Math.Clamp(stepNumber, 1, 4);
+                if (failed)
+                {
+                    HeaderStepBadge.Text = "FAILED";
+                    HeaderStepBadge.Foreground = dangerBrush;
+                }
+                else if (completed && stepNumber >= 4)
+                {
+                    HeaderStepBadge.Text = "DONE";
+                    HeaderStepBadge.Foreground = successBrush;
+                }
+                else
+                {
+                    HeaderStepBadge.Text = $"STEP {clampedStep} / 4";
+                    HeaderStepBadge.Foreground = accentBrush;
+                }
 
                 for (int i = 0; i < 4; i++)
                 {
                     int step = i + 1;
                     if (step < stepNumber || (step == stepNumber && completed))
                     {
-                        // Completed state
-                        if (circles[i] != null)
-                        {
-                            circles[i].Background = successBrush;
-                            circles[i].BorderBrush = successBrush;
-                        }
-                        if (icons[i] != null)
-                        {
-                            icons[i].Text = "\uE73E"; // Checkmark
-                            icons[i].Foreground = Brushes.White;
-                        }
-                        if (labels[i] != null)
-                        {
-                            labels[i].Foreground = successBrush;
-                            labels[i].FontWeight = FontWeights.Bold;
-                        }
+                        boxes[i].Background = doneBg;
+                        dots[i].Visibility = Visibility.Collapsed;
+                        icons[i].Visibility = Visibility.Visible;
+                        icons[i].Text = "\uE73E";
+                        icons[i].Foreground = successBrush;
+                        labels[i].Foreground = mutedBrush;
+                        labels[i].FontWeight = FontWeights.Normal;
+                        badges[i].Text = "OK";
+                        badges[i].Foreground = successBrush;
                     }
                     else if (step == stepNumber && failed)
                     {
-                        if (circles[i] != null)
-                        {
-                            circles[i].Background = dangerBrush;
-                            circles[i].BorderBrush = dangerBrush;
-                        }
-                        if (icons[i] != null)
-                        {
-                            icons[i].Text = "\uE711";
-                            icons[i].Foreground = Brushes.White;
-                        }
-                        if (labels[i] != null)
-                        {
-                            labels[i].Foreground = dangerBrush;
-                            labels[i].FontWeight = FontWeights.Bold;
-                        }
+                        boxes[i].Background = errBg;
+                        dots[i].Visibility = Visibility.Collapsed;
+                        icons[i].Visibility = Visibility.Visible;
+                        icons[i].Text = "\uE711";
+                        icons[i].Foreground = dangerBrush;
+                        labels[i].Foreground = dangerBrush;
+                        labels[i].FontWeight = FontWeights.SemiBold;
+                        badges[i].Text = "ERR";
+                        badges[i].Foreground = dangerBrush;
                     }
                     else if (step == stepNumber)
                     {
-                        // Active running state
-                        if (circles[i] != null)
-                        {
-                            circles[i].Background = accentBrush;
-                            circles[i].BorderBrush = accentBrush;
-                        }
-                        if (icons[i] != null)
-                        {
-                            icons[i].Text = step.ToString();
-                            icons[i].Foreground = Brushes.White;
-                        }
-                        if (labels[i] != null)
-                        {
-                            labels[i].Foreground = foregroundBrush;
-                            labels[i].FontWeight = FontWeights.Bold;
-                        }
+                        boxes[i].Background = activeBg;
+                        icons[i].Visibility = Visibility.Collapsed;
+                        dots[i].Visibility = Visibility.Visible;
+                        dots[i].Fill = accentBrush;
+                        dots[i].Opacity = 1.0;
+                        labels[i].Foreground = foregroundBrush;
+                        labels[i].FontWeight = FontWeights.SemiBold;
+                        badges[i].Text = _inlineIndeterminate ? "RUN" : $"{Math.Round(_inlinePercent)}%";
+                        badges[i].Foreground = accentBrush;
                     }
                     else
                     {
-                        // Pending future state
-                        if (circles[i] != null)
-                        {
-                            circles[i].Background = buttonBg;
-                            circles[i].BorderBrush = borderBrush;
-                        }
-                        if (icons[i] != null)
-                        {
-                            icons[i].Text = step.ToString();
-                            icons[i].Foreground = mutedBrush;
-                        }
-                        if (labels[i] != null)
-                        {
-                            labels[i].Foreground = mutedBrush;
-                            labels[i].FontWeight = FontWeights.SemiBold;
-                        }
+                        boxes[i].Background = Brushes.Transparent;
+                        icons[i].Visibility = Visibility.Collapsed;
+                        dots[i].Visibility = Visibility.Visible;
+                        dots[i].Fill = mutedBrush;
+                        dots[i].Opacity = 0.4;
+                        labels[i].Foreground = mutedBrush;
+                        labels[i].FontWeight = FontWeights.Normal;
+                        badges[i].Text = "—";
+                        badges[i].Foreground = mutedBrush;
                     }
                 }
 
-                // Update connectors
-                for (int i = 0; i < 3; i++)
-                {
-                    if (conns[i] != null)
-                    {
-                        if (i + 1 < stepNumber)
-                        {
-                            conns[i].Background = successBrush;
-                        }
-                        else if (i + 1 == stepNumber && completed)
-                        {
-                            conns[i].Background = successBrush;
-                        }
-                        else
-                        {
-                            conns[i].Background = borderBrush;
-                        }
-                    }
-                }
+                EmitInlineSnapshot(IsOpen);
             });
         }
 
@@ -315,6 +392,8 @@ namespace SteamPluginManager.Views
                 ProgressBar.Value = Math.Max(0, Math.Min(value, maximum));
                 ProgressBar.Visibility = Visibility.Visible;
 
+                _inlineIndeterminate = isIndeterminate;
+                _inlineShowBar = true;
                 if (isIndeterminate)
                 {
                     ProgressPercentageText.Text = "...";
@@ -322,8 +401,17 @@ namespace SteamPluginManager.Views
                 else
                 {
                     double pct = maximum > 0 ? (value / maximum) * 100 : 0;
+                    _inlinePercent = Math.Clamp(pct, 0, 100);
                     ProgressPercentageText.Text = $"{Math.Round(pct)}%";
                 }
+
+                if (_currentStepNumber >= 1 && _currentStepNumber <= 4 && !_currentStepCompleted && !_currentStepFailed)
+                {
+                    TextBlock[] badges = { Step1Badge, Step2Badge, Step3Badge, Step4Badge };
+                    badges[_currentStepNumber - 1].Text = isIndeterminate ? "RUN" : $"{Math.Round(_inlinePercent)}%";
+                }
+
+                EmitInlineSnapshot(IsOpen);
             });
         }
 
@@ -331,9 +419,11 @@ namespace SteamPluginManager.Views
         {
             Dispatcher.Invoke(() =>
             {
+                _inlineShowBar = isVisible;
                 var visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
                 ProgressBar.Visibility = visibility;
                 ProgressPercentageText.Visibility = visibility;
+                EmitInlineSnapshot(IsOpen);
             });
         }
 
@@ -342,27 +432,45 @@ namespace SteamPluginManager.Views
             Dispatcher.Invoke(async () =>
             {
                 _onClose = onClose;
+                _inlineIsResult = true;
+                _inlineIsSuccess = isSuccess;
+                _inlineIsError = !isSuccess;
+                _inlineStatus = message ?? string.Empty;
+                _inlineDetail = string.Empty;
+                _inlineShowBar = false;
+                _inlineShowControls = false;
 
-                ProgressCard.Visibility = Visibility.Collapsed;
-                StepsBorder.Visibility = Visibility.Collapsed;
-                DismissButton.Visibility = Visibility.Visible;
+                if (!SuppressPopupPresentation)
+                {
+                    ProgressCard.Visibility = Visibility.Collapsed;
+                    StepsBorder.Visibility = Visibility.Collapsed;
+                    DismissButton.Visibility = Visibility.Visible;
 
-                ResultNotification.Visibility = Visibility.Visible;
-                var successBrush = FindResource("SuccessButtonBrush") as Brush ?? Brushes.MediumSeaGreen;
-                var dangerBrush = FindResource("DangerButtonBrush") as Brush ?? Brushes.Crimson;
+                    ResultNotification.Visibility = Visibility.Visible;
+                    var successBrush = FindResource("SuccessButtonBrush") as Brush ?? Brushes.MediumSeaGreen;
+                    var dangerBrush = FindResource("DangerButtonBrush") as Brush ?? Brushes.Crimson;
 
-                ResultNotification.BorderBrush = isSuccess ? successBrush : dangerBrush;
-                ResultIcon.Text = isSuccess ? "\uE73E" : "\uE711";
-                ResultIcon.Foreground = isSuccess ? successBrush : dangerBrush;
+                    HeaderStepBadge.Text = isSuccess ? "DONE" : "FAILED";
+                    HeaderStepBadge.Foreground = isSuccess ? successBrush : dangerBrush;
+                    ResultIconBg.Background = new SolidColorBrush(isSuccess
+                        ? Color.FromArgb(0x1C, 0x10, 0xB9, 0x81)
+                        : Color.FromArgb(0x22, 0xEF, 0x44, 0x44));
+                    ResultIcon.Text = isSuccess ? "\uE73E" : "\uE711";
+                    ResultIcon.Foreground = isSuccess ? successBrush : dangerBrush;
 
-                ResultTitle.Text = isSuccess ? "Operation Completed Successfully" : "Operation Failed";
-                ResultMessage.Text = message;
+                    ResultTitle.Text = isSuccess ? "Operation Completed Successfully" : "Operation Failed";
+                    ResultMessage.Text = message;
 
-                // Adjust buttons
-                PauseResumeButton.Visibility = Visibility.Collapsed;
-                CancelDownloadButton.Visibility = Visibility.Collapsed;
-                CloseModalButton.Visibility = Visibility.Visible;
-                ControlButtonsPanel.Visibility = Visibility.Visible;
+                    // Adjust buttons
+                    PauseResumeButton.Visibility = Visibility.Collapsed;
+                    CancelDownloadButton.Visibility = Visibility.Collapsed;
+                    CloseModalButton.Visibility = Visibility.Visible;
+                    CloseModalButton.Background = isSuccess ? successBrush : dangerBrush;
+                    ControlButtonsPanel.Visibility = Visibility.Visible;
+                    ControlButtonsPanel.Margin = new Thickness(0);
+                }
+
+                EmitInlineSnapshot(true);
 
                 if (autoCloseMs > 0)
                 {
@@ -383,13 +491,16 @@ namespace SteamPluginManager.Views
                 _onPauseResume = onPauseResume;
                 _onCancel = onCancel;
                 _isPaused = isPaused;
+                _inlineShowControls = show;
 
                 ControlButtonsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                ControlButtonsPanel.Margin = new Thickness(0, 12, 0, 0);
                 PauseResumeButton.Visibility = onPauseResume != null ? Visibility.Visible : Visibility.Collapsed;
                 CancelDownloadButton.Visibility = onCancel != null ? Visibility.Visible : Visibility.Collapsed;
                 CloseModalButton.Visibility = Visibility.Collapsed;
 
                 UpdatePauseResumeButtonState();
+                EmitInlineSnapshot(IsOpen);
             });
         }
 
@@ -399,6 +510,7 @@ namespace SteamPluginManager.Views
             {
                 _isPaused = isPaused;
                 UpdatePauseResumeButtonState();
+                EmitInlineSnapshot(IsOpen);
             });
         }
 
@@ -421,6 +533,15 @@ namespace SteamPluginManager.Views
             Dispatcher.Invoke(() =>
             {
                 IsOpen = false;
+                _inlineIsResult = false;
+                EmitInlineSnapshot(false);
+
+                if (SuppressPopupPresentation || IsHostedExternally())
+                {
+                    this.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
                 var mainShell = WindowNavigator.GetMainShell();
                 if (mainShell != null)
                 {

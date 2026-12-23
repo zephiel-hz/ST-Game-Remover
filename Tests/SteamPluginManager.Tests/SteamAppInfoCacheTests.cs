@@ -76,6 +76,118 @@ public sealed class SteamAppInfoCacheTests
         Assert.Throws<SteamAppInfoFormatException>(() => new SteamAppInfoCache(source));
     }
 
+    [Theory]
+    [InlineData(561620, 0x7A)]
+    [InlineData(582010, 0x12)]
+    public void GetShardIndex_MatchesSteamMurmurHash3Finalizer(int appId, byte expectedShard)
+    {
+        Assert.Equal(expectedShard, SteamAppInfoCache.GetShardIndex(appId));
+    }
+
+    [Fact]
+    public void Version42_ReadsEditsAndPreservesOtherApplicationBytes()
+    {
+        using var directory = new TemporaryDirectory();
+        string source = Path.Combine(directory.Path, "appinfo_12.vdf");
+        string output = Path.Combine(directory.Path, "appinfo_12-edited.vdf");
+        byte[] untouchedBlob = CreateV42Fixture(source, 0x12, out byte[] originalTrailer);
+
+        using (var cache = new SteamAppInfoCache(source))
+        {
+            Assert.True(cache.IsVersion42);
+            var app = cache.ReadApplication(101);
+            Assert.NotNull(app);
+            Assert.Equal(17u, app!.Value.ChangeNumber);
+            var body = app.Value.Root.FindObject("appinfo")!;
+            body.SetText("added_v42", "ok");
+            body.FindObject("config")!.FindObject("launch")!.FindObject("0")!.SetText("arguments", "-v42");
+
+            cache.WriteCopy(output, new Dictionary<int, KeyValueObject>
+            {
+                [101] = app.Value.Root
+            });
+        }
+
+        byte[] outputBytes = File.ReadAllBytes(output);
+        uint outDirSize = BinaryPrimitives.ReadUInt32LittleEndian(outputBytes.AsSpan(20, 4));
+        uint outStrSize = BinaryPrimitives.ReadUInt32LittleEndian(outputBytes.AsSpan(28, 4));
+        uint outIndexCrc = BinaryPrimitives.ReadUInt32LittleEndian(outputBytes.AsSpan(36, 4));
+        uint outHeaderCrc = BinaryPrimitives.ReadUInt32LittleEndian(outputBytes.AsSpan(40, 4));
+        Assert.Equal(SteamAppInfoCache.ComputeCrc32(outputBytes, 44, checked((int)(outDirSize + outStrSize))), outIndexCrc);
+        Assert.Equal(SteamAppInfoCache.ComputeCrc32(outputBytes, 0, 40), outHeaderCrc);
+        Assert.NotEqual(originalTrailer, outputBytes.Skip(36).Take(8).ToArray());
+
+        using var updated = new SteamAppInfoCache(output);
+        var changed = updated.ReadApplication(101)!;
+        var changedBody = changed.Value.Root.FindObject("appinfo")!;
+        Assert.Equal("ok", changedBody.FindText("added_v42"));
+        Assert.Equal("-v42", changedBody.FindObject("config")!.FindObject("launch")!.FindObject("0")!.FindText("arguments"));
+
+        var changedEntry = updated.Entries[101];
+        byte[] changedSha = outputBytes.Skip(checked((int)changedEntry.Offset)).Take(20).ToArray();
+        byte[] changedKv = outputBytes.Skip(checked((int)changedEntry.Offset + 20)).Take(changedEntry.Size - 20).ToArray();
+        Assert.Equal(SHA1.HashData(changedKv), changedSha);
+
+        var untouchedEntry = updated.Entries[202];
+        byte[] actualUntouched = outputBytes.Skip(checked((int)untouchedEntry.Offset)).Take(untouchedEntry.Size).ToArray();
+        Assert.Equal(untouchedBlob, actualUntouched);
+    }
+
+    private static byte[] CreateV42Fixture(string path, uint shardIndex, out byte[] trailer)
+    {
+        string[] keys = { "appinfo", "config", "launch", "0", "executable", "arguments", "type" };
+        byte[] changedKv = CreateApplicationBlob(true, keys, "game.exe", "-old");
+        byte[] otherKv = CreateApplicationBlob(true, keys, "other.exe", "-keep");
+        byte[] changedRecord = SHA1.HashData(changedKv).Concat(changedKv).ToArray();
+        byte[] otherRecord = SHA1.HashData(otherKv).Concat(otherKv).ToArray();
+
+        using var keyStream = new MemoryStream();
+        using (var keyWriter = new BinaryWriter(keyStream, Encoding.UTF8, leaveOpen: true))
+        {
+            foreach (string key in keys)
+                WriteCString(keyWriter, Encoding.UTF8.GetBytes(key));
+        }
+        byte[] keyTable = keyStream.ToArray();
+
+        byte[] dir1 = new byte[80];
+        BinaryPrimitives.WriteUInt32LittleEndian(dir1.AsSpan(0, 4), 101u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir1.AsSpan(4, 4), 0u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir1.AsSpan(8, 4), (uint)changedRecord.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir1.AsSpan(12, 4), 64u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir1.AsSpan(16, 4), 17u);
+
+        byte[] dir2 = new byte[80];
+        BinaryPrimitives.WriteUInt32LittleEndian(dir2.AsSpan(0, 4), 202u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir2.AsSpan(4, 4), (uint)changedRecord.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir2.AsSpan(8, 4), (uint)otherRecord.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir2.AsSpan(12, 4), 64u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dir2.AsSpan(16, 4), 29u);
+
+        trailer = new byte[] { 0x68, 0xA8, 0x2A, 0xDE, 0x45, 0x04, 0x8E, 0xC7 };
+
+        using var fs = new MemoryStream();
+        using var w = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: true);
+        w.Write(0x0756442Au);
+        w.Write(1u);
+        w.Write(shardIndex);
+        w.Write(256u);
+        w.Write(2u);
+        w.Write(160u);
+        w.Write((uint)keys.Length);
+        w.Write((uint)keyTable.Length);
+        w.Write((uint)(changedRecord.Length + otherRecord.Length));
+        w.Write(trailer);
+        w.Write(dir1);
+        w.Write(dir2);
+        w.Write(keyTable);
+        w.Write(changedRecord);
+        w.Write(otherRecord);
+        w.Flush();
+
+        File.WriteAllBytes(path, fs.ToArray());
+        return otherRecord;
+    }
+
     private static byte[] CreateFixture(string path, uint version, int metadataSize)
     {
         bool indexedKeys = version == 0x07564429;

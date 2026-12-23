@@ -11,24 +11,23 @@
              PreviewKeyDown="SettingsView_PreviewKeyDown">
 
     <UserControl.Resources>
-        <!-- Primary & Standard Action Button Template (with visible keyboard focus & disabled cursor) -->
+        <!-- Primary & Standard Action Button Template (Lucide vector Tag support) -->
         <ControlTemplate x:Key="ModernButtonTemplate" TargetType="Button">
             <Border x:Name="root"
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="4"
+                    CornerRadius="9"
                     Padding="{TemplateBinding Padding}"
                     SnapsToDevicePixels="True">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <TextBlock x:Name="btnIcon"
-                               Text="{TemplateBinding Tag}"
-                               FontFamily="Segoe MDL2 Assets"
-                               FontSize="12"
-                               Foreground="{TemplateBinding Foreground}"
-                               VerticalAlignment="Center"
-                               HorizontalAlignment="Center"
-                               Margin="0,0,7,0"/>
+                    <ContentControl x:Name="btnIcon"
+                                    Style="{StaticResource LucideIconStyle}"
+                                    Content="{TemplateBinding Tag}"
+                                    Width="14" Height="14"
+                                    Foreground="{TemplateBinding Foreground}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,7,0"/>
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
@@ -43,8 +42,8 @@
                     <Setter TargetName="root" Property="Opacity" Value="0.74"/>
                 </Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="root" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
-                    <Setter TargetName="root" Property="BorderThickness" Value="2"/>
+                    <Setter TargetName="root" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                    <Setter TargetName="root" Property="BorderThickness" Value="1.5"/>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter TargetName="root" Property="Opacity" Value="0.42"/>
@@ -53,26 +52,99 @@
             </ControlTemplate.Triggers>
         </ControlTemplate>
 
+        <!-- Discord / Steam Left Category Nav Item -->
+        <Style x:Key="SettingsCategoryNavStyle" TargetType="RadioButton">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="11,0"/>
+            <Setter Property="Margin" Value="0,1.5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Border x:Name="ActiveBar"
+                                        Width="3"
+                                        Height="16"
+                                        CornerRadius="1.5"
+                                        HorizontalAlignment="Left"
+                                        Margin="-11,0,0,0"
+                                        Background="{DynamicResource AccentBrush}"
+                                        Visibility="Collapsed"/>
+                                <ContentPresenter VerticalAlignment="Center"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#0EFFFFFF"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF"/>
+                                <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SettingsCategoryIconStyle" TargetType="ContentControl" BasedOn="{StaticResource LucideIconStyle}">
+            <Setter Property="Width" Value="15"/>
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="Margin" Value="0,0,10,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Row Leading Lucide Badge -->
+        <Style x:Key="RowIconBadgeStyle" TargetType="Border">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Background" Value="#0DFFFFFF"/>
+            <Setter Property="Margin" Value="0,0,13,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
         <!-- Section Card Title Margin Helper -->
         <Style x:Key="SettingsSectionHeadingStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
             <Setter Property="Margin" Value="2,0,0,8"/>
         </Style>
 
-        <!-- Grouped Settings Surface -->
+        <!-- Grouped Matte Settings Surface -->
         <Style x:Key="SettingsCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="Background" Value="#0B0C10"/>
+            <Setter Property="BorderBrush" Value="#18FFFFFF"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Padding" Value="18,4"/>
             <Setter Property="Margin" Value="0,0,0,18"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
         </Style>
 
-        <!-- Toggle Switch Style (3:1 track border contrast + visible focus ring) -->
+        <!-- Toggle Switch Style -->
         <Style x:Key="SettingsSwitchStyle" TargetType="ToggleButton">
             <Setter Property="Width" Value="44"/>
             <Setter Property="Height" Value="24"/>
@@ -88,9 +160,9 @@
                                     Width="44"
                                     Height="22"
                                     CornerRadius="11"
-                                    Background="{DynamicResource InputBackgroundBrush}"
-                                    BorderBrush="{DynamicResource ButtonHoverBorderBrush}"
-                                    BorderThickness="1.5"/>
+                                    Background="#13151C"
+                                    BorderBrush="#2CFFFFFF"
+                                    BorderThickness="1.2"/>
                             <Border x:Name="Thumb"
                                     Width="14"
                                     Height="14"
@@ -110,7 +182,7 @@
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
-                                <Setter TargetName="Track" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="Track" Property="BorderThickness" Value="1.8"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
@@ -155,16 +227,17 @@
             </Setter>
         </Style>
 
-        <!-- Settings ComboBox Style -->
+        <!-- Matte Settings ComboBox Style -->
         <Style x:Key="SettingsComboBoxStyle" TargetType="ComboBox">
-            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+            <Setter Property="Background" Value="#111319"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="10,0"/>
             <Setter Property="Height" Value="34"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="ItemContainerStyle" Value="{DynamicResource RaycastComboBoxItemStyle}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
@@ -185,24 +258,24 @@
                                                 Background="{TemplateBinding Background}"
                                                 BorderBrush="{TemplateBinding BorderBrush}"
                                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                                CornerRadius="6"
+                                                CornerRadius="9"
                                                 Padding="{TemplateBinding Padding}">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="26"/>
+                                                    <ColumnDefinition Width="28"/>
                                                 </Grid.ColumnDefinitions>
                                                 <ContentPresenter Grid.Column="0"
                                                                   Content="{TemplateBinding Content}"
-                                                                  Margin="10,0,0,0"
+                                                                  Margin="12,0,0,0"
                                                                   VerticalAlignment="Center"/>
-                                                <TextBlock Grid.Column="1"
-                                                           Text="&#xE70D;"
-                                                           FontFamily="Segoe MDL2 Assets"
-                                                           Foreground="{DynamicResource MutedForegroundBrush}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="9"/>
+                                                <ContentControl Grid.Column="1"
+                                                                Style="{StaticResource LucideIconStyle}"
+                                                                Content="{StaticResource IconGeometry.ChevronDown}"
+                                                                Width="12" Height="12"
+                                                                Foreground="{DynamicResource MutedForegroundBrush}"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"/>
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -228,16 +301,20 @@
                                    IsOpen="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                    PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                                    Placement="Bottom"
-                                   VerticalOffset="4"
+                                   VerticalOffset="5"
                                    PopupAnimation="Fade">
-                                <Border Background="{DynamicResource CardBackgroundBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
+                                <Border Background="#111319"
+                                        BorderBrush="#22FFFFFF"
                                         BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="4">
+                                        CornerRadius="11"
+                                        Padding="5"
+                                        Margin="0,2,8,8">
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.55"/>
+                                    </Border.Effect>
                                     <ScrollViewer CanContentScroll="True"
                                                   MinWidth="{Binding ActualWidth, ElementName=DropDownToggle}"
-                                                  MaxHeight="200">
+                                                  MaxHeight="220">
                                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                                     </ScrollViewer>
                                 </Border>
@@ -248,43 +325,12 @@
             </Setter>
         </Style>
 
-        <!-- ComboBoxItem Style (uses AccentCtaBrush when selected so white text passes WCAG AA) -->
-        <Style TargetType="ComboBoxItem">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="Padding" Value="10,7"/>
-            <Setter Property="Margin" Value="1"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="itemBorder"
-                                Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}"
-                                CornerRadius="4">
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
-                                <Setter Property="Foreground" Value="White"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- Popup TextBox Style -->
         <Style x:Key="BugReportPopupTextBoxStyle" TargetType="TextBox">
-            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+            <Setter Property="Background" Value="#111319"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
             <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Height" Value="38"/>
             <Setter Property="Padding" Value="11,0"/>
@@ -297,12 +343,12 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6">
+                                CornerRadius="9">
                             <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BugReportTextBoxBorder" Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
+                                <Setter TargetName="BugReportTextBoxBorder" Property="BorderBrush" Value="#36FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                 <Setter TargetName="BugReportTextBoxBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
@@ -314,215 +360,331 @@
         </Style>
     </UserControl.Resources>
 
-    <!-- Full-Width Balanced Two-Column Settings Workspace -->
+    <!-- Discord / Steam Split Pane Settings Workspace -->
     <Grid>
-        <DockPanel Margin="26,20,26,22">
-            <!-- Header Bar -->
-            <Border DockPanel.Dock="Top"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="0,0,0,14"
-                    Margin="0,0,0,18">
+        <Grid Margin="28,22,28,22">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="218"/>
+                <ColumnDefinition Width="24"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Split Navigation Pane -->
+            <Border Grid.Column="0"
+                    BorderBrush="#14FFFFFF"
+                    BorderThickness="0,0,1,0"
+                    Padding="0,0,18,0">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="38" Height="38" CornerRadius="6" Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Margin="0,0,12,0">
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="SettingsTitle"
-                                       Text="Settings"
-                                       FontSize="19"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource ForegroundBrush}"/>
-                            <TextBlock Text="Preferences, performance, integrations, and updates"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource MutedForegroundBrush}"
-                                       Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Made by zorty"
+                    <!-- Category Header -->
+                    <StackPanel Grid.Row="0" Margin="4,0,0,14">
+                        <TextBlock x:Name="SettingsTitle"
+                                   Text="Settings"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource ForegroundBrush}"/>
+                        <TextBlock Text="App preferences"
                                    FontSize="11.5"
                                    Foreground="{DynamicResource MutedForegroundBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,0"/>
-                        <Border Background="{DynamicResource CardBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="4"
-                                Padding="9,4"
-                                VerticalAlignment="Center">
-                            <TextBlock x:Name="SettingsCurrentVersionBadge"
-                                       Text="v3.2.3"
-                                       FontSize="11"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource ForegroundBrush}"/>
-                        </Border>
+                                   Margin="0,2,0,0"/>
                     </StackPanel>
+
+                    <!-- Category Navigation Buttons -->
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="CATEGORIES" FontSize="10" FontWeight="Bold" Foreground="#5E636E" Margin="6,2,0,6"/>
+
+                        <RadioButton x:Name="CategoryAppearanceRadio"
+                                     GroupName="SettingsCategory"
+                                     Tag="appearance"
+                                     IsChecked="True"
+                                     Style="{StaticResource SettingsCategoryNavStyle}"
+                                     Checked="SettingsCategoryRadio_Checked">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SettingsCategoryIconStyle}" Content="{StaticResource IconGeometry.Palette}"/>
+                                <TextBlock Text="Appearance" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="CategoryBehaviorRadio"
+                                     GroupName="SettingsCategory"
+                                     Tag="behavior"
+                                     Style="{StaticResource SettingsCategoryNavStyle}"
+                                     Checked="SettingsCategoryRadio_Checked">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SettingsCategoryIconStyle}" Content="{StaticResource IconGeometry.Tray}"/>
+                                <TextBlock Text="Behavior &amp; Content" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="CategorySystemRadio"
+                                     GroupName="SettingsCategory"
+                                     Tag="system"
+                                     Style="{StaticResource SettingsCategoryNavStyle}"
+                                     Checked="SettingsCategoryRadio_Checked">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SettingsCategoryIconStyle}" Content="{StaticResource IconGeometry.Cpu}"/>
+                                <TextBlock Text="System &amp; Cache" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="CategoryIntegrationsRadio"
+                                     GroupName="SettingsCategory"
+                                     Tag="integrations"
+                                     Style="{StaticResource SettingsCategoryNavStyle}"
+                                     Checked="SettingsCategoryRadio_Checked">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SettingsCategoryIconStyle}" Content="{StaticResource IconGeometry.Tools}"/>
+                                <TextBlock Text="Support &amp; Runtime" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+
+                    <!-- Bottom App Version Card -->
+                    <Border Grid.Row="2"
+                            Background="#0B0C10"
+                            BorderBrush="#18FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="12,10"
+                            Margin="0,12,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="HZ Lua Manager"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                                <Border HorizontalAlignment="Right"
+                                        Background="#14FFFFFF"
+                                        CornerRadius="5"
+                                        Padding="7,2"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="SettingsCurrentVersionBadge"
+                                               Text="v3.2.3"
+                                               FontSize="10.5"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource AccentBrush}"/>
+                                </Border>
+                            </Grid>
+                            <TextBlock Text="Made by zorty"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                       Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
 
-            <!-- Scrollable Two-Column Content -->
-            <ScrollViewer x:Name="SettingsContentScrollViewer"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          Padding="0,0,6,0"
-                          ScrollChanged="SettingsContentScrollViewer_ScrollChanged"
-                          helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-                <Grid HorizontalAlignment="Stretch">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="360"/>
-                        <ColumnDefinition Width="20"/>
-                        <ColumnDefinition Width="*" MinWidth="360"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Right Focused Form Area -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-                    <!-- ==================== LEFT COLUMN (Appearance + App Behavior: 6 rows) ==================== -->
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="Appearance &amp; Language" Style="{StaticResource SettingsSectionHeadingStyle}"/>
-                        <Border Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel>
-                                <!-- Theme Row -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsThemeTitle" Text="Theme" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsThemeDesc" Text="Choose your preferred visual style" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                <!-- Dynamic Category Heading -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                    <TextBlock x:Name="ActiveCategoryHeading"
+                               Text="Appearance &amp; Language"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource ForegroundBrush}"/>
+                    <TextBlock x:Name="ActiveCategorySubheading"
+                               Text="Customize theme accent colors and interface language."
+                               FontSize="12"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               Margin="0,3,0,0"/>
+                </StackPanel>
+
+                <!-- Scrollable Focused Section Content -->
+                <ScrollViewer Grid.Row="1"
+                              x:Name="SettingsContentScrollViewer"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,0,6,0"
+                              ScrollChanged="SettingsContentScrollViewer_ScrollChanged"
+                              helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
+                    <StackPanel MaxWidth="740" HorizontalAlignment="Stretch">
+                        <!-- ==================== SECTION 1: APPEARANCE & LANGUAGE ==================== -->
+                        <StackPanel x:Name="SectionAppearance">
+                            <TextBlock Text="THEME &amp; LANGUAGE" Style="{StaticResource SettingsSectionHeadingStyle}"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <!-- Theme Row + 13 Interactive Color Swatches -->
+                                    <StackPanel Margin="0,15">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                                <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Palette}" Width="15" Height="15" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="SettingsThemeTitle" Text="Theme" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                                <TextBlock x:Name="SettingsThemeDesc" Text="Choose your preferred visual accent color" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="2"
+                                                      x:Name="ThemeSelector"
+                                                      Width="156"
+                                                      VerticalAlignment="Center"
+                                                      Style="{StaticResource SettingsComboBoxStyle}"
+                                                      AutomationProperties.Name="Theme selector"
+                                                      SelectionChanged="ThemeSelector_SelectionChanged">
+                                                <ComboBoxItem Content="Dark Orange"/>
+                                                <ComboBoxItem Content="Dark Blue"/>
+                                                <ComboBoxItem Content="Dark Cyan"/>
+                                                <ComboBoxItem Content="Dark Green"/>
+                                                <ComboBoxItem Content="Dark Pink"/>
+                                                <ComboBoxItem Content="Dark Purple"/>
+                                                <ComboBoxItem Content="Dark Yellow"/>
+                                                <ComboBoxItem Content="Dark Red"/>
+                                                <ComboBoxItem Content="Dark Mint"/>
+                                                <ComboBoxItem Content="Dark Sky"/>
+                                                <ComboBoxItem Content="Dark Lavender"/>
+                                                <ComboBoxItem Content="Dark Rose"/>
+                                                <ComboBoxItem Content="Dark Peach"/>
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <!-- Quick 1-Click Color Swatch Bar -->
+                                        <WrapPanel x:Name="ThemeSwatchesPanel" Margin="45,12,0,0"/>
                                     </StackPanel>
-                                    <ComboBox Grid.Column="1"
-                                              x:Name="ThemeSelector"
-                                              Width="168"
-                                              VerticalAlignment="Center"
-                                              Style="{StaticResource SettingsComboBoxStyle}"
-                                              AutomationProperties.Name="Theme selector"
-                                              SelectionChanged="ThemeSelector_SelectionChanged">
-                                        <ComboBoxItem Content="Dark Orange"/>
-                                        <ComboBoxItem Content="Dark Blue"/>
-                                        <ComboBoxItem Content="Dark Cyan"/>
-                                        <ComboBoxItem Content="Dark Green"/>
-                                        <ComboBoxItem Content="Dark Pink"/>
-                                        <ComboBoxItem Content="Dark Purple"/>
-                                        <ComboBoxItem Content="Dark Yellow"/>
-                                        <ComboBoxItem Content="Dark Red"/>
-                                        <ComboBoxItem Content="Dark Mint"/>
-                                        <ComboBoxItem Content="Dark Sky"/>
-                                        <ComboBoxItem Content="Dark Lavender"/>
-                                        <ComboBoxItem Content="Dark Rose"/>
-                                        <ComboBoxItem Content="Dark Peach"/>
-                                    </ComboBox>
-                                </Grid>
 
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                                    <Border Height="1" Background="#10FFFFFF"/>
 
-                                <!-- Language Row -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsLanguageTitle" Text="Language" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsLanguageDesc" Text="Select your preferred language" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ComboBox Grid.Column="1"
-                                              x:Name="LangSelector"
-                                              Width="168"
-                                              VerticalAlignment="Center"
-                                              AutomationProperties.Name="Language selector"
-                                              Style="{StaticResource SettingsComboBoxStyle}">
-                                        <ComboBoxItem IsSelected="True">English</ComboBoxItem>
-                                    </ComboBox>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="Behavior &amp; Content" Style="{StaticResource SettingsSectionHeadingStyle}"/>
-                        <Border Style="{StaticResource SettingsCardStyle}" Margin="0">
-                            <StackPanel>
-                                <!-- Auto-Update -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsAutoUpdateLabel" Text="Enable Auto-Update" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsAutoUpdateTitle" Visibility="Collapsed"/>
-                                        <TextBlock x:Name="SettingsAutoUpdateDesc" Text="Automatically check for new versions when the app starts" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="1"
-                                                  x:Name="AutoUpdateCheckBox"
+                                    <!-- Language Row -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Globe}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SettingsLanguageTitle" Text="Language" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="SettingsLanguageDesc" Text="Select your preferred language" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="2"
+                                                  x:Name="LangSelector"
+                                                  Width="156"
                                                   VerticalAlignment="Center"
-                                                  AutomationProperties.Name="Enable Auto-Update"
-                                                  Style="{StaticResource SettingsSwitchStyle}"
-                                                  Checked="AutoUpdateCheckBox_Changed"
-                                                  Unchecked="AutoUpdateCheckBox_Changed"/>
-                                </Grid>
+                                                  AutomationProperties.Name="Language selector"
+                                                  Style="{StaticResource SettingsComboBoxStyle}">
+                                            <ComboBoxItem IsSelected="True">English</ComboBoxItem>
+                                        </ComboBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
 
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                        <!-- ==================== SECTION 2: BEHAVIOR & CONTENT ==================== -->
+                        <StackPanel x:Name="SectionBehavior" Visibility="Collapsed">
+                            <TextBlock Text="UPDATES &amp; SYSTEM TRAY" Style="{StaticResource SettingsSectionHeadingStyle}"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <!-- Auto-Update -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.RefreshStroke}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SettingsAutoUpdateLabel" Text="Enable Auto-Update" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="SettingsAutoUpdateTitle" Visibility="Collapsed"/>
+                                            <TextBlock x:Name="SettingsAutoUpdateDesc" Text="Automatically check for new versions when the app starts" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="2"
+                                                      x:Name="AutoUpdateCheckBox"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.Name="Enable Auto-Update"
+                                                      Style="{StaticResource SettingsSwitchStyle}"
+                                                      Checked="AutoUpdateCheckBox_Changed"
+                                                      Unchecked="AutoUpdateCheckBox_Changed"/>
+                                    </Grid>
 
-                                <!-- Close to System Tray -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsCloseToTrayLabel" Text="Minimize to System Tray on Close" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsCloseToTrayDesc" Text="Keep HZ Lua Manager running in the system tray when closing the window" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="1"
-                                                  x:Name="CloseToTrayCheckBox"
-                                                  VerticalAlignment="Center"
-                                                  AutomationProperties.Name="Minimize to System Tray on Close"
-                                                  Style="{StaticResource SettingsSwitchStyle}"
-                                                  Checked="CloseToTrayCheckBox_Changed"
-                                                  Unchecked="CloseToTrayCheckBox_Changed"/>
-                                </Grid>
+                                    <Border Height="1" Background="#10FFFFFF"/>
 
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                                    <!-- Close to System Tray -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Tray}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SettingsCloseToTrayLabel" Text="Minimize to System Tray on Close" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="SettingsCloseToTrayDesc" Text="Keep HZ Lua Manager running in the system tray when closing the window" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="2"
+                                                      x:Name="CloseToTrayCheckBox"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.Name="Minimize to System Tray on Close"
+                                                      Style="{StaticResource SettingsSwitchStyle}"
+                                                      Checked="CloseToTrayCheckBox_Changed"
+                                                      Unchecked="CloseToTrayCheckBox_Changed"/>
+                                    </Grid>
 
-                                <!-- Tray Notifications -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsTrayNotificationLabel" Text="Chat Notifications in System Tray" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsTrayNotificationDesc" Text="Show desktop notifications when mentioned or replied to while in system tray" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="1"
-                                                  x:Name="TrayNotificationCheckBox"
-                                                  VerticalAlignment="Center"
-                                                  AutomationProperties.Name="Chat Notifications in System Tray"
-                                                  Style="{StaticResource SettingsSwitchStyle}"
-                                                  Checked="TrayNotificationCheckBox_Changed"
-                                                  Unchecked="TrayNotificationCheckBox_Changed"/>
-                                </Grid>
+                                    <Border Height="1" Background="#10FFFFFF"/>
 
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                                    <!-- Tray Notifications -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Bell}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SettingsTrayNotificationLabel" Text="Chat Notifications in System Tray" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="SettingsTrayNotificationDesc" Text="Show desktop notifications when mentioned or replied to while in system tray" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="2"
+                                                      x:Name="TrayNotificationCheckBox"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.Name="Chat Notifications in System Tray"
+                                                      Style="{StaticResource SettingsSwitchStyle}"
+                                                      Checked="TrayNotificationCheckBox_Changed"
+                                                      Unchecked="TrayNotificationCheckBox_Changed"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
 
+                            <TextBlock Text="CONTENT FILTERING" Style="{StaticResource SettingsSectionHeadingStyle}"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
                                 <!-- Allow 18+ Content -->
-                                <Grid Margin="0,13">
+                                <Grid Margin="0,15">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                        <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Shield}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                         <TextBlock x:Name="SettingsAllow18PlusLabel" Text="Allow Adult Content" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
                                         <TextBlock x:Name="SettingsAllow18PlusTitle" Visibility="Collapsed"/>
                                         <TextBlock x:Name="SettingsAllow18PlusDesc" Text="Show manifest files with nudity and sexual content" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <ToggleButton Grid.Column="1"
+                                    <ToggleButton Grid.Column="2"
                                                   x:Name="Allow18PlusCheckBox"
                                                   VerticalAlignment="Center"
                                                   AutomationProperties.Name="Allow Adult Content"
@@ -530,96 +692,108 @@
                                                   Checked="Allow18PlusCheckBox_Changed"
                                                   Unchecked="Allow18PlusCheckBox_Changed"/>
                                 </Grid>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
+                            </Border>
+                        </StackPanel>
 
-                    <!-- ==================== RIGHT COLUMN (Performance + Integrations & Support: 5 rows) ==================== -->
-                    <StackPanel Grid.Column="2">
-                        <TextBlock x:Name="SettingsPerformanceTitle" Text="System &amp; Performance" Style="{StaticResource SettingsSectionHeadingStyle}"/>
-                        <Border Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel>
-                                <!-- Hardware Acceleration -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsHardwareAccelLabel" Text="Hardware Acceleration" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsHardwareAccelDesc" Text="May improve performance but could increase GPU usage. Restart required." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="1"
-                                                  x:Name="HardwareAccelerationCheckBox"
-                                                  VerticalAlignment="Center"
-                                                  AutomationProperties.Name="Hardware Acceleration"
-                                                  Style="{StaticResource SettingsSwitchStyle}"/>
-                                </Grid>
-
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
-
-                                <!-- Cache -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock x:Name="SettingsCacheTitle" Text="Cache" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <Border Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
-                                                <TextBlock x:Name="CacheSizeText" Text="Calculating..." FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                            </Border>
+                        <!-- ==================== SECTION 3: SYSTEM & CACHE ==================== -->
+                        <StackPanel x:Name="SectionSystem" Visibility="Collapsed">
+                            <TextBlock x:Name="SettingsPerformanceTitle" Text="SYSTEM &amp; PERFORMANCE" Style="{StaticResource SettingsSectionHeadingStyle}"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <!-- Hardware Acceleration -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Cpu}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SettingsHardwareAccelLabel" Text="Hardware Acceleration" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="SettingsHardwareAccelDesc" Text="May improve performance but could increase GPU usage. Restart required." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="SettingsCacheDesc" Text="Only unused cache will be cleared. Active game data is preserved." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="1"
-                                            Height="34"
-                                            Padding="14,0"
-                                            Background="{DynamicResource ButtonBackgroundBrush}"
-                                            Foreground="{DynamicResource ForegroundBrush}"
-                                            BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                            BorderThickness="1"
-                                            FontWeight="SemiBold"
-                                            FontSize="12"
-                                            Click="ClearCacheButton_Click"
-                                            Cursor="Hand"
-                                            VerticalAlignment="Center"
-                                            Template="{StaticResource ModernButtonTemplate}"
-                                            Tag="{StaticResource Icon.Delete}">
-                                        <TextBlock x:Name="ClearCacheButtonText" Text="Clear Cache" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                    </Button>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
+                                        <ToggleButton Grid.Column="2"
+                                                      x:Name="HardwareAccelerationCheckBox"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.Name="Hardware Acceleration"
+                                                      Style="{StaticResource SettingsSwitchStyle}"/>
+                                    </Grid>
 
-                        <TextBlock Text="Integrations &amp; Support" Style="{StaticResource SettingsSectionHeadingStyle}"/>
-                        <Border Style="{StaticResource SettingsCardStyle}" Margin="0">
-                            <StackPanel>
+                                    <Border Height="1" Background="#10FFFFFF"/>
+
+                                    <!-- Cache -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Database}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock x:Name="SettingsCacheTitle" Text="Cache" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <Border Background="#13151C" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="CacheSizeText" Text="Calculating..." FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock x:Name="SettingsCacheDesc" Text="Only unused cache will be cleared. Active game data is preserved." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2"
+                                                Height="34"
+                                                Padding="14,0"
+                                                Background="#14161D"
+                                                Foreground="{DynamicResource ForegroundBrush}"
+                                                BorderBrush="#24FFFFFF"
+                                                BorderThickness="1"
+                                                FontWeight="SemiBold"
+                                                FontSize="12"
+                                                Click="ClearCacheButton_Click"
+                                                Cursor="Hand"
+                                                VerticalAlignment="Center"
+                                                Template="{StaticResource ModernButtonTemplate}"
+                                                Tag="{StaticResource IconGeometry.Trash}">
+                                            <TextBlock x:Name="ClearCacheButtonText" Text="Clear Cache" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- ==================== SECTION 4: INTEGRATIONS & SUPPORT ==================== -->
+                        <StackPanel x:Name="SectionIntegrations" Visibility="Collapsed">
+                            <TextBlock Text="STEAMTOOLS RUNTIME" Style="{StaticResource SettingsSectionHeadingStyle}"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
                                 <!-- Steamtools Integration -->
-                                <Grid Margin="0,13">
+                                <Grid Margin="0,15">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                        <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Tools}" Width="15" Height="15" Foreground="{DynamicResource AccentBrush}"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="SettingsSteamtoolsTitle" Text="Steamtools Status" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <Border Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
+                                            <Border Background="#13151C" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
                                                 <TextBlock x:Name="SteamtoolsStatusText" Text="Checking..." FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}"/>
                                             </Border>
                                         </StackPanel>
                                         <TextBlock Text="Manage the Steamtools runtime component used to apply game scripts." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
 
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button x:Name="SteamtoolsUpdateButton"
                                                 Height="34"
                                                 Padding="12,0"
                                                 Background="{DynamicResource AccentCtaBrush}"
                                                 Foreground="White"
-                                                BorderThickness="1"
-                                                BorderBrush="Transparent"
+                                                BorderThickness="0"
                                                 FontWeight="SemiBold"
                                                 FontSize="12"
                                                 Click="SteamtoolsUpdateButton_Click"
@@ -628,16 +802,16 @@
                                                 Visibility="Collapsed"
                                                 Margin="0,0,8,0"
                                                 Template="{StaticResource ModernButtonTemplate}"
-                                                Tag="{StaticResource Icon.Download}">
+                                                Tag="{StaticResource IconGeometry.Download}">
                                             <TextBlock x:Name="SteamtoolsUpdateButtonText" VerticalAlignment="Center" HorizontalAlignment="Center" Text="Update"/>
                                         </Button>
 
                                         <Button x:Name="SteamtoolsActionButton"
                                                 Height="34"
                                                 Padding="14,0"
-                                                Background="{DynamicResource ButtonBackgroundBrush}"
+                                                Background="#14161D"
                                                 Foreground="{DynamicResource ForegroundBrush}"
-                                                BorderBrush="{DynamicResource ButtonBorderBrush}"
+                                                BorderBrush="#24FFFFFF"
                                                 BorderThickness="1"
                                                 FontWeight="SemiBold"
                                                 FontSize="12"
@@ -645,79 +819,88 @@
                                                 Cursor="Hand"
                                                 VerticalAlignment="Center"
                                                 Template="{StaticResource ModernButtonTemplate}"
-                                                Tag="{StaticResource Icon.Plus}">
+                                                Tag="{StaticResource IconGeometry.PlusStroke}">
                                             <TextBlock x:Name="SteamtoolsActionButtonText" VerticalAlignment="Center" HorizontalAlignment="Center" Text="Install"/>
                                         </Button>
                                     </StackPanel>
                                 </Grid>
+                            </Border>
 
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
-
-                                <!-- Bug Report -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SettingsBugReportTitle" Text="Report a Bug" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock x:Name="SettingsBugReportDesc" Text="Send a bug report directly to the development team." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="1"
-                                            Height="34"
-                                            Padding="14,0"
-                                            Background="{DynamicResource ButtonBackgroundBrush}"
-                                            Foreground="{DynamicResource ForegroundBrush}"
-                                            BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                            BorderThickness="1"
-                                            FontWeight="SemiBold"
-                                            FontSize="12"
-                                            Click="ShowBugReportPopup_Click"
-                                            Cursor="Hand"
-                                            VerticalAlignment="Center"
-                                            Template="{StaticResource ModernButtonTemplate}"
-                                            Tag="{StaticResource Icon.Forward}">
-                                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="Report Bug"/>
-                                    </Button>
-                                </Grid>
-
-                                <Border Height="1" Background="{DynamicResource BorderBrush}"/>
-
-                                <!-- Changelog -->
-                                <Grid Margin="0,13">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="Release Notes &amp; Changelog" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                                        <TextBlock Text="View release notes, new features, and fixes across all versions." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="1"
-                                            Height="34"
-                                            Padding="14,0"
-                                            Background="{DynamicResource ButtonBackgroundBrush}"
-                                            Foreground="{DynamicResource ForegroundBrush}"
-                                            BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                            BorderThickness="1"
-                                            FontWeight="SemiBold"
-                                            FontSize="12"
-                                            Click="ViewChangelogButton_Click"
-                                            Cursor="Hand"
-                                            VerticalAlignment="Center"
-                                            Template="{StaticResource ModernButtonTemplate}">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="View Changelog" VerticalAlignment="Center"/>
+                            <TextBlock Text="SUPPORT &amp; RELEASE NOTES" Style="{StaticResource SettingsSectionHeadingStyle}"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <!-- Bug Report -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Bug}" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SettingsBugReportTitle" Text="Report a Bug" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock x:Name="SettingsBugReportDesc" Text="Send a bug report directly to the development team." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                    </Button>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
+                                        <Button Grid.Column="2"
+                                                Height="34"
+                                                Padding="14,0"
+                                                Background="#14161D"
+                                                Foreground="{DynamicResource ForegroundBrush}"
+                                                BorderBrush="#24FFFFFF"
+                                                BorderThickness="1"
+                                                FontWeight="SemiBold"
+                                                FontSize="12"
+                                                Click="ShowBugReportPopup_Click"
+                                                Cursor="Hand"
+                                                VerticalAlignment="Center"
+                                                Template="{StaticResource ModernButtonTemplate}"
+                                                Tag="{StaticResource IconGeometry.ChevronRight}">
+                                            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="Report Bug"/>
+                                        </Button>
+                                    </Grid>
+
+                                    <Border Height="1" Background="#10FFFFFF"/>
+
+                                    <!-- Changelog -->
+                                    <Grid Margin="0,15">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource RowIconBadgeStyle}">
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.FileText}" Width="15" Height="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="Release Notes &amp; Changelog" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                            <TextBlock Text="View release notes, new features, and fixes across all versions." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2"
+                                                Height="34"
+                                                Padding="14,0"
+                                                Background="#14161D"
+                                                Foreground="{DynamicResource ForegroundBrush}"
+                                                BorderBrush="#24FFFFFF"
+                                                BorderThickness="1"
+                                                FontWeight="SemiBold"
+                                                FontSize="12"
+                                                Click="ViewChangelogButton_Click"
+                                                Cursor="Hand"
+                                                VerticalAlignment="Center"
+                                                Template="{StaticResource ModernButtonTemplate}"
+                                                Tag="{StaticResource IconGeometry.FileText}">
+                                            <TextBlock Text="View Changelog" VerticalAlignment="Center"/>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
-                </Grid>
-            </ScrollViewer>
-        </DockPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
 
             <!-- Steamtools Operation Progress Overlay (Inline Fallback) -->
             <Grid x:Name="SteamtoolsOverlayGrid" Background="#CC07080C" Visibility="Collapsed" Panel.ZIndex="100">
@@ -796,8 +979,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="6" Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Margin="0,0,12,0">
-                                    <TextBlock Text="&#xEBE8;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                    <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Bug}" Width="15" Height="15" Foreground="{DynamicResource AccentBrush}"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Text="Report a Bug" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
@@ -806,8 +989,8 @@
                                 <Button Grid.Column="2"
                                         Width="34" Height="34"
                                         Padding="0"
-                                        Background="{DynamicResource CardBackgroundBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
+                                        Background="#111319"
+                                        BorderBrush="#20FFFFFF"
                                         BorderThickness="1"
                                         Foreground="{DynamicResource MutedForegroundBrush}"
                                         Cursor="Hand"
@@ -815,7 +998,7 @@
                                         AutomationProperties.Name="Close bug report dialog"
                                         Click="CancelBugReportButton_Click"
                                         Template="{StaticResource ModernButtonTemplate}">
-                                    <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.WindowClose}" Width="13" Height="13" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                 </Button>
                             </Grid>
                         </Border>
@@ -926,8 +1109,8 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
 
-                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="6" Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Margin="0,0,12,0">
-                                    <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="8" Background="{DynamicResource SelectedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                    <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.FileText}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}"/>
                                 </Border>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -943,8 +1126,8 @@
                                 <Button Grid.Column="2"
                                         Width="34" Height="34"
                                         Padding="0"
-                                        Background="{DynamicResource CardBackgroundBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
+                                        Background="#111319"
+                                        BorderBrush="#20FFFFFF"
                                         BorderThickness="1"
                                         Foreground="{DynamicResource MutedForegroundBrush}"
                                         Cursor="Hand"
@@ -952,7 +1135,7 @@
                                         AutomationProperties.Name="Close changelog modal"
                                         Click="CloseChangelogModal_Click"
                                         Template="{StaticResource ModernButtonTemplate}">
-                                    <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.WindowClose}" Width="13" Height="13" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                 </Button>
                             </Grid>
                         </Border>
@@ -965,14 +1148,14 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
 
-                                <Border Grid.Column="0" Background="{DynamicResource InputBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Height="36" Padding="11,0">
+                                <Border Grid.Column="0" Background="{DynamicResource InputBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Height="36" Padding="11,0">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                        <ContentControl Grid.Column="0" Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Search}" Width="13" Height="13" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
                                         <TextBox Grid.Column="1"
                                                  x:Name="ChangelogSearchTextBox"
                                                  Background="Transparent"
@@ -1004,29 +1187,11 @@
                                                 Click="ClearChangelogSearchButton_Click"
                                                 Template="{StaticResource ModernButtonTemplate}"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.WindowClose}" Width="11" Height="11" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         </Button>
                                     </Grid>
                                 </Border>
 
-                                <Button Grid.Column="1"
-                                        Height="36"
-                                        Padding="14,0"
-                                        Margin="10,0,0,0"
-                                        Background="{DynamicResource ButtonBackgroundBrush}"
-                                        Foreground="{DynamicResource ForegroundBrush}"
-                                        BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                        BorderThickness="1"
-                                        FontWeight="SemiBold"
-                                        FontSize="12"
-                                        Click="OpenGitHubReleases_Click"
-                                        Cursor="Hand"
-                                        Template="{StaticResource ModernButtonTemplate}">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="GitHub Releases" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
                             </Grid>
                         </Border>
 
@@ -1042,7 +1207,7 @@
                         <Border Grid.Row="3" Padding="22,12" Background="{DynamicResource HeaderBackgroundBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="0,0,8,8">
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                    <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Info}" Width="13" Height="13" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="ChangelogVersionCountText" Text="Full version history from v1.0.6 to v3.2.3" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
                                 </StackPanel>
 

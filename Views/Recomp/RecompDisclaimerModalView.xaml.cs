@@ -22,6 +22,7 @@ namespace SteamPluginManager.Views.Recomp
             _onAccepted = onAccepted ?? throw new ArgumentNullException(nameof(onAccepted));
             _onDeclined = onDeclined ?? throw new ArgumentNullException(nameof(onDeclined));
 
+            RecompCardBehavior.EnsureSharedResourcesLoaded();
             InitializeComponent();
 
             _countdownTimer = new DispatcherTimer

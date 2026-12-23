@@ -260,7 +260,7 @@
                             <!-- Big Game Title -->
                             <TextBlock x:Name="GameTitleText"
                                        Text="Game Title"
-                                       FontSize="36"
+                                       FontSize="34"
                                        FontWeight="ExtraBold"
                                        Foreground="White"
                                        TextWrapping="Wrap"
@@ -285,6 +285,21 @@
                                         Click="PlayButton_Click"
                                         ToolTip="Launch game immediately via Steam">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path x:Name="PlayButtonSpinner"
+                                              Width="15" Height="15"
+                                              Margin="0,0,10,0"
+                                              VerticalAlignment="Center"
+                                              Visibility="Collapsed"
+                                              Stroke="{Binding Foreground, ElementName=PlayButtonText}"
+                                              StrokeThickness="2.4"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              Data="M 7.5,1.5 A 6,6 0 1 1 2.3,10.5"
+                                              RenderTransformOrigin="0.5,0.5">
+                                            <Path.RenderTransform>
+                                                <RotateTransform x:Name="PlayButtonSpinnerRotate" Angle="0"/>
+                                            </Path.RenderTransform>
+                                        </Path>
                                         <TextBlock x:Name="PlayButtonIcon" Text="▶" FontSize="17" Foreground="#0B1017" Margin="0,0,10,0" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="PlayButtonText" Text="Play" FontSize="16" FontWeight="ExtraBold" Foreground="#0B1017" VerticalAlignment="Center"/>
                                     </StackPanel>
@@ -476,10 +491,10 @@
                                         Style="{StaticResource LauncherQuickActionButton}"
                                         Margin="0,0,8,10"
                                         Click="RemoveFromLibrary_Click"
-                                        ToolTip="Remove Lua unlocker script and manifest from library">
+                                        ToolTip="Remove this game from your Steam library">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#EF4444" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="Remove Lua" Foreground="#EF4444" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Remove from Library" Foreground="#EF4444" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
                             </WrapPanel>

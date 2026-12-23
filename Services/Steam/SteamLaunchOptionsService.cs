@@ -57,16 +57,73 @@ namespace SteamPluginManager.Services.Steam
             get
             {
                 string? steamPath = SteamHelper.GetSteamPath();
-                return string.IsNullOrWhiteSpace(steamPath)
-                    ? null
-                    : Path.Combine(steamPath, "appcache", "appinfo.vdf");
+                if (string.IsNullOrWhiteSpace(steamPath))
+                    return null;
+
+                string monolithic = Path.Combine(steamPath, "appcache", "appinfo.vdf");
+                if (File.Exists(monolithic))
+                    return monolithic;
+
+                string shardDir = Path.Combine(steamPath, "appcache", "appinfo");
+                return Directory.Exists(shardDir) ? shardDir : monolithic;
             }
+        }
+
+        public string? ResolveAppInfoPath(int appId)
+        {
+            string? steamPath = SteamHelper.GetSteamPath();
+            if (string.IsNullOrWhiteSpace(steamPath))
+                return null;
+
+            string monolithic = Path.Combine(steamPath, "appcache", "appinfo.vdf");
+            if (File.Exists(monolithic))
+                return monolithic;
+
+            if (appId > 0)
+            {
+                byte shard = SteamAppInfoCache.GetShardIndex(appId);
+                string shardPath = Path.Combine(steamPath, "appcache", "appinfo", $"appinfo_{shard:x2}.vdf");
+                if (File.Exists(shardPath))
+                    return shardPath;
+            }
+
+            return null;
         }
 
         public bool IsModified(int appId) => _store.Get(appId) != null;
 
         public IReadOnlyList<SteamLaunchOption>? GetStagedDesired(int appId) =>
             _store.Get(appId)?.Desired;
+
+        /// <summary>
+        /// Reads configured Custom Launch options (staged desired options first, else appinfo.vdf / sharded v42 cache)
+        /// without closing Steam or modifying launch records.
+        /// </summary>
+        public IReadOnlyList<SteamLaunchOption>? GetEffectiveLaunchOptions(int appId)
+        {
+            if (appId <= 0)
+                return null;
+
+            var staged = GetStagedDesired(appId);
+            if (staged != null && staged.Count > 0)
+                return staged;
+
+            try
+            {
+                string? path = ResolveAppInfoPath(appId);
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                    return null;
+
+                using var cache = new SteamAppInfoCache(path);
+                var result = cache.ReadApplication(appId);
+                var body = result?.Root.FindObject("appinfo");
+                return body != null ? ReadOptions(body) : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         public int GetLegacyConfigurationCount() => ReadLegacyConfigurations().Count;
 
@@ -90,66 +147,67 @@ namespace SteamPluginManager.Services.Steam
 
             var edits = new Dictionary<int, IReadOnlyList<SteamLaunchOption>>();
             var skipped = new List<int>();
-            string path;
             try
             {
-                path = GetAppInfoPathOrThrow();
-                using var cache = new SteamAppInfoCache(path);
-                foreach (var (appId, config) in legacy)
+                foreach (var group in legacy.GroupBy(pair => GetAppInfoPathOrThrow(pair.Key), StringComparer.OrdinalIgnoreCase))
                 {
-                    if (string.IsNullOrWhiteSpace(config.ExecutablePath) || !File.Exists(config.ExecutablePath))
+                    using var cache = new SteamAppInfoCache(group.Key);
+                    foreach (var (appId, config) in group)
                     {
-                        skipped.Add(appId);
-                        continue;
-                    }
-
-                    var app = cache.ReadApplication(appId);
-                    var body = app?.Root.FindObject("appinfo");
-                    if (app is null || body is null)
-                    {
-                        skipped.Add(appId);
-                        continue;
-                    }
-
-                    var original = ReadOptions(body);
-                    string executable = config.ExecutablePath;
-                    string arguments = config.Arguments ?? string.Empty;
-                    string? installPath = SteamHelper.GetGameInstallationPath(appId, null);
-                    if (!string.IsNullOrWhiteSpace(installPath) && Directory.Exists(installPath))
-                    {
-                        string relative = !string.IsNullOrWhiteSpace(config.RelativePath)
-                            ? config.RelativePath
-                            : Path.GetRelativePath(installPath, config.ExecutablePath);
-                        string resolved = Path.GetFullPath(Path.Combine(installPath, relative));
-                        if (File.Exists(resolved))
+                        if (string.IsNullOrWhiteSpace(config.ExecutablePath) || !File.Exists(config.ExecutablePath))
                         {
-                            executable = relative;
+                            skipped.Add(appId);
+                            continue;
                         }
-                    }
 
-                    string extension = Path.GetExtension(config.ExecutablePath);
-                    if (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
-                        || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string batchPath = Path.GetFullPath(config.ExecutablePath);
-                        executable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-                        string batchArguments = string.IsNullOrWhiteSpace(arguments) ? string.Empty : $" {arguments}";
-                        arguments = $"/D /S /C \"\"{batchPath}\"{batchArguments}\"";
-                    }
-
-                    var desired = new List<SteamLaunchOption>
-                    {
-                        new()
+                        var app = cache.ReadApplication(appId);
+                        var body = app?.Root.FindObject("appinfo");
+                        if (app is null || body is null)
                         {
-                            Index = "0",
-                            Executable = executable,
-                            Arguments = arguments,
-                            WorkingDirectory = string.Empty,
-                            Type = "default"
+                            skipped.Add(appId);
+                            continue;
                         }
-                    };
-                    _store.Save(appId, app.Value.ChangeNumber, original, desired);
-                    edits[appId] = desired;
+
+                        var original = ReadOptions(body);
+                        string executable = config.ExecutablePath;
+                        string arguments = config.Arguments ?? string.Empty;
+                        string? installPath = SteamHelper.GetGameInstallationPath(appId, null);
+                        if (!string.IsNullOrWhiteSpace(installPath) && Directory.Exists(installPath))
+                        {
+                            string relative = !string.IsNullOrWhiteSpace(config.RelativePath)
+                                ? config.RelativePath
+                                : Path.GetRelativePath(installPath, config.ExecutablePath);
+                            string resolved = Path.GetFullPath(Path.Combine(installPath, relative));
+                            if (File.Exists(resolved))
+                            {
+                                executable = relative;
+                            }
+                        }
+
+                        string extension = Path.GetExtension(config.ExecutablePath);
+                        if (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
+                            || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string batchPath = Path.GetFullPath(config.ExecutablePath);
+                            executable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                            string batchArguments = string.IsNullOrWhiteSpace(arguments) ? string.Empty : $" {arguments}";
+                            arguments = $"/D /S /C \"\"{batchPath}\"{batchArguments}\"";
+                        }
+
+                        var desired = new List<SteamLaunchOption>
+                        {
+                            new()
+                            {
+                                Index = "0",
+                                Executable = executable,
+                                Arguments = arguments,
+                                WorkingDirectory = string.Empty,
+                                Type = "default"
+                            }
+                        };
+                        _store.Save(appId, app.Value.ChangeNumber, original, desired);
+                        edits[appId] = desired;
+                    }
                 }
             }
             catch (Exception ex)
@@ -181,7 +239,7 @@ namespace SteamPluginManager.Services.Steam
             if (appId <= 0)
                 throw new ArgumentOutOfRangeException(nameof(appId));
 
-            string path = GetAppInfoPathOrThrow();
+            string path = GetAppInfoPathOrThrow(appId);
             using var cache = new SteamAppInfoCache(path);
             var result = cache.ReadApplication(appId);
             if (result is null)
@@ -225,7 +283,7 @@ namespace SteamPluginManager.Services.Steam
             return result;
         }
 
-        public SteamLaunchApplyResult Restore(int appId)
+        public SteamLaunchApplyResult Restore(int appId, bool restartSteam = true)
         {
             var modification = _store.Get(appId);
             if (modification == null)
@@ -234,7 +292,7 @@ namespace SteamPluginManager.Services.Steam
             var result = Apply(new Dictionary<int, IReadOnlyList<SteamLaunchOption>>
             {
                 [appId] = modification.Original
-            });
+            }, restartSteam: restartSteam);
             if (result.Success)
                 _store.Remove(appId);
             return result;
@@ -256,23 +314,28 @@ namespace SteamPluginManager.Services.Steam
             if (_store.IsEmpty)
                 return Array.Empty<int>();
 
-            string path = GetAppInfoPathOrThrow();
-            using var cache = new SteamAppInfoCache(path);
             var drifted = new List<int>();
-            foreach (var modification in _store.All)
+            foreach (var group in _store.All.GroupBy(mod => ResolveAppInfoPath(mod.AppId), StringComparer.OrdinalIgnoreCase))
             {
-                var result = cache.ReadApplication(modification.AppId);
-                if (result is null)
+                if (string.IsNullOrWhiteSpace(group.Key) || !File.Exists(group.Key))
                     continue;
 
-                var body = result.Value.Root.FindObject("appinfo");
-                if (body == null)
-                    continue;
+                using var cache = new SteamAppInfoCache(group.Key);
+                foreach (var modification in group)
+                {
+                    var result = cache.ReadApplication(modification.AppId);
+                    if (result is null)
+                        continue;
 
-                List<SteamLaunchOption> current = ReadOptions(body);
-                _store.Rebase(modification.AppId, result.Value.ChangeNumber, current);
-                if (LaunchModStore.Differs(current, modification.Desired))
-                    drifted.Add(modification.AppId);
+                    var body = result.Value.Root.FindObject("appinfo");
+                    if (body == null)
+                        continue;
+
+                    List<SteamLaunchOption> current = ReadOptions(body);
+                    _store.Rebase(modification.AppId, result.Value.ChangeNumber, current);
+                    if (LaunchModStore.Differs(current, modification.Desired))
+                        drifted.Add(modification.AppId);
+                }
             }
             return drifted;
         }
@@ -285,10 +348,19 @@ namespace SteamPluginManager.Services.Steam
             if (edits.Count == 0)
                 return new SteamLaunchApplyResult(true);
 
-            string path;
+            var groupedEdits = new Dictionary<string, Dictionary<int, IReadOnlyList<SteamLaunchOption>>>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                path = GetAppInfoPathOrThrow();
+                foreach (var (appId, options) in edits)
+                {
+                    string targetPath = GetAppInfoPathOrThrow(appId);
+                    if (!groupedEdits.TryGetValue(targetPath, out var bucket))
+                    {
+                        bucket = new Dictionary<int, IReadOnlyList<SteamLaunchOption>>();
+                        groupedEdits[targetPath] = bucket;
+                    }
+                    bucket[appId] = options;
+                }
             }
             catch (Exception ex)
             {
@@ -315,34 +387,46 @@ namespace SteamPluginManager.Services.Steam
 
             onProgress?.Invoke(new SteamLaunchProgress(2, false, "Applying custom launch", "Writing the configured launch options to Steam's appinfo cache."));
 
-            string temporaryPath = path + ".sgr.tmp";
+            var tempFiles = new List<string>();
             string? error = null;
             string? restartWarning = null;
             bool wroteFile = false;
             try
             {
-                SaveBackup(path);
-                var replacements = new Dictionary<int, KeyValueObject>();
-                using (var cache = new SteamAppInfoCache(path))
+                int totalReplaced = 0;
+                foreach (var (path, fileEdits) in groupedEdits)
                 {
-                    foreach (var (appId, options) in edits)
+                    SaveBackup(path);
+                    string temporaryPath = path + ".sgr.tmp";
+                    tempFiles.Add(temporaryPath);
+
+                    var replacements = new Dictionary<int, KeyValueObject>();
+                    using (var cache = new SteamAppInfoCache(path))
                     {
-                        var application = cache.ReadApplication(appId);
-                        var body = application?.Root.FindObject("appinfo");
-                        if (application is null || body is null)
+                        foreach (var (appId, options) in fileEdits)
+                        {
+                            var application = cache.ReadApplication(appId);
+                            var body = application?.Root.FindObject("appinfo");
+                            if (application is null || body is null)
+                                continue;
+
+                            WriteOptions(body, options.Select(option => option.Copy()).ToList());
+                            replacements.Add(appId, application.Value.Root);
+                        }
+
+                        if (replacements.Count == 0)
                             continue;
 
-                        WriteOptions(body, options.Select(option => option.Copy()).ToList());
-                        replacements.Add(appId, application.Value.Root);
+                        cache.WriteCopy(temporaryPath, replacements);
                     }
 
-                    if (replacements.Count == 0)
-                        throw new InvalidDataException("None of the selected games were found in Steam's appinfo cache.");
-
-                    cache.WriteCopy(temporaryPath, replacements);
+                    File.Move(temporaryPath, path, overwrite: true);
+                    totalReplaced += replacements.Count;
                 }
 
-                File.Move(temporaryPath, path, overwrite: true);
+                if (totalReplaced == 0)
+                    throw new InvalidDataException("None of the selected games were found in Steam's appinfo cache.");
+
                 wroteFile = true;
                 onProgress?.Invoke(new SteamLaunchProgress(2, true, "Custom launch saved", "Steam's appinfo cache now contains the configured launch options."));
             }
@@ -352,14 +436,17 @@ namespace SteamPluginManager.Services.Steam
             }
             finally
             {
-                try
+                foreach (string temporaryPath in tempFiles)
                 {
-                    if (File.Exists(temporaryPath))
-                        File.Delete(temporaryPath);
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log($"[SteamLaunchOptionsService] Could not remove temporary cache file: {ex.Message}");
+                    try
+                    {
+                        if (File.Exists(temporaryPath))
+                            File.Delete(temporaryPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"[SteamLaunchOptionsService] Could not remove temporary cache file: {ex.Message}");
+                    }
                 }
 
                 if (steamWasRunning && restartSteam)
@@ -400,9 +487,9 @@ namespace SteamPluginManager.Services.Steam
             return new SteamLaunchApplyResult(true, SteamWasRunning: steamWasRunning, RestartWarning: restartWarning);
         }
 
-        private string GetAppInfoPathOrThrow()
+        private string GetAppInfoPathOrThrow(int appId)
         {
-            string? path = AppInfoPath;
+            string? path = ResolveAppInfoPath(appId);
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
                 throw new FileNotFoundException("Steam's appinfo.vdf cache was not found. Open Steam and try again.", path);
             return path;
@@ -588,9 +675,12 @@ namespace SteamPluginManager.Services.Steam
                     return;
                 }
 
-                string backupDirectory = Path.Combine(Path.GetDirectoryName(path)!, "sgr-launch-backup");
+                string? steamPath = SteamHelper.GetSteamPath();
+                string backupDirectory = !string.IsNullOrWhiteSpace(steamPath)
+                    ? Path.Combine(steamPath, "appcache", "sgr-launch-backup")
+                    : Path.Combine(Path.GetDirectoryName(path)!, "sgr-launch-backup");
                 Directory.CreateDirectory(backupDirectory);
-                string backup = Path.Combine(backupDirectory, "appinfo.vdf");
+                string backup = Path.Combine(backupDirectory, Path.GetFileName(path));
                 File.Copy(path, backup, overwrite: true);
             }
             catch (Exception ex)

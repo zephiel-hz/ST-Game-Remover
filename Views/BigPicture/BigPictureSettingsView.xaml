@@ -1,0 +1,301 @@
+<UserControl x:Class="SteamPluginManager.Views.BigPicture.BigPictureSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
+             FontFamily="{StaticResource AppFontFamily}"
+             Foreground="#FFFFFF"
+             Background="Transparent">
+    <UserControl.Resources>
+        <Style x:Key="BpCategoryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="52"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FontSize" Value="14.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#CBD5E1"/>
+            <Setter Property="Background" Value="#0D0F14"/>
+            <Setter Property="BorderBrush" Value="#1EFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#181C24"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#44FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Selected">
+                                <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#88FFFFFF"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BpSettingsPillButton" TargetType="Button">
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="Background" Value="#1A1D24"/>
+            <Setter Property="BorderBrush" Value="#2EFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="21" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#262B36"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BpToggleRowButtonStyle" TargetType="Button">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="#F20D0F14"/>
+            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="20,16"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="14"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#181C24"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#44FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid MaxWidth="1280" Margin="56,30">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="264"/>
+            <ColumnDefinition Width="36"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Navigation Rail -->
+        <StackPanel Grid.Column="0">
+            <TextBlock Text="Settings" FontSize="34" FontWeight="ExtraBold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+            <TextBlock Text="Console preferences &amp; system tools" FontSize="13.5" Foreground="#A1A9B8" Margin="0,0,0,26"/>
+
+            <Button x:Name="CatAppearanceButton" Content="Appearance" Tag="Selected" Style="{StaticResource BpCategoryButtonStyle}" Click="CategoryButton_Click"/>
+            <Button x:Name="CatGeneralButton" Content="General" Style="{StaticResource BpCategoryButtonStyle}" Click="CategoryButton_Click"/>
+            <Button x:Name="CatSystemButton" Content="Storage &amp; Steamtools" Style="{StaticResource BpCategoryButtonStyle}" Click="CategoryButton_Click"/>
+            <Button x:Name="CatAboutButton" Content="About &amp; Changelog" Style="{StaticResource BpCategoryButtonStyle}" Click="CategoryButton_Click"/>
+        </StackPanel>
+
+        <!-- Right Scrollable Settings Surface -->
+        <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,4,6,18">
+                <!-- PANEL 1: APPEARANCE -->
+                <StackPanel x:Name="AppearancePanel" Visibility="Visible">
+                    <TextBlock Text="Accent Theme" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                    <TextBlock Text="Changes apply across both desktop and Big Picture Mode immediately." FontSize="13.5" Foreground="#A1A9B8" Margin="0,0,0,18"/>
+
+                    <WrapPanel x:Name="ThemeSwatchesWrap" Orientation="Horizontal" Margin="0,0,0,24"/>
+
+                    <Border Background="#F20D0F14" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="14" Padding="20,16">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Interface Language" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Default display locale for menus and library details." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Border Background="#1B1F28" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="10" Padding="14,7" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock Text="English" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL 2: GENERAL -->
+                <StackPanel x:Name="GeneralPanel" Visibility="Collapsed">
+                    <TextBlock Text="Application Behavior" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                    <TextBlock Text="Select any row to toggle its setting." FontSize="13.5" Foreground="#A1A9B8" Margin="0,0,0,18"/>
+
+                    <Button x:Name="RowAutoUpdate" Style="{StaticResource BpToggleRowButtonStyle}" Click="ToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,120,0">
+                                <TextBlock Text="Automatic Updates" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Automatically check for new releases when starting the app." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Border x:Name="PillAutoUpdate" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Background="#1E10B981" BorderBrush="#5510B981" BorderThickness="1">
+                                <TextBlock x:Name="ValAutoUpdate" Text="ON" FontSize="12" FontWeight="ExtraBold" Foreground="#34D399"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowCloseToTray" Style="{StaticResource BpToggleRowButtonStyle}" Click="ToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,120,0">
+                                <TextBlock Text="Minimize to System Tray on Close" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Keep background services running when the desktop window is closed." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Border x:Name="PillCloseToTray" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Background="#1E10B981" BorderBrush="#5510B981" BorderThickness="1">
+                                <TextBlock x:Name="ValCloseToTray" Text="ON" FontSize="12" FontWeight="ExtraBold" Foreground="#34D399"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowTrayNotifications" Style="{StaticResource BpToggleRowButtonStyle}" Click="ToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,120,0">
+                                <TextBlock Text="Tray Chat Notifications" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Show desktop toast alerts for mentions while minimized." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Border x:Name="PillTrayNotifications" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Background="#1E10B981" BorderBrush="#5510B981" BorderThickness="1">
+                                <TextBlock x:Name="ValTrayNotifications" Text="ON" FontSize="12" FontWeight="ExtraBold" Foreground="#34D399"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowAllow18Plus" Style="{StaticResource BpToggleRowButtonStyle}" Click="ToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,120,0">
+                                <TextBlock Text="Show 18+ Adult Content" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Include adult-rated titles in Manifest views and Big Picture catalog." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Border x:Name="PillAllow18Plus" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Background="#1AFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
+                                <TextBlock x:Name="ValAllow18Plus" Text="OFF" FontSize="12" FontWeight="ExtraBold" Foreground="#94A3B8"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowHardwareAccel" Style="{StaticResource BpToggleRowButtonStyle}" Click="ToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,120,0">
+                                <TextBlock Text="GPU Hardware Acceleration" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Recommended for smooth Big Picture animations. Restart to apply change." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Border x:Name="PillHardwareAccel" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Background="#1E10B981" BorderBrush="#5510B981" BorderThickness="1">
+                                <TextBlock x:Name="ValHardwareAccel" Text="ON" FontSize="12" FontWeight="ExtraBold" Foreground="#34D399"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- PANEL 3: STORAGE & STEAMTOOLS -->
+                <StackPanel x:Name="SystemPanel" Visibility="Collapsed">
+                    <TextBlock Text="Cache &amp; System Tools" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                    <TextBlock Text="Manage local game metadata cache and OpenSteamTools integration inline." FontSize="13.5" Foreground="#A1A9B8" Margin="0,0,0,18"/>
+
+                    <!-- Cache Card -->
+                    <Border Background="#F20D0F14" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="16" Padding="22,18" Margin="0,0,0,16">
+                        <Grid>
+                            <StackPanel Margin="0,0,180,0">
+                                <TextBlock Text="Local Cache Storage" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock x:Name="CacheSizeText" Text="Calculating..." FontSize="13" Foreground="#A1A9B8" Margin="0,4,0,0"/>
+                            </StackPanel>
+                            <Button x:Name="ClearCacheButton" Content="Clear Expired Cache" Style="{StaticResource BpSettingsPillButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ClearCacheButton_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Steamtools Card with Inline Progress -->
+                    <Border Background="#F20D0F14" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="16" Padding="22,18">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel Margin="0,0,260,0">
+                                    <TextBlock Text="OpenSteamTools Integration" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                    <TextBlock x:Name="SteamtoolsStatusText" Text="Checking status..." FontSize="13" Foreground="#A1A9B8" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button x:Name="SteamtoolsUpdateButton"
+                                            Content="Update"
+                                            Style="{StaticResource BpSettingsPillButton}"
+                                            Background="{DynamicResource AccentCtaBrush}"
+                                            BorderBrush="Transparent"
+                                            Margin="0,0,10,0"
+                                            Visibility="Collapsed"
+                                            Click="SteamtoolsUpdateButton_Click"/>
+                                    <Button x:Name="SteamtoolsActionButton"
+                                            Content="Install"
+                                            Style="{StaticResource BpSettingsPillButton}"
+                                            Click="SteamtoolsActionButton_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="SteamtoolsInlineProgressPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                                <TextBlock x:Name="SteamtoolsInlineStatusText" Text="Preparing..." FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" Margin="0,0,0,8"/>
+                                <ProgressBar x:Name="SteamtoolsInlineProgressBar" IsIndeterminate="True" Height="6" Background="#24FFFFFF" Foreground="{DynamicResource AccentCtaBrush}" BorderThickness="0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL 4: ABOUT & CHANGELOG -->
+                <StackPanel x:Name="AboutPanel" Visibility="Collapsed">
+                    <Border Background="#F20D0F14" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="16" Padding="22,18" Margin="0,0,0,16">
+                        <Grid>
+                            <StackPanel Margin="0,0,200,0">
+                                <TextBlock Text="HZ Lua Manager" FontSize="22" FontWeight="ExtraBold" Foreground="#FFFFFF"/>
+                                <TextBlock x:Name="AppVersionText" Text="Version 3.2.3" FontSize="13.5" Foreground="#A1A9B8" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Background="#F20D0F14" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="16" Padding="22,18">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <TextBlock Text="Release Changelog" FontSize="17" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                <Grid Width="260" HorizontalAlignment="Right">
+                                    <TextBox x:Name="ChangelogSearchBox"
+                                             Height="38"
+                                             Background="#12151C"
+                                             Foreground="#FFFFFF"
+                                             BorderBrush="#26FFFFFF"
+                                             BorderThickness="1"
+                                             Padding="12,0"
+                                             VerticalContentAlignment="Center"
+                                             FontSize="13"
+                                             CaretBrush="{DynamicResource AccentBrush}"
+                                             TextChanged="ChangelogSearchBox_TextChanged"/>
+                                    <TextBlock x:Name="ChangelogSearchPlaceholder" Text="Filter changelog..." Foreground="#64748B" FontSize="12.5" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Grid>
+                            <TextBlock x:Name="ChangelogTextBlock" Text="Loading changelog..." FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" LineHeight="20"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

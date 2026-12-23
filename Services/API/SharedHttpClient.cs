@@ -54,12 +54,16 @@ namespace SteamPluginManager
         public static HttpClient StorageInstance => _storageInstance.Value;
 
         /// <summary>
-        /// Shared throttle for thumbnail downloads across all views (max 4 concurrent requests).
+        /// Shared throttle for thumbnail downloads across all views (max 6 concurrent requests).
         /// </summary>
-        public static SemaphoreSlim ThumbnailThrottle { get; } = new SemaphoreSlim(4, 4);
+        public static SemaphoreSlim ThumbnailThrottle { get; } = new SemaphoreSlim(6, 6);
 
         private static readonly System.Collections.Generic.Dictionary<string, Task<bool>> _inFlightThumbnailTasks = new(StringComparer.OrdinalIgnoreCase);
         private static readonly object _thumbnailLock = new();
+        private static readonly ConcurrentDictionary<int, byte> _missingLogoAppIds = new();
+        private static readonly ConcurrentDictionary<int, byte> _missingPortraitAppIds = new();
+        private static readonly ConcurrentDictionary<int, Task<string?>> _inFlightHeroTasks = new();
+        private static readonly ConcurrentDictionary<int, Task<string?>> _inFlightLogoTasks = new();
 
         /// <summary>
         /// Executes a thumbnail fetch action under the shared 4-worker throttle.
@@ -177,6 +181,9 @@ namespace SteamPluginManager
             if (!string.IsNullOrEmpty(existingUri))
                 return existingUri;
 
+            if (_missingPortraitAppIds.ContainsKey(appId))
+                return null;
+
             string cacheFileName = $"{appId}_portrait.jpg";
             string cachedPath = Path.Combine(cacheFolder, cacheFileName);
 
@@ -184,15 +191,18 @@ namespace SteamPluginManager
             {
                 if (!string.IsNullOrEmpty(TryGetCachedPortraitUri(appId, cacheFolder)))
                     return true;
+                if (_missingPortraitAppIds.ContainsKey(appId))
+                    return false;
 
                 string[] portraitUrls =
                 {
-                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900_2x.jpg",
-                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900_2x.jpg",
+                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900.jpg",
                     $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
-                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_capsule.jpg"
+                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_capsule.jpg",
+                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900_2x.jpg"
                 };
 
+                bool hadNetworkError = false;
                 byte[]? downloadedData = null;
                 foreach (var url in portraitUrls)
                 {
@@ -209,7 +219,7 @@ namespace SteamPluginManager
                                 break;
                         }
                     }
-                    catch { }
+                    catch { hadNetworkError = true; }
                 }
 
                 if (downloadedData == null || downloadedData.Length == 0)
@@ -217,7 +227,7 @@ namespace SteamPluginManager
                     try
                     {
                         string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
-                        using var apiCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        using var apiCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                         using var apiResp = await Instance.GetAsync(apiUrl, apiCts.Token).ConfigureAwait(false);
                         if (apiResp.IsSuccessStatusCode)
                         {
@@ -231,7 +241,7 @@ namespace SteamPluginManager
                                 string? format = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
                                 if (!string.IsNullOrWhiteSpace(format))
                                 {
-                                    foreach (var key in new[] { "library_capsule_2x", "library_capsule", "hero_capsule_2x", "hero_capsule", "header_2x", "header" })
+                                    foreach (var key in new[] { "library_capsule", "library_capsule_2x", "hero_capsule", "hero_capsule_2x", "header", "header_2x" })
                                     {
                                         if (assetsEl.TryGetProperty(key, out var valEl))
                                         {
@@ -254,19 +264,35 @@ namespace SteamPluginManager
                             }
                         }
                     }
-                    catch { }
+                    catch { hadNetworkError = true; }
                 }
 
                 if (downloadedData == null || downloadedData.Length == 0)
                 {
-                    try
+                    string[] headerFallbacks =
                     {
-                        using var fbCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                        using var fbResp = await Instance.GetAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg", fbCts.Token).ConfigureAwait(false);
-                        if (fbResp.IsSuccessStatusCode)
-                            downloadedData = await fbResp.Content.ReadAsByteArrayAsync(fbCts.Token).ConfigureAwait(false);
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/header.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg"
+                    };
+
+                    foreach (var fbUrl in headerFallbacks)
+                    {
+                        try
+                        {
+                            using var fbCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            using var fbResp = await Instance.GetAsync(fbUrl, fbCts.Token).ConfigureAwait(false);
+                            if (fbResp.IsSuccessStatusCode)
+                            {
+                                var bytes = await fbResp.Content.ReadAsByteArrayAsync(fbCts.Token).ConfigureAwait(false);
+                                if (bytes != null && bytes.Length > 0)
+                                {
+                                    downloadedData = bytes;
+                                    break;
+                                }
+                            }
+                        }
+                        catch { hadNetworkError = true; }
                     }
-                    catch { }
                 }
 
                 if (downloadedData != null && downloadedData.Length > 0)
@@ -275,6 +301,9 @@ namespace SteamPluginManager
                     await File.WriteAllBytesAsync(cachedPath, downloadedData).ConfigureAwait(false);
                     return true;
                 }
+
+                if (!hadNetworkError)
+                    _missingPortraitAppIds[appId] = 1;
 
                 return false;
             }).ConfigureAwait(false);
@@ -298,12 +327,12 @@ namespace SteamPluginManager
             return null;
         }
 
-        private static async Task<byte[]?> TryDownloadBytesAsync(string url, CancellationToken ct)
+        private static async Task<(byte[]? Bytes, bool HadNetworkError)> TryDownloadBytesInternalAsync(string url, CancellationToken ct)
         {
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(5));
+                cts.CancelAfter(TimeSpan.FromSeconds(3));
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
                 req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
                 using var resp = await Instance.SendAsync(req, cts.Token).ConfigureAwait(false);
@@ -311,11 +340,38 @@ namespace SteamPluginManager
                 {
                     var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
                     if (bytes != null && bytes.Length > 0)
-                        return bytes;
+                        return (bytes, false);
                 }
+                return (null, false);
             }
-            catch { }
-            return null;
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                return (null, true);
+            }
+        }
+
+        private static async Task<byte[]?> TryDownloadBytesAsync(string url, CancellationToken ct)
+        {
+            var (bytes, _) = await TryDownloadBytesInternalAsync(url, ct).ConfigureAwait(false);
+            return bytes;
+        }
+
+        /// <summary>
+        /// <summary>
+        /// Returns true when the cached artwork path points to a dedicated high-resolution hero/background file
+        /// rather than a low-resolution capsule or 460x215 header fallback.
+        /// </summary>
+        public static bool IsHighResHeroCachePath(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return false;
+
+            return path.EndsWith("_hero_detail.jpg", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith("_hero.jpg", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -334,7 +390,9 @@ namespace SteamPluginManager
                 Path.Combine(cacheFolder, $"{appId}_hero.jpg"),
                 parentAppId.HasValue ? Path.Combine(cacheFolder, $"{parentAppId.Value}_hero.jpg") : null,
                 Path.Combine(cacheFolder, $"{appId}.jpg"),
-                parentAppId.HasValue ? Path.Combine(cacheFolder, $"{parentAppId.Value}.jpg") : null);
+                parentAppId.HasValue ? Path.Combine(cacheFolder, $"{parentAppId.Value}.jpg") : null,
+                Path.Combine(cacheFolder, $"{appId}_header.jpg"),
+                parentAppId.HasValue ? Path.Combine(cacheFolder, $"{parentAppId.Value}_header.jpg") : null);
 
             string? logoPath = FirstExistingNonEmptyPath(
                 Path.Combine(cacheFolder, $"{appId}_logo_detail.png"),
@@ -345,9 +403,282 @@ namespace SteamPluginManager
             return (heroPath, logoPath);
         }
 
+        public static async Task<string?> EnsureHeroCachedAsync(
+            int appId, string cacheFolder, int? parentAppId = null, CancellationToken ct = default)
+        {
+            if (appId <= 0 || string.IsNullOrWhiteSpace(cacheFolder))
+                return null;
+
+            string heroCachePath = Path.Combine(cacheFolder, $"{appId}_hero_detail.jpg");
+            string? existingHero = FirstExistingNonEmptyPath(
+                heroCachePath,
+                parentAppId.HasValue ? Path.Combine(cacheFolder, $"{parentAppId.Value}_hero_detail.jpg") : null);
+            if (existingHero != null)
+                return existingHero;
+
+            var task = _inFlightHeroTasks.GetOrAdd(appId, _ => FetchHeroCoreAsync(appId, cacheFolder, parentAppId));
+            return ct.CanBeCanceled ? await task.WaitAsync(ct).ConfigureAwait(false) : await task.ConfigureAwait(false);
+        }
+
+        private static async Task<string?> FetchHeroCoreAsync(int appId, string cacheFolder, int? parentAppId)
+        {
+            try
+            {
+                Directory.CreateDirectory(cacheFolder);
+                string heroCachePath = Path.Combine(cacheFolder, $"{appId}_hero_detail.jpg");
+                string headerCachePath = Path.Combine(cacheFolder, $"{appId}.jpg");
+
+                string? existingHero = FirstExistingNonEmptyPath(heroCachePath);
+                if (existingHero != null)
+                    return existingHero;
+
+                int[] lookupIds = parentAppId.HasValue && parentAppId.Value > 0 && parentAppId.Value != appId
+                    ? new[] { appId, parentAppId.Value }
+                    : new[] { appId };
+
+                byte[]? heroBytes = null;
+                foreach (int id in lookupIds)
+                {
+                    foreach (var url in new[]
+                    {
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero_2x.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_hero_2x.jpg",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_hero.jpg",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/page_bg_generated_v6b.jpg"
+                    })
+                    {
+                        heroBytes = await TryDownloadBytesAsync(url, CancellationToken.None).ConfigureAwait(false);
+                        if (heroBytes != null) break;
+                    }
+
+                    if (heroBytes == null)
+                    {
+                        try
+                        {
+                            string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{id}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                            using var resp = await Instance.GetAsync(apiUrl, cts.Token).ConfigureAwait(false);
+                            if (resp.IsSuccessStatusCode)
+                            {
+                                string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                    respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                    itemsEl.GetArrayLength() > 0 &&
+                                    itemsEl[0].TryGetProperty("assets", out var assetsEl) &&
+                                    assetsEl.TryGetProperty("asset_url_format", out var fmtEl))
+                                {
+                                    string? fmt = fmtEl.GetString();
+                                    if (!string.IsNullOrWhiteSpace(fmt))
+                                    {
+                                        foreach (var key in new[] { "library_hero_2x", "library_hero", "raw_page_background", "page_background", "header_2x" })
+                                        {
+                                            if (assetsEl.TryGetProperty(key, out var valEl) && !string.IsNullOrWhiteSpace(valEl.GetString()))
+                                            {
+                                                heroBytes = await TryDownloadBytesAsync("https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", valEl.GetString()), CancellationToken.None).ConfigureAwait(false);
+                                                if (heroBytes != null) break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (heroBytes == null)
+                    {
+                        try
+                        {
+                            string detailsUrl = $"https://store.steampowered.com/api/appdetails?appids={id}&filters=basic,screenshots,background";
+                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                            using var resp = await Instance.GetAsync(detailsUrl, cts.Token).ConfigureAwait(false);
+                            if (resp.IsSuccessStatusCode)
+                            {
+                                string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                                if (doc.RootElement.TryGetProperty(id.ToString(), out var appEl) &&
+                                    appEl.TryGetProperty("success", out var okEl) && okEl.ValueKind == System.Text.Json.JsonValueKind.True &&
+                                    appEl.TryGetProperty("data", out var dataEl))
+                                {
+                                    foreach (var bgKey in new[] { "background_raw", "background" })
+                                    {
+                                        if (dataEl.TryGetProperty(bgKey, out var bgEl))
+                                        {
+                                            string? bgUrl = bgEl.GetString();
+                                            if (!string.IsNullOrWhiteSpace(bgUrl))
+                                            {
+                                                heroBytes = await TryDownloadBytesAsync(bgUrl, CancellationToken.None).ConfigureAwait(false);
+                                                if (heroBytes != null) break;
+                                            }
+                                        }
+                                    }
+
+                                    if (heroBytes == null &&
+                                        dataEl.TryGetProperty("screenshots", out var shotsEl) &&
+                                        shotsEl.ValueKind == System.Text.Json.JsonValueKind.Array &&
+                                        shotsEl.GetArrayLength() > 0 &&
+                                        shotsEl[0].TryGetProperty("path_full", out var fullEl))
+                                    {
+                                        string? shotUrl = fullEl.GetString();
+                                        if (!string.IsNullOrWhiteSpace(shotUrl))
+                                            heroBytes = await TryDownloadBytesAsync(shotUrl, CancellationToken.None).ConfigureAwait(false);
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (heroBytes != null) break;
+                }
+
+                if (heroBytes != null)
+                {
+                    try { await File.WriteAllBytesAsync(heroCachePath, heroBytes).ConfigureAwait(false); } catch { }
+                    return FirstExistingNonEmptyPath(heroCachePath);
+                }
+
+                string? existingHeader = FirstExistingNonEmptyPath(
+                    headerCachePath,
+                    Path.Combine(cacheFolder, $"{appId}_header.jpg"));
+                if (existingHeader != null)
+                    return existingHeader;
+
+                var fbBytes = await TryDownloadBytesAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg", CancellationToken.None).ConfigureAwait(false);
+                if (fbBytes != null)
+                {
+                    try { await File.WriteAllBytesAsync(headerCachePath, fbBytes).ConfigureAwait(false); } catch { }
+                    return FirstExistingNonEmptyPath(headerCachePath);
+                }
+
+                return TryGetCachedHeroAndLogoPaths(appId, cacheFolder, parentAppId).HeroPath;
+            }
+            finally
+            {
+                _inFlightHeroTasks.TryRemove(appId, out _);
+            }
+        }
+
+        public static async Task<string?> EnsureLogoCachedAsync(
+            int appId, string cacheFolder, int? parentAppId = null, CancellationToken ct = default)
+        {
+            if (appId <= 0 || string.IsNullOrWhiteSpace(cacheFolder))
+                return null;
+
+            string logoCachePath = Path.Combine(cacheFolder, $"{appId}_logo_detail.png");
+            string? existingLogo = FirstExistingNonEmptyPath(
+                logoCachePath,
+                parentAppId.HasValue ? Path.Combine(cacheFolder, $"{parentAppId.Value}_logo_detail.png") : null);
+            if (existingLogo != null)
+                return existingLogo;
+
+            if (_missingLogoAppIds.ContainsKey(appId))
+                return null;
+
+            var task = _inFlightLogoTasks.GetOrAdd(appId, _ => FetchLogoCoreAsync(appId, cacheFolder, parentAppId));
+            return ct.CanBeCanceled ? await task.WaitAsync(ct).ConfigureAwait(false) : await task.ConfigureAwait(false);
+        }
+
+        private static async Task<string?> FetchLogoCoreAsync(int appId, string cacheFolder, int? parentAppId)
+        {
+            try
+            {
+                Directory.CreateDirectory(cacheFolder);
+                string logoCachePath = Path.Combine(cacheFolder, $"{appId}_logo_detail.png");
+                string? existingLogo = FirstExistingNonEmptyPath(logoCachePath);
+                if (existingLogo != null)
+                    return existingLogo;
+
+                int[] lookupIds = parentAppId.HasValue && parentAppId.Value > 0 && parentAppId.Value != appId
+                    ? new[] { appId, parentAppId.Value }
+                    : new[] { appId };
+
+                bool hadNetworkError = false;
+                byte[]? logoBytes = null;
+
+                foreach (int id in lookupIds)
+                {
+                    foreach (var url in new[]
+                    {
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/logo.png",
+                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/logo_2x.png",
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/logo.png"
+                    })
+                    {
+                        var (bytes, netErr) = await TryDownloadBytesInternalAsync(url, CancellationToken.None).ConfigureAwait(false);
+                        if (netErr) hadNetworkError = true;
+                        if (bytes != null)
+                        {
+                            logoBytes = bytes;
+                            break;
+                        }
+                    }
+
+                    if (logoBytes == null)
+                    {
+                        try
+                        {
+                            string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{id}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                            using var resp = await Instance.GetAsync(apiUrl, cts.Token).ConfigureAwait(false);
+                            if (resp.IsSuccessStatusCode)
+                            {
+                                string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                                    respEl.TryGetProperty("store_items", out var itemsEl) &&
+                                    itemsEl.GetArrayLength() > 0 &&
+                                    itemsEl[0].TryGetProperty("assets", out var assetsEl) &&
+                                    assetsEl.TryGetProperty("asset_url_format", out var fmtEl))
+                                {
+                                    string? fmt = fmtEl.GetString();
+                                    if (!string.IsNullOrWhiteSpace(fmt))
+                                    {
+                                        foreach (var key in new[] { "library_logo", "library_logo_2x" })
+                                        {
+                                            if (assetsEl.TryGetProperty(key, out var valEl) && !string.IsNullOrWhiteSpace(valEl.GetString()))
+                                            {
+                                                var (bytes, netErr) = await TryDownloadBytesInternalAsync("https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", valEl.GetString()), CancellationToken.None).ConfigureAwait(false);
+                                                if (netErr) hadNetworkError = true;
+                                                if (bytes != null)
+                                                {
+                                                    logoBytes = bytes;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { hadNetworkError = true; }
+                    }
+
+                    if (logoBytes != null) break;
+                }
+
+                if (logoBytes != null)
+                {
+                    try { await File.WriteAllBytesAsync(logoCachePath, logoBytes).ConfigureAwait(false); } catch { }
+                    return FirstExistingNonEmptyPath(logoCachePath);
+                }
+
+                if (!hadNetworkError)
+                    _missingLogoAppIds[appId] = 1;
+
+                return TryGetCachedHeroAndLogoPaths(appId, cacheFolder, parentAppId).LogoPath;
+            }
+            finally
+            {
+                _inFlightLogoTasks.TryRemove(appId, out _);
+            }
+        }
+
         /// <summary>
         /// Ensures high-res hero artwork ({appId}_hero_detail.jpg) and transparent title logo ({appId}_logo_detail.png)
-        /// are cached in cacheFolder, matching HZManifestDetailView's exact fetch order and disk cache.
+        /// are cached in cacheFolder in parallel.
         /// </summary>
         public static async Task<(string? HeroPath, string? LogoPath)> EnsureHeroAndLogoCachedAsync(
             int appId, string cacheFolder, int? parentAppId = null, CancellationToken ct = default)
@@ -355,133 +686,10 @@ namespace SteamPluginManager
             if (appId <= 0 || string.IsNullOrWhiteSpace(cacheFolder))
                 return (null, null);
 
-            Directory.CreateDirectory(cacheFolder);
-            string heroCachePath = Path.Combine(cacheFolder, $"{appId}_hero_detail.jpg");
-            string logoCachePath = Path.Combine(cacheFolder, $"{appId}_logo_detail.png");
-            string headerCachePath = Path.Combine(cacheFolder, $"{appId}.jpg");
-
-            string? existingHero = FirstExistingNonEmptyPath(heroCachePath);
-            string? existingLogo = FirstExistingNonEmptyPath(logoCachePath);
-            if (existingHero != null && existingLogo != null)
-                return (existingHero, existingLogo);
-
-            int[] lookupIds = parentAppId.HasValue && parentAppId.Value > 0 && parentAppId.Value != appId
-                ? new[] { appId, parentAppId.Value }
-                : new[] { appId };
-
-            byte[]? heroBytes = existingHero != null ? await File.ReadAllBytesAsync(existingHero, ct).ConfigureAwait(false) : null;
-            byte[]? logoBytes = existingLogo != null ? await File.ReadAllBytesAsync(existingLogo, ct).ConfigureAwait(false) : null;
-
-            foreach (int id in lookupIds)
-            {
-                ct.ThrowIfCancellationRequested();
-
-                if (heroBytes == null)
-                {
-                    foreach (var url in new[]
-                    {
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero_2x.jpg",
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_hero.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/header_1840x620.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/page_bg_generated_v6b.jpg"
-                    })
-                    {
-                        heroBytes = await TryDownloadBytesAsync(url, ct).ConfigureAwait(false);
-                        if (heroBytes != null) break;
-                    }
-                }
-
-                if (logoBytes == null)
-                {
-                    foreach (var url in new[]
-                    {
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/logo_2x.png",
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/logo.png",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/logo.png"
-                    })
-                    {
-                        logoBytes = await TryDownloadBytesAsync(url, ct).ConfigureAwait(false);
-                        if (logoBytes != null) break;
-                    }
-                }
-
-                if (heroBytes == null || logoBytes == null)
-                {
-                    try
-                    {
-                        string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{id}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
-                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        cts.CancelAfter(TimeSpan.FromSeconds(6));
-                        using var resp = await Instance.GetAsync(apiUrl, cts.Token).ConfigureAwait(false);
-                        if (resp.IsSuccessStatusCode)
-                        {
-                            string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-                            using var doc = System.Text.Json.JsonDocument.Parse(json);
-                            if (doc.RootElement.TryGetProperty("response", out var respEl) &&
-                                respEl.TryGetProperty("store_items", out var itemsEl) &&
-                                itemsEl.GetArrayLength() > 0 &&
-                                itemsEl[0].TryGetProperty("assets", out var assetsEl) &&
-                                assetsEl.TryGetProperty("asset_url_format", out var fmtEl))
-                            {
-                                string? fmt = fmtEl.GetString();
-                                if (!string.IsNullOrWhiteSpace(fmt))
-                                {
-                                    if (heroBytes == null)
-                                    {
-                                        foreach (var key in new[] { "library_hero_2x", "library_hero", "raw_page_background", "header_2x", "header" })
-                                        {
-                                            if (assetsEl.TryGetProperty(key, out var valEl) && !string.IsNullOrWhiteSpace(valEl.GetString()))
-                                            {
-                                                heroBytes = await TryDownloadBytesAsync("https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", valEl.GetString()), ct).ConfigureAwait(false);
-                                                if (heroBytes != null) break;
-                                            }
-                                        }
-                                    }
-                                    if (logoBytes == null)
-                                    {
-                                        foreach (var key in new[] { "library_logo_2x", "library_logo" })
-                                        {
-                                            if (assetsEl.TryGetProperty(key, out var valEl) && !string.IsNullOrWhiteSpace(valEl.GetString()))
-                                            {
-                                                logoBytes = await TryDownloadBytesAsync("https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.Replace("${FILENAME}", valEl.GetString()), ct).ConfigureAwait(false);
-                                                if (logoBytes != null) break;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-
-                if (heroBytes != null && logoBytes != null)
-                    break;
-            }
-
-            if (heroBytes != null && existingHero == null)
-            {
-                try { await File.WriteAllBytesAsync(heroCachePath, heroBytes, ct).ConfigureAwait(false); } catch { }
-            }
-            if (logoBytes != null && existingLogo == null)
-            {
-                try { await File.WriteAllBytesAsync(logoCachePath, logoBytes, ct).ConfigureAwait(false); } catch { }
-            }
-
-            string? resolvedHero = FirstExistingNonEmptyPath(heroCachePath, headerCachePath);
-            if (resolvedHero == null)
-            {
-                var fbBytes = await TryDownloadBytesAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg", ct).ConfigureAwait(false);
-                if (fbBytes != null)
-                {
-                    try { await File.WriteAllBytesAsync(headerCachePath, fbBytes, ct).ConfigureAwait(false); } catch { }
-                    resolvedHero = FirstExistingNonEmptyPath(headerCachePath);
-                }
-            }
-
-            return (resolvedHero ?? TryGetCachedHeroAndLogoPaths(appId, cacheFolder, parentAppId).HeroPath,
-                    FirstExistingNonEmptyPath(logoCachePath) ?? TryGetCachedHeroAndLogoPaths(appId, cacheFolder, parentAppId).LogoPath);
+            var heroTask = EnsureHeroCachedAsync(appId, cacheFolder, parentAppId, ct);
+            var logoTask = EnsureLogoCachedAsync(appId, cacheFolder, parentAppId, ct);
+            await Task.WhenAll(heroTask, logoTask).ConfigureAwait(false);
+            return (heroTask.Result, logoTask.Result);
         }
 
         public static System.Windows.Media.Imaging.BitmapImage? LoadFrozenBitmap(string? filePath, int? decodePixelWidth = null)

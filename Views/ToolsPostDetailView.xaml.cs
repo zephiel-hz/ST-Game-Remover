@@ -34,6 +34,15 @@ namespace SteamPluginManager.Views
             if (sender is not TextBlock textBlock || textBlock.Tag is not string text)
                 return;
 
+            PopulateFormattedLinks(textBlock, text, OpenExternalLink, TryFindResource("MarkdownLinkButtonStyle") as Style);
+        }
+
+        internal static void PopulateFormattedLinks(
+            TextBlock textBlock,
+            string text,
+            Action<Uri> onOpenLink,
+            Style? markdownLinkStyle = null)
+        {
             textBlock.Inlines.Clear();
             int currentIndex = 0;
             while (currentIndex < text.Length)
@@ -56,10 +65,11 @@ namespace SteamPluginManager.Views
                     var button = new Button
                     {
                         Content = markdownMatch.Groups[1].Value,
-                        Tag = markdownUri,
-                        Style = (Style)FindResource("MarkdownLinkButtonStyle")
+                        Tag = markdownUri
                     };
-                    button.Click += MarkdownLinkButton_Click;
+                    if (markdownLinkStyle != null)
+                        button.Style = markdownLinkStyle;
+                    button.Click += (_, _) => onOpenLink(markdownUri);
                     textBlock.Inlines.Add(new InlineUIContainer(button)
                     {
                         BaselineAlignment = BaselineAlignment.Center
@@ -89,7 +99,11 @@ namespace SteamPluginManager.Views
                     Cursor = Cursors.Hand
                 };
                 hyperlink.SetResourceReference(TextElement.ForegroundProperty, "AccentBrush");
-                hyperlink.RequestNavigate += Hyperlink_RequestNavigate;
+                hyperlink.RequestNavigate += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    onOpenLink(uri);
+                };
                 textBlock.Inlines.Add(hyperlink);
 
                 int trailingLength = urlMatch.Length - urlText.Length;

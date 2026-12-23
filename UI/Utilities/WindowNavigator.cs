@@ -38,6 +38,14 @@ namespace SteamPluginManager
         }
         private static MainWindow? _mainWindowInstance;
         private static MainShell? _mainShellInstance;
+        private static BigPictureWindow? _activeBigPicture;
+
+        public static void RegisterBigPicture(BigPictureWindow? window)
+        {
+            _activeBigPicture = window;
+        }
+
+        public static BigPictureWindow? GetBigPicture() => _activeBigPicture;
 
         // New single-window navigation methods
         public static void RegisterMainShell(MainShell shell)
@@ -52,7 +60,7 @@ namespace SteamPluginManager
 
         public static OperationProgressModalView? GetProgressModal()
         {
-            return _mainShellInstance?.GlobalProgressModal;
+            return _activeBigPicture?.ProgressModal ?? _mainShellInstance?.GlobalProgressModal;
         }
 
         public static RequestGameModalView? GetRequestModal()
@@ -186,11 +194,19 @@ namespace SteamPluginManager
         public static void NavigateToHZManifestDetail(ManifestFile file, string source = "HZManifest")
         {
             CurrentHZManifestDetailSource = source;
+            if (_activeBigPicture != null)
+            {
+                _activeBigPicture.ShowManifestDetail(file);
+                return;
+            }
             _mainShellInstance?.NavigateToHZManifestDetail(file, source);
         }
 
         public static void NavigateBackFromHZManifestDetail()
         {
+            if (_activeBigPicture != null && _activeBigPicture.CloseEmbeddedDetail())
+                return;
+
             if (_mainShellInstance != null)
             {
                 _mainShellInstance.NavigateBackFromHZManifestDetail();
@@ -239,11 +255,19 @@ namespace SteamPluginManager
 
         public static void NavigateToGameBypassDetail(BypassFile file)
         {
+            if (_activeBigPicture != null)
+            {
+                _activeBigPicture.ShowBypassDetail(file);
+                return;
+            }
             _mainShellInstance?.NavigateToGameBypassDetail(file);
         }
 
         public static void NavigateBackFromGameBypassDetail()
         {
+            if (_activeBigPicture != null && _activeBigPicture.CloseEmbeddedDetail())
+                return;
+
             if (_mainShellInstance != null)
             {
                 _mainShellInstance.NavigateBackFromGameBypassDetail();
@@ -255,11 +279,19 @@ namespace SteamPluginManager
 
         public static void NavigateToOnlineFixDetail(OnlineFixFile file)
         {
+            if (_activeBigPicture != null)
+            {
+                _activeBigPicture.ShowOnlineFixDetail(file);
+                return;
+            }
             _mainShellInstance?.NavigateToOnlineFixDetail(file);
         }
 
         public static void NavigateBackFromOnlineFixDetail()
         {
+            if (_activeBigPicture != null && _activeBigPicture.CloseEmbeddedDetail())
+                return;
+
             if (_mainShellInstance != null)
             {
                 _mainShellInstance.NavigateBackFromOnlineFixDetail();

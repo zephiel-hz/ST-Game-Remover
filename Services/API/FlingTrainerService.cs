@@ -20,6 +20,26 @@ namespace SteamPluginManager.Services.API
         public string Summary { get; init; } = string.Empty;
     }
 
+    public sealed class TrainerSourceMatch
+    {
+        public string SourceName { get; init; } = string.Empty;
+        public string Title { get; init; } = string.Empty;
+        public string PostUrl { get; init; } = string.Empty;
+        public string Summary { get; init; } = string.Empty;
+        public string MetaText { get; init; } = string.Empty;
+    }
+
+    public sealed class TrainerVersionEntry
+    {
+        public string SourceName { get; init; } = string.Empty;
+        public string Title { get; init; } = string.Empty;
+        public string VersionLabel { get; init; } = string.Empty;
+        public string DownloadUrl { get; init; } = string.Empty;
+        public string RefererUrl { get; init; } = string.Empty;
+        public string FileNameHint { get; init; } = string.Empty;
+        public string MetaText { get; init; } = string.Empty;
+    }
+
     public static class FlingTrainerService
     {
         private const string PostsEndpoint = "https://flingtrainer.com/wp-json/wp/v2/posts";
@@ -121,23 +141,57 @@ namespace SteamPluginManager.Services.API
             string postUrl,
             CancellationToken cancellationToken = default)
         {
+            var versions = await ResolveAllVersionsAsync(postUrl, cancellationToken);
+            return versions.Count > 0 ? versions[0].DownloadUrl : null;
+        }
+
+        public static async Task<List<TrainerVersionEntry>> ResolveAllVersionsAsync(
+            string postUrl,
+            CancellationToken cancellationToken = default)
+        {
+            var results = new List<TrainerVersionEntry>();
             if (string.IsNullOrWhiteSpace(postUrl))
-                return null;
+                return results;
 
             using var request = new HttpRequestMessage(HttpMethod.Get, postUrl);
             request.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
 
             using var response = await FlingHttpClient.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
-                return null;
+                return results;
 
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
-            var match = Regex.Match(
-                html,
-                @"href=[""'](https://flingtrainer\.com/downloads/[^""']+)[""']",
-                RegexOptions.IgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            return match.Success ? WebUtility.HtmlDecode(match.Groups[1].Value) : null;
+            foreach (Match match in Regex.Matches(
+                html,
+                @"<a[^>]+href=[""'](https://flingtrainer\.com/downloads/[^""']+)[""'][^>]*>(.*?)</a>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline))
+            {
+                string url = WebUtility.HtmlDecode(match.Groups[1].Value).Trim();
+                if (string.IsNullOrWhiteSpace(url) || !seen.Add(url))
+                    continue;
+
+                string label = StripHtml(WebUtility.HtmlDecode(match.Groups[2].Value));
+                if (string.IsNullOrWhiteSpace(label))
+                    label = "FLiNG Trainer";
+
+                var verMatch = Regex.Match(label, @"(v\d+(?:\.\d+)+(?:[-+]\w[\w.\-]*)?)", RegexOptions.IgnoreCase);
+                string versionLabel = verMatch.Success ? verMatch.Groups[1].Value : (results.Count == 0 ? "Latest" : "Older");
+
+                results.Add(new TrainerVersionEntry
+                {
+                    SourceName = "FLiNG",
+                    Title = label.Replace('.', ' ').Trim(),
+                    VersionLabel = versionLabel,
+                    DownloadUrl = url,
+                    RefererUrl = postUrl,
+                    FileNameHint = string.Empty,
+                    MetaText = results.Count == 0 ? "Newest on FLiNG" : "Previous version"
+                });
+            }
+
+            return results;
         }
 
         public static async Task<string> GetSuggestedFileNameAsync(

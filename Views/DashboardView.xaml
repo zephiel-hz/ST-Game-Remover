@@ -30,19 +30,72 @@
             <Setter Property="UseLayoutRounding" Value="True"/>
         </Style>
 
+        <!-- Epic / Playnite Stardust Portrait Card Lift Style -->
         <Style x:Key="PremiumManifestCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <TransformGroup>
+                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform Y="0"/>
+                    </TransformGroup>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                </Trigger>
+                <EventTrigger RoutedEvent="MouseEnter">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+                                             To="1.028" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                                             To="1.028" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                                             To="-4" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <EventTrigger RoutedEvent="MouseLeave">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+                                             To="1" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                                             To="1" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                                             To="0" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
             </Style.Triggers>
         </Style>
 
@@ -125,15 +178,14 @@
         <ScrollViewer x:Name="DashboardScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       ScrollChanged="DashboardScrollViewer_ScrollChanged"
                       helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-            <StackPanel Margin="36,22,36,32" MaxWidth="1360" HorizontalAlignment="Stretch">
-                <!-- Featured Of The Day Rounded Hero Card -->
+            <StackPanel HorizontalAlignment="Stretch">
+                <!-- Featured Full-Bleed Borderless Hero Carousel -->
                 <Border x:Name="FeaturedSliderCard"
-                        Height="360"
-                        CornerRadius="14"
-                        Background="{DynamicResource CardBackgroundBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        Margin="0,0,0,30"
+                        Height="380"
+                        CornerRadius="0"
+                        Background="{DynamicResource BackgroundBrush}"
+                        BorderThickness="0"
+                        Margin="0,0,0,12"
                         ClipToBounds="True"
                         Cursor="Hand"
                         SnapsToDevicePixels="True"
@@ -141,7 +193,7 @@
                         MouseLeave="FeaturedSlider_MouseLeave"
                         GotKeyboardFocus="FeaturedSlider_GotKeyboardFocus"
                         LostKeyboardFocus="FeaturedSlider_LostKeyboardFocus">
-                    <Grid SizeChanged="FeaturedSliderInnerGrid_SizeChanged">
+                    <Grid>
                         <Button x:Name="FeaturedSliderActionButton"
                                 Background="Transparent"
                                 BorderBrush="Transparent"
@@ -160,7 +212,7 @@
                                             Background="{TemplateBinding Background}"
                                             BorderBrush="{TemplateBinding BorderBrush}"
                                             BorderThickness="{TemplateBinding BorderThickness}"
-                                            CornerRadius="14"/>
+                                            CornerRadius="0"/>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsKeyboardFocused" Value="True">
                                             <Setter TargetName="FeaturedSliderFocusBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
@@ -189,32 +241,49 @@
                                    Opacity="0.0"
                                    RenderOptions.BitmapScalingMode="HighQuality"/>
 
-                            <!-- Contrast Scrims (keep artwork visible while ensuring text legibility) -->
+                            <!-- Seamless Contrast & Edge-Blend Scrims -->
                             <Border Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
                                 <Border.OpacityMask>
                                     <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                        <GradientStop Color="#B8FFFFFF" Offset="0.0"/>
-                                        <GradientStop Color="#8CFFFFFF" Offset="0.25"/>
-                                        <GradientStop Color="#45FFFFFF" Offset="0.48"/>
-                                        <GradientStop Color="#00FFFFFF" Offset="0.72"/>
+                                        <GradientStop Color="#FFFFFFFF" Offset="0.0"/>
+                                        <GradientStop Color="#DCFFFFFF" Offset="0.22"/>
+                                        <GradientStop Color="#96FFFFFF" Offset="0.42"/>
+                                        <GradientStop Color="#38FFFFFF" Offset="0.64"/>
+                                        <GradientStop Color="#00FFFFFF" Offset="0.82"/>
                                     </LinearGradientBrush>
                                 </Border.OpacityMask>
                             </Border>
-                            <Border VerticalAlignment="Bottom" Height="104" Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                            <Border VerticalAlignment="Bottom" Height="170" Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
                                 <Border.OpacityMask>
                                     <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
                                         <GradientStop Color="#00FFFFFF" Offset="0.0"/>
-                                        <GradientStop Color="#18FFFFFF" Offset="0.35"/>
-                                        <GradientStop Color="#4DFFFFFF" Offset="0.65"/>
-                                        <GradientStop Color="#99FFFFFF" Offset="0.85"/>
-                                        <GradientStop Color="#EBFFFFFF" Offset="1.0"/>
+                                        <GradientStop Color="#22FFFFFF" Offset="0.30"/>
+                                        <GradientStop Color="#66FFFFFF" Offset="0.58"/>
+                                        <GradientStop Color="#C2FFFFFF" Offset="0.82"/>
+                                        <GradientStop Color="#FFFFFFFF" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Border.OpacityMask>
+                            </Border>
+                            <Border VerticalAlignment="Top" Height="44" Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                                <Border.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                        <GradientStop Color="#88FFFFFF" Offset="0.0"/>
+                                        <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Border.OpacityMask>
+                            </Border>
+                            <Border HorizontalAlignment="Right" Width="96" Background="{DynamicResource BackgroundBrush}" IsHitTestVisible="False">
+                                <Border.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                        <GradientStop Color="#00FFFFFF" Offset="0.0"/>
+                                        <GradientStop Color="#B8FFFFFF" Offset="1.0"/>
                                     </LinearGradientBrush>
                                 </Border.OpacityMask>
                             </Border>
                         </Grid>
 
                         <!-- Foreground Hero Content -->
-                        <Grid Margin="64,32,64,24" IsHitTestVisible="False">
+                        <Grid Margin="68,32,68,26" MaxWidth="1360" HorizontalAlignment="Stretch" IsHitTestVisible="False">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
@@ -224,7 +293,7 @@
                                 <!-- FEATURED OF THE DAY Pill + Metadata -->
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
                                     <Border Background="{DynamicResource AccentCtaBrush}" CornerRadius="6" Padding="12,5" Margin="0,0,10,0">
-                                        <TextBlock Text="FEATURED OF THE DAY" FontSize="10.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SlideEyebrowText" Text="TRENDING ON STEAM" FontSize="10.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                                     </Border>
 
                                     <Border x:Name="SlideDownloadsBadge" Background="#CC07080C" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,0,8,0">
@@ -239,7 +308,8 @@
                                 <!-- Game Title -->
                                 <TextBlock x:Name="SlideGameTitle"
                                            Text="Game Title"
-                                           FontSize="34"
+                                           FontSize="32"
+                                           LineHeight="38"
                                            FontWeight="ExtraBold"
                                            Foreground="White"
                                            TextWrapping="Wrap"
@@ -255,7 +325,7 @@
                                            TextWrapping="Wrap"
                                            TextTrimming="CharacterEllipsis"
                                            MaxHeight="62"
-                                           LineHeight="20"
+                                           LineHeight="21"
                                            Margin="0"/>
                             </StackPanel>
 
@@ -273,7 +343,7 @@
                                 Width="38" Height="38"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Center"
-                                Margin="12,0,0,0"
+                                Margin="16,0,0,0"
                                 Cursor="Hand"
                                 Opacity="0"
                                 IsHitTestVisible="False"
@@ -303,7 +373,7 @@
                                 Width="38" Height="38"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
-                                Margin="0,0,12,0"
+                                Margin="0,0,16,0"
                                 Cursor="Hand"
                                 Opacity="0"
                                 IsHitTestVisible="False"
@@ -364,17 +434,18 @@
                         </Button>
 
                         <!-- Loading State Shimmer / Placeholder -->
-                        <Border x:Name="SliderLoadingOverlay" Background="{DynamicResource CardBackgroundBrush}" Visibility="Collapsed" IsHitTestVisible="False">
+                        <Border x:Name="SliderLoadingOverlay" Background="{DynamicResource BackgroundBrush}" Visibility="Collapsed" IsHitTestVisible="False">
                             <TextBlock Text="Loading featured games..." FontSize="13" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
                 </Border>
 
+                <StackPanel Margin="36,12,36,32" MaxWidth="1360" HorizontalAlignment="Stretch">
                 <!-- Recently Updated (Manifest, Bypass, OnlineFix) -->
                 <Border Style="{StaticResource PanelCard}">
                     <StackPanel>
                         <Grid Margin="0,0,0,18">
-                            <TextBlock Text="Recently Updated" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Recently Updated" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
 
                             <Button x:Name="SeeMoreRecentButton"
                                     Style="{StaticResource SeeMoreButtonStyle}"
@@ -405,7 +476,7 @@
                 <Border Style="{StaticResource PanelCard}" Margin="0,24,0,0">
                     <StackPanel>
                         <Grid Margin="0,0,0,16">
-                            <TextBlock Text="Recent Online Fixes" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Recent Online Fixes" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
 
                             <Button x:Name="SeeMoreOnlineFixButton"
                                     Style="{StaticResource SeeMoreButtonStyle}"
@@ -436,7 +507,7 @@
                 <Border Style="{StaticResource PanelCard}" Margin="0,24,0,0">
                     <StackPanel>
                         <Grid Margin="0,0,0,16">
-                            <TextBlock Text="Recent Game Bypasses" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Recent Game Bypasses" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
 
                             <Button x:Name="SeeMoreBypassButton"
                                     Style="{StaticResource SeeMoreButtonStyle}"
@@ -462,6 +533,7 @@
                                    Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
     </Grid>

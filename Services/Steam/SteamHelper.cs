@@ -140,17 +140,79 @@ namespace SteamPluginManager
             }
         }
 
+        /// <summary>
+        /// Launches a game through the Steam client while keeping the client in the system tray
+        /// (-silent -applaunch), instead of opening its window via steam://rungameid. When the
+        /// client is already running, the extra steam.exe invocation only forwards the launch.
+        /// </summary>
+        public static bool TryPlayGameSilent(int appId, out string error)
+        {
+            try
+            {
+                if (appId <= 0)
+                    throw new ArgumentOutOfRangeException(nameof(appId));
+
+                string? steamPath = GetSteamPath();
+                string steamExe = string.IsNullOrWhiteSpace(steamPath)
+                    ? string.Empty
+                    : Path.Combine(steamPath, "steam.exe");
+                if (!File.Exists(steamExe))
+                    throw new FileNotFoundException($"Steam executable not found: '{steamExe}'");
+
+                string arguments = GameLaunchRouter.BuildSteamSilentLaunchArguments(appId);
+                var started = Process.Start(new ProcessStartInfo
+                {
+                    FileName = steamExe,
+                    Arguments = arguments,
+                    UseShellExecute = true
+                });
+                if (started == null)
+                    throw new InvalidOperationException("Failed to start the Steam client.");
+
+                string msg = $"[SteamHelper] Launched game silently (tray) via steam.exe {arguments}";
+                System.Diagnostics.Debug.WriteLine(msg);
+                Logger.Log(msg);
+                error = string.Empty;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static void StartSteamUriSilent(string steamUri)
+        {
+            string? steamPath = GetSteamPath();
+            string steamExe = string.IsNullOrWhiteSpace(steamPath)
+                ? string.Empty
+                : Path.Combine(steamPath, "steam.exe");
+
+            if (File.Exists(steamExe))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = steamExe,
+                    Arguments = $"-silent {steamUri}",
+                    UseShellExecute = true
+                });
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = steamUri,
+                UseShellExecute = true
+            });
+        }
+
         public static void InstallGame(int appId)
         {
             try
             {
-                LaunchSteam();
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = $"steam://rungameid/{appId}",
-                    UseShellExecute = true
-                });
-                string msg = $"[SteamHelper] Triggered install via steam://rungameid/{appId}";
+                StartSteamUriSilent($"steam://rungameid/{appId}");
+                string msg = $"[SteamHelper] Triggered silent install via steam.exe -silent steam://rungameid/{appId}";
                 System.Diagnostics.Debug.WriteLine(msg);
                 Logger.Log(msg);
             }
@@ -177,11 +239,7 @@ namespace SteamPluginManager
             try
             {
                 RegisterRecentValidationTrigger(appId);
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = $"steam://validate/{appId}",
-                    UseShellExecute = true
-                });
+                StartSteamUriSilent($"steam://validate/{appId}");
             }
             catch (Exception ex)
             {
@@ -308,11 +366,8 @@ namespace SteamPluginManager
         {
             try
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = $"steam://uninstall/{appId}",
-                    UseShellExecute = true
-                });
+                StartSteamUriSilent($"steam://uninstall/{appId}");
+                Logger.Log($"[SteamHelper] Triggered silent uninstall via steam.exe -silent steam://uninstall/{appId}");
             }
             catch (Exception ex)
             {
@@ -1288,6 +1343,15 @@ namespace SteamPluginManager
                         }
                 }
 
+                // Playnite-style registry fallback before Steam flushes appmanifest_*.acf
+                var regFlags = ReadSteamRegistryAppFlags(appId);
+                if (regFlags.Updating)
+                {
+                    result.State = SteamAppState.Downloading;
+                    result.DownloadRateMbps = GetLiveDownloadRateMbps();
+                    return result;
+                }
+
                 // If direct appmanifest_{appId}.acf was not found, check if this appId is a sub-DLC / component of an installed parent game
                 try
                 {
@@ -1511,6 +1575,241 @@ namespace SteamPluginManager
             installPath = null;
             return false;
         }
+
+        private static (bool Installed, bool Updating, bool Running, string? Name) ReadSteamRegistryAppFlags(int appId)
+        {
+            if (appId <= 0)
+                return (false, false, false, null);
+
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey($@"Software\Valve\Steam\Apps\{appId}");
+                if (key == null)
+                    return (false, false, false, null);
+
+                static bool ReadDwordFlag(RegistryKey k, string name) =>
+                    k.GetValue(name) is int i && i == 1;
+
+                bool installed = ReadDwordFlag(key, "Installed");
+                bool updating = ReadDwordFlag(key, "Updating");
+                bool running = ReadDwordFlag(key, "Running");
+                string? appName = key.GetValue("Name") as string;
+                return (installed, updating, running, appName);
+            }
+            catch
+            {
+                return (false, false, false, null);
+            }
+        }
+
+        public static List<(int AppId, string? Name)> GetActiveSteamUpdatingApps()
+        {
+            var updating = new List<(int AppId, string? Name)>();
+            try
+            {
+                using var appsKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps");
+                if (appsKey == null)
+                    return updating;
+
+                foreach (string subName in appsKey.GetSubKeyNames())
+                {
+                    if (!int.TryParse(subName, out int appId) || appId <= 0)
+                        continue;
+
+                    try
+                    {
+                        using var appKey = appsKey.OpenSubKey(subName);
+                        if (appKey?.GetValue("Updating") is int flag && flag == 1)
+                        {
+                            updating.Add((appId, appKey.GetValue("Name") as string));
+                        }
+                    }
+                    catch { }
+                }
+
+                updating.Sort((a, b) => a.AppId.CompareTo(b.AppId));
+            }
+            catch { }
+            return updating;
+        }
+
+        public static bool IsSteamRegistryAppRunning(int appId, int? parentAppId = null)
+        {
+            if (appId <= 0)
+                return false;
+
+            int globalRunning = GetRunningAppId();
+            var reg = ReadSteamRegistryAppFlags(appId);
+            if (!reg.Running && parentAppId is int pId && pId > 0)
+            {
+                reg = ReadSteamRegistryAppFlags(pId);
+            }
+
+            return SteamInstallStateResolver.IsAppRunningFromFlags(reg.Running, globalRunning, appId, parentAppId);
+        }
+
+        public static SteamInstallStatus GetPlayniteInstallStatus(int appId, int? parentAppId = null)
+        {
+            if (appId <= 0)
+                return new SteamInstallStatus(SteamAppState.NotInstalled, null, false, false);
+
+            var map = GetPlayniteLibraryStatuses(new[] { (appId, parentAppId) });
+            return map.TryGetValue(appId, out var status)
+                ? status
+                : new SteamInstallStatus(SteamAppState.NotInstalled, null, false, false);
+        }
+
+        /// <summary>
+        /// Batch Playnite-style Steam install + running resolution.
+        /// Scans Steam library manifests and downloading staging folders once, then combines with
+        /// HKCU\Software\Valve\Steam\Apps\{appId} flags (Installed, Updating, Running) and RunningAppID.
+        /// </summary>
+        public static Dictionary<int, SteamInstallStatus> GetPlayniteLibraryStatuses(IEnumerable<(int AppId, int? ParentAppId)> apps)
+        {
+            var results = new Dictionary<int, SteamInstallStatus>();
+            if (apps == null)
+                return results;
+
+            var targetList = new List<(int AppId, int? ParentAppId)>();
+            var seenTargets = new HashSet<int>();
+            foreach (var (aid, pid) in apps)
+            {
+                if (aid > 0 && seenTargets.Add(aid))
+                    targetList.Add((aid, pid));
+            }
+
+            if (targetList.Count == 0)
+                return results;
+
+            int globalRunningAppId = GetRunningAppId();
+            var acfByAppId = new Dictionary<int, (int StateFlags, string? InstallPath)>();
+            var downloadingAppIds = new HashSet<int>();
+
+            try
+            {
+                foreach (string library in EnumerateSteamLibraries())
+                {
+                    string dlRoot = Path.Combine(library, "steamapps", "downloading");
+                    if (Directory.Exists(dlRoot))
+                    {
+                        try
+                        {
+                            foreach (string dir in Directory.EnumerateDirectories(dlRoot))
+                            {
+                                if (int.TryParse(Path.GetFileName(dir), out int dlId) && dlId > 0)
+                                    downloadingAppIds.Add(dlId);
+                            }
+                        }
+                        catch { }
+                    }
+
+                    string steamapps = Path.Combine(library, "steamapps");
+                    if (!Directory.Exists(steamapps))
+                        continue;
+
+                    IEnumerable<string> acfFiles;
+                    try { acfFiles = Directory.EnumerateFiles(steamapps, "appmanifest_*.acf"); }
+                    catch { continue; }
+
+                    foreach (string acf in acfFiles)
+                    {
+                        try
+                        {
+                            string fileName = Path.GetFileNameWithoutExtension(acf);
+                            int underscore = fileName.IndexOf('_');
+                            if (underscore < 0 || !int.TryParse(fileName.AsSpan(underscore + 1), out int parsedId) || parsedId <= 0)
+                                continue;
+
+                            using var fs = new FileStream(acf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                            using var reader = new StreamReader(fs);
+                            string content = reader.ReadToEnd();
+
+                            int stateFlags = 0;
+                            var stateMatch = System.Text.RegularExpressions.Regex.Match(content, "\"StateFlags\"\\s*\"([^\"]+)\"");
+                            if (stateMatch.Success)
+                                int.TryParse(stateMatch.Groups[1].Value, out stateFlags);
+
+                            string? installPath = null;
+                            var dirMatch = System.Text.RegularExpressions.Regex.Match(content, "\"installdir\"\\s*\"([^\"]+)\"");
+                            if (dirMatch.Success)
+                            {
+                                string rawFolder = Path.Combine(library, "steamapps", "common", dirMatch.Groups[1].Value).Replace('/', '\\');
+                                string resolved = rawFolder;
+                                try { resolved = Path.GetFullPath(rawFolder); } catch { }
+                                if (Directory.Exists(resolved))
+                                    installPath = resolved;
+                            }
+
+                            acfByAppId[parsedId] = (stateFlags, installPath);
+
+                            // Map installed DLC/sub-apps listed under parent manifest (matches ScanInstalledGamesMapCore)
+                            if (installPath != null && (stateFlags & SteamInstallStateResolver.StateInstalled) != 0)
+                            {
+                                var disabledDlcSet = new HashSet<int>();
+                                foreach (System.Text.RegularExpressions.Match dm in System.Text.RegularExpressions.Regex.Matches(content, "\"DisabledDLC\"\\s*\"([^\"]*)\""))
+                                {
+                                    foreach (var idStr in dm.Groups[1].Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                                    {
+                                        if (int.TryParse(idStr, out int disId))
+                                            disabledDlcSet.Add(disId);
+                                    }
+                                }
+
+                                foreach (System.Text.RegularExpressions.Match dlcMatch in System.Text.RegularExpressions.Regex.Matches(content, "\"dlcappid\"\\s*\"(\\d+)\""))
+                                {
+                                    if (int.TryParse(dlcMatch.Groups[1].Value, out int dlcAppId) &&
+                                        dlcAppId > 0 &&
+                                        !disabledDlcSet.Contains(dlcAppId) &&
+                                        !acfByAppId.ContainsKey(dlcAppId))
+                                    {
+                                        acfByAppId[dlcAppId] = (stateFlags, installPath);
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+
+            foreach (var (appId, parentAppId) in targetList)
+            {
+                var reg = ReadSteamRegistryAppFlags(appId);
+                if (!reg.Installed && !reg.Updating && !reg.Running && parentAppId is int pId && pId > 0)
+                {
+                    var parentReg = ReadSteamRegistryAppFlags(pId);
+                    reg = (parentReg.Installed, parentReg.Updating, parentReg.Running, reg.Name ?? parentReg.Name);
+                }
+
+                bool hasAcf = acfByAppId.TryGetValue(appId, out var acfData);
+                if (!hasAcf && parentAppId is int pid && pid > 0)
+                    hasAcf = acfByAppId.TryGetValue(pid, out acfData);
+
+                int stateFlags = hasAcf ? acfData.StateFlags : 0;
+                string? installPath = hasAcf ? acfData.InstallPath : null;
+                bool hasInstallFolder = !string.IsNullOrWhiteSpace(installPath);
+                bool hasDownloadingFolder = downloadingAppIds.Contains(appId) ||
+                                            (parentAppId is int dlPid && dlPid > 0 && downloadingAppIds.Contains(dlPid));
+
+                var state = SteamInstallStateResolver.Resolve(
+                    reg.Installed,
+                    reg.Updating,
+                    stateFlags,
+                    hasInstallFolder,
+                    hasDownloadingFolder);
+
+                bool isRunning = SteamInstallStateResolver.IsAppRunningFromFlags(
+                    reg.Running,
+                    globalRunningAppId,
+                    appId,
+                    parentAppId);
+
+                results[appId] = new SteamInstallStatus(state, installPath, reg.Updating, isRunning);
+            }
+
+            return results;
+        }
     }
 
     public static class SteamProcessMonitor
@@ -1578,15 +1877,6 @@ namespace SteamPluginManager
 
             return (0.0, 0);
         }
-    }
-
-    public enum SteamAppState
-    {
-        NotInstalled,
-        Downloading,
-        Paused,
-        Validating,
-        Installed
     }
 
     public class SteamDownloadProgress

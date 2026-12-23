@@ -6,93 +6,74 @@
              Background="{DynamicResource BackgroundBrush}"
              Foreground="{DynamicResource ForegroundBrush}">
     <UserControl.Resources>
-        <Style x:Key="RoundedButtonStyle" TargetType="Button">
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="btnBorder"
-                                Background="{TemplateBinding Background}" 
-                                CornerRadius="4"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Width="{TemplateBinding Width}"
-                                Height="{TemplateBinding Height}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="btnBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="btnBorder" Property="Opacity" Value="0.8"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
 
-        <!-- Modern Bypass Card Style (Optimized: Hardware Accelerated, No Blur Shader Overhead) -->
+        <!-- Epic / Playnite Stardust Portrait Card Lift Style -->
         <Style x:Key="BypassCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Margin" Value="0"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="UseLayoutRounding" Value="True"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                    <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="PremiumSearchBoxStyle" TargetType="TextBox">
-            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Padding" Value="30,0,4,0"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="Template">
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform">
                 <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="SearchBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" SnapsToDevicePixels="True">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ScrollViewer x:Name="PART_ContentHost" Grid.Column="0" Margin="0" VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" Style="{StaticResource ClearSearchButtonStyle}"/>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SearchBorder" Property="BorderBrush" Value="{DynamicResource ButtonHoverBorderBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="SearchBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="SearchBorder" Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
+                    <TransformGroup>
+                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform Y="0"/>
+                    </TransformGroup>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <EventTrigger RoutedEvent="MouseEnter">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+                                             To="1.028" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                                             To="1.028" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                                             To="-4" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <EventTrigger RoutedEvent="MouseLeave">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleX)"
+                                             To="1" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(ScaleTransform.ScaleY)"
+                                             To="1" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(TranslateTransform.Y)"
+                                             To="0" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Provider Tile RadioButton Style (Reference Images 1, 3, 9, 12, 13, 14) -->
@@ -133,123 +114,6 @@
                                 <Setter TargetName="PillBorder" Property="Background" Value="#4DFFFFFF"/>
                                 <Setter TargetName="PillBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                 <Setter TargetName="PillBorder" Property="BorderThickness" Value="2"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- ComboBox Style for Dropdown Filters -->
-        <Style x:Key="ManifestComboBoxStyle" TargetType="ComboBox">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="12,6"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid Background="Transparent">
-                            <ToggleButton Name="DropDownToggle"
-                                          Grid.Column="0"
-                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                          ClickMode="Press"
-                                          Background="{TemplateBinding Background}"
-                                          BorderBrush="{TemplateBinding BorderBrush}"
-                                          BorderThickness="{TemplateBinding BorderThickness}"
-                                          Foreground="{TemplateBinding Foreground}"
-                                          Padding="0">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border Name="toggleBorder"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="{TemplateBinding BorderBrush}"
-                                                BorderThickness="{TemplateBinding BorderThickness}"
-                                                CornerRadius="4"
-                                                Padding="{TemplateBinding Padding}">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="28"/>
-                                                </Grid.ColumnDefinitions>
-                                                <ContentPresenter Grid.Column="0"
-                                                                  Content="{TemplateBinding Content}"
-                                                                  Margin="10,0,0,0"
-                                                                  VerticalAlignment="Center"/>
-                                                <TextBlock Grid.Column="1"
-                                                           Text="▾"
-                                                           Foreground="{DynamicResource MutedForegroundBrush}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="11"
-                                                           Margin="0,0,4,0"/>
-                                            </Grid>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="toggleBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                            </Trigger>
-                                            <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="toggleBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                                <ContentPresenter Name="contentPresenter"
-                                                  Content="{TemplateBinding SelectionBoxItem}"
-                                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                  ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
-                            </ToggleButton>
-                            <Popup Name="PART_Popup"
-                                   AllowsTransparency="True"
-                                   IsOpen="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                   Placement="Bottom"
-                                   PopupAnimation="Fade"
-                                   Margin="0,3,0,0">
-                                <Border Background="{DynamicResource CardBackgroundBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        Padding="4">
-                                    <ScrollViewer CanContentScroll="True"
-                                                  MinWidth="{Binding ActualWidth, ElementName=DropDownToggle}"
-                                                  MaxHeight="180">
-                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- ComboBoxItem Style -->
-        <Style TargetType="ComboBoxItem">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="Padding" Value="12,8"/>
-            <Setter Property="Margin" Value="1"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="itemBorder"
-                                Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}"
-                                CornerRadius="3">
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                                <Setter Property="Foreground" Value="White"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -322,80 +186,6 @@
             <TextBlock x:Name="DebugInfo" Text="DEBUG" Foreground="White" FontSize="12"/>
         </Border>
 
-        <!-- Dynamic Provider Atmospheric Backdrop (Changes with Active Provider Tile) -->
-        <Border Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Background">
-                        <Setter.Value>
-                            <RadialGradientBrush GradientOrigin="0.5,0.18" Center="0.5,0.18" RadiusX="0.85" RadiusY="0.65">
-                                <GradientStop Color="#2B2E3B" Offset="0.0"/>
-                                <GradientStop Color="#11131B" Offset="0.55"/>
-                                <GradientStop Color="#07080C" Offset="1.0"/>
-                            </RadialGradientBrush>
-                        </Setter.Value>
-                    </Setter>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryUbisoft}" Value="True">
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <RadialGradientBrush GradientOrigin="0.5,0.15" Center="0.5,0.15" RadiusX="0.85" RadiusY="0.65">
-                                        <GradientStop Color="#3B2A1E" Offset="0.0"/>
-                                        <GradientStop Color="#161214" Offset="0.55"/>
-                                        <GradientStop Color="#07080C" Offset="1.0"/>
-                                    </RadialGradientBrush>
-                                </Setter.Value>
-                            </Setter>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryEA}" Value="True">
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <RadialGradientBrush GradientOrigin="0.5,0.15" Center="0.5,0.15" RadiusX="0.85" RadiusY="0.65">
-                                        <GradientStop Color="#3A1B1E" Offset="0.0"/>
-                                        <GradientStop Color="#140D11" Offset="0.55"/>
-                                        <GradientStop Color="#07080C" Offset="1.0"/>
-                                    </RadialGradientBrush>
-                                </Setter.Value>
-                            </Setter>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryRockstar}" Value="True">
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <RadialGradientBrush GradientOrigin="0.5,0.15" Center="0.5,0.15" RadiusX="0.85" RadiusY="0.65">
-                                        <GradientStop Color="#3A2910" Offset="0.0"/>
-                                        <GradientStop Color="#17110C" Offset="0.55"/>
-                                        <GradientStop Color="#07080C" Offset="1.0"/>
-                                    </RadialGradientBrush>
-                                </Setter.Value>
-                            </Setter>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryDenuvo}" Value="True">
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <RadialGradientBrush GradientOrigin="0.5,0.15" Center="0.5,0.15" RadiusX="0.85" RadiusY="0.65">
-                                        <GradientStop Color="#2B1418" Offset="0.0"/>
-                                        <GradientStop Color="#120B0E" Offset="0.55"/>
-                                        <GradientStop Color="#07080C" Offset="1.0"/>
-                                    </RadialGradientBrush>
-                                </Setter.Value>
-                            </Setter>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryOthers}" Value="True">
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <RadialGradientBrush GradientOrigin="0.5,0.15" Center="0.5,0.15" RadiusX="0.85" RadiusY="0.65">
-                                        <GradientStop Color="#152347" Offset="0.0"/>
-                                        <GradientStop Color="#0C1120" Offset="0.55"/>
-                                        <GradientStop Color="#07080C" Offset="1.0"/>
-                                    </RadialGradientBrush>
-                                </Setter.Value>
-                            </Setter>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-        </Border>
-
         <!-- Content Area -->
         <Grid Grid.Row="1" Margin="28,18,28,16">
             <Grid.RowDefinitions>
@@ -410,7 +200,7 @@
                        VerticalAlignment="Top"
                        HorizontalAlignment="Left"
                        Margin="0,6,0,0"
-                       FontSize="28"
+                       FontSize="26"
                        FontWeight="ExtraBold"
                        Opacity="0.35"
                        Foreground="White"
@@ -419,6 +209,9 @@
                     <Style TargetType="TextBlock">
                         <Setter Property="Text" Value="BYPASS"/>
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryAll}" Value="True">
+                                <Setter Property="Text" Value="ALL"/>
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsChecked, ElementName=CategoryDenuvo}" Value="True">
                                 <Setter Property="Text" Value="DENUVO"/>
                             </DataTrigger>
@@ -450,9 +243,18 @@
                     <TranslateTransform x:Name="ProviderShowcaseTranslate" Y="0"/>
                 </Grid.RenderTransform>
 
-                <!-- Centered 5 Provider Tiles -->
+                <!-- Centered 6 Provider Tiles -->
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalAlignment="Center" Focusable="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <!-- ALL -->
+                        <RadioButton x:Name="CategoryAll" Style="{StaticResource CategoryPillRadioButtonStyle}"
+                                     GroupName="BypassCategory" Tag="ALL" Checked="CategoryFilter_Checked">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE80A;" FontFamily="Segoe MDL2 Assets" FontSize="26" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                                <TextBlock Text="ALL" FontSize="10" FontWeight="ExtraBold" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
                         <!-- UBISOFT -->
                         <RadioButton x:Name="CategoryUbisoft" Style="{StaticResource CategoryPillRadioButtonStyle}"
                                      GroupName="BypassCategory" Tag="UBISOFT" Checked="CategoryFilter_Checked">
@@ -512,56 +314,73 @@
                 </ScrollViewer>
             </Grid>
 
-            <!-- Search & Actions Command Bar (Hidden until category is picked) -->
-            <Grid x:Name="BypassSearchBar" Grid.Row="1" Margin="0,0,0,14" VerticalAlignment="Center" Visibility="Collapsed" Opacity="0">
+            <!-- Raycast Unified Command Dock + Right Actions (Hidden until category is picked) -->
+            <Grid x:Name="BypassSearchBar" Grid.Row="1" Margin="0,0,0,16" VerticalAlignment="Center" Visibility="Collapsed" Opacity="0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                
-                <!-- SearchBox with Placeholder -->
-                <Grid Grid.Column="0">
-                    <TextBox x:Name="SearchBox" Style="{StaticResource PremiumSearchBoxStyle}"
-                             TextChanged="SearchBox_TextChanged"
-                             VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
-                        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="Search game bypass files..." Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="{x:Null}">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </StackPanel>
-                </Grid>
-                
-                <!-- Sort Dropdown -->
-                <ComboBox Grid.Column="1" x:Name="SortComboBox" Width="140" Height="36"
-                          Style="{StaticResource ManifestComboBoxStyle}"
-                          VerticalAlignment="Center" Margin="0,0,8,0"
-                          SelectionChanged="SortComboBox_SelectionChanged">
-                    <ComboBoxItem Content="Name A-Z" Tag="NameAsc"/>
-                    <ComboBoxItem Content="Name Z-A" Tag="NameDesc"/>
-                    <ComboBoxItem Content="Newest First" Tag="DateDesc"/>
-                    <ComboBoxItem Content="Oldest First" Tag="DateAsc"/>
-                </ComboBox>
+
+                <!-- Single Integrated Command Dock (Search + Sort) -->
+                <Border x:Name="CommandDockBorder" Grid.Column="0"
+                        Height="40"
+                        Style="{DynamicResource RaycastCommandDockStyle}"
+                        Margin="0,0,10,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Search segment -->
+                        <Grid Grid.Column="0">
+                            <TextBox x:Name="SearchBox"
+                                     Style="{DynamicResource RaycastDockSearchBoxStyle}"
+                                     TextChanged="SearchBox_TextChanged"
+                                     VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Search}" Width="14" Height="14" Foreground="#71717A" Margin="0,0,9,0"/>
+                                <TextBlock Text="Search game bypass files..." Foreground="#71717A" FontSize="12.5" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Grid.Column="1" Height="20" Background="#17FFFFFF" VerticalAlignment="Center"/>
+
+                        <!-- Sort Dropdown segment -->
+                        <ComboBox Grid.Column="2" x:Name="SortComboBox" MinWidth="132" Height="38"
+                                  Style="{DynamicResource RaycastDockComboBoxStyle}"
+                                  Tag="{StaticResource IconGeometry.ArrowUpDown}"
+                                  VerticalAlignment="Center"
+                                  SelectionChanged="SortComboBox_SelectionChanged">
+                            <ComboBoxItem Content="Name A-Z" Tag="NameAsc"/>
+                            <ComboBoxItem Content="Name Z-A" Tag="NameDesc"/>
+                            <ComboBoxItem Content="Newest First" Tag="DateDesc"/>
+                            <ComboBoxItem Content="Oldest First" Tag="DateAsc"/>
+                        </ComboBox>
+                    </Grid>
+                </Border>
 
                 <!-- Action Buttons -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="RefreshButton" Width="36" Height="36" Click="Refresh_Click"
-                            Style="{StaticResource RoundedButtonStyle}"
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RefreshButton" Width="40" Height="40" Padding="0" Click="Refresh_Click"
+                            Style="{DynamicResource RaycastToolbarButtonStyle}"
                             ToolTip="Refresh Bypass Files">
-                        <Path Width="15" Height="15" Stretch="Uniform" Fill="{DynamicResource ForegroundBrush}" Data="{StaticResource IconGeometry.Refresh}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.RefreshStroke}" Width="15" Height="15" Foreground="{DynamicResource ForegroundBrush}"/>
                     </Button>
                     <StackPanel Visibility="Collapsed">
                         <Button x:Name="BackButton" Click="BackToDashboard_Click">
@@ -614,49 +433,58 @@
                                HorizontalAlignment="Center"/>
                 </StackPanel>
 
-                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,14,0" x:Name="CardsScrollViewer"
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="-6,-10,0,0" Padding="0,0,6,0" x:Name="CardsScrollViewer"
                               helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-                    <ItemsControl x:Name="FileCards" ItemsSource="{Binding Files, Mode=OneWay}" Margin="0,0,0,6">
+                    <ItemsControl x:Name="FileCards" ItemsSource="{Binding Files, Mode=OneWay}" Margin="6,10,0,6">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel x:Name="CardPanel" IsItemsHost="True" Orientation="Horizontal" HorizontalAlignment="Left"/>
+                                <WrapPanel x:Name="CardPanel" IsItemsHost="True" Orientation="Horizontal" HorizontalAlignment="Stretch"/>
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Style="{StaticResource BypassCardStyle}" CornerRadius="12" ClipToBounds="True" MinWidth="165" Height="255" Margin="0,0,14,14" MouseLeftButtonUp="FileCard_MouseLeftButtonUp" Cursor="Hand" x:Name="CardBorder" Loaded="CardBorder_Loaded" Unloaded="CardBorder_Unloaded" ToolTip="{Binding Name}">
-                                    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="11" ClipToBounds="True" Loaded="ThumbnailBorder_Loaded" SizeChanged="ThumbnailBorder_SizeChanged">
-                                        <Grid>
-                                            <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="40" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.25"/>
-                                            <Image x:Name="ThumbnailImage"
-                                                   Stretch="UniformToFill"
-                                                   RenderOptions.BitmapScalingMode="Linear"
-                                                   VerticalAlignment="Stretch"
-                                                   HorizontalAlignment="Stretch"/>
-                                            <Border VerticalAlignment="Bottom" Height="76" IsHitTestVisible="False">
-                                                <Border.Background>
-                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                        <GradientStop Color="#0007080C" Offset="0"/>
-                                                        <GradientStop Color="#CC07080C" Offset="0.65"/>
-                                                        <GradientStop Color="#F207080C" Offset="1"/>
-                                                    </LinearGradientBrush>
-                                                </Border.Background>
-                                            </Border>
-                                            <TextBlock Text="{Binding Name}"
-                                                       FontWeight="Bold"
+                                <Border Style="{StaticResource BypassCardStyle}" MinWidth="165" Height="284" Margin="0,0,14,16" MouseLeftButtonUp="FileCard_MouseLeftButtonUp" Cursor="Hand" x:Name="CardBorder" Loaded="CardBorder_Loaded" Unloaded="CardBorder_Unloaded" ToolTip="{Binding Name}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="232"/>
+                                            <RowDefinition Height="52"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- Clean Unobstructed Portrait Poster (Epic / Playnite Stardust style) -->
+                                        <Border x:Name="PosterFrame" Grid.Row="0" Background="#0A0B0E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="10" ClipToBounds="True" Loaded="ThumbnailBorder_Loaded" SizeChanged="ThumbnailBorder_SizeChanged">
+                                            <Grid>
+                                                <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Gamepad}" Width="34" Height="34" Foreground="#2EFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <Image x:Name="ThumbnailImage"
+                                                       Stretch="UniformToFill"
+                                                       RenderOptions.BitmapScalingMode="Linear"
+                                                       VerticalAlignment="Stretch"
+                                                       HorizontalAlignment="Stretch"/>
+                                                <Border x:Name="PosterHoverWash" Background="#16FFFFFF" Opacity="0" IsHitTestVisible="False"/>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Clean Below-Poster Footer -->
+                                        <StackPanel Grid.Row="1" Margin="2,8,2,0" VerticalAlignment="Top" IsHitTestVisible="False">
+                                            <TextBlock x:Name="CardTitleText"
+                                                       Text="{Binding Name}"
+                                                       FontWeight="SemiBold"
                                                        FontSize="12.5"
-                                                       Foreground="White"
-                                                       TextAlignment="Center"
-                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource ForegroundBrush}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding CardSubtitleDisplay}"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource MutedForegroundBrush}"
                                                        TextTrimming="CharacterEllipsis"
-                                                       MaxHeight="42"
-                                                       VerticalAlignment="Bottom"
-                                                       HorizontalAlignment="Center"
-                                                       Margin="10,0,10,12"
-                                                       IsHitTestVisible="False"/>
-                                        </Grid>
-                                    </Border>
+                                                       Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </Border>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="CardBorder" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="PosterHoverWash" Property="Opacity" Value="1"/>
+                                        <Setter TargetName="CardTitleText" Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                    </Trigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using SteamPluginManager;
 using SteamPluginManager.Services.API;
 
@@ -14,12 +15,32 @@ namespace SteamPluginManager.Views
 {
     public partial class Sidebar : UserControl
     {
+        public static readonly DependencyProperty IsSidebarCollapsedProperty = DependencyProperty.Register(
+            nameof(IsSidebarCollapsed),
+            typeof(bool),
+            typeof(Sidebar),
+            new PropertyMetadata(false, OnIsSidebarCollapsedChanged));
+
+        public bool IsSidebarCollapsed
+        {
+            get => (bool)GetValue(IsSidebarCollapsedProperty);
+            set => SetValue(IsSidebarCollapsedProperty, value);
+        }
+
+        public event EventHandler? SidebarWidthChanged;
+        public event EventHandler<bool>? WorkspaceModeRequested;
+
+        private const string RegistryKeyPath = @"Software\SteamPluginManager";
+        private const string SidebarCollapsedValueName = "SidebarCollapsed";
+
         private bool _isSyncingUnlockerToggle;
+        private bool _isRecompMode;
         private readonly DispatcherTimer _visibilityRefreshTimer;
 
         public Sidebar()
         {
             InitializeComponent();
+            IsSidebarCollapsed = LoadCollapsedPreference();
             _visibilityRefreshTimer = new DispatcherTimer
             {
                 Interval = TimeSpan.FromMinutes(2)
@@ -27,6 +48,62 @@ namespace SteamPluginManager.Views
             _visibilityRefreshTimer.Tick += SidebarVisibilityRefreshTimer_Tick;
             Loaded += Sidebar_Loaded;
             Unloaded += Sidebar_Unloaded;
+        }
+
+        private static void OnIsSidebarCollapsedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is Sidebar sidebar)
+                sidebar.ApplyCollapsedState((bool)e.NewValue);
+        }
+
+        private void SidebarCollapseButton_Click(object sender, RoutedEventArgs e)
+        {
+            bool nextState = !IsSidebarCollapsed;
+            IsSidebarCollapsed = nextState;
+            SaveCollapsedPreference(nextState);
+        }
+
+        private static bool LoadCollapsedPreference()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RegistryKeyPath);
+                if (key?.GetValue(SidebarCollapsedValueName) is int value)
+                    return value == 1;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[Sidebar] Failed to load collapsed preference: {ex.Message}");
+            }
+            return false;
+        }
+
+        private static void SaveCollapsedPreference(bool collapsed)
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(RegistryKeyPath);
+                key?.SetValue(SidebarCollapsedValueName, collapsed ? 1 : 0);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[Sidebar] Failed to save collapsed preference: {ex.Message}");
+            }
+        }
+
+        private void ApplyCollapsedState(bool collapsed)
+        {
+            Width = collapsed ? 64 : 196;
+            var labelVisibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+            if (SidebarMenuLabel != null) SidebarMenuLabel.Visibility = labelVisibility;
+            if (DiscoverGroupLabel != null) DiscoverGroupLabel.Visibility = labelVisibility;
+            if (CollectionGroupLabel != null) CollectionGroupLabel.Visibility = labelVisibility;
+            if (RecompGroupLabel != null) RecompGroupLabel.Visibility = labelVisibility;
+            if (SystemGroupLabel != null) SystemGroupLabel.Visibility = labelVisibility;
+            if (SidebarCollapseButton != null)
+                SidebarCollapseButton.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+
+            SidebarWidthChanged?.Invoke(this, EventArgs.Empty);
         }
 
         private void Sidebar_Loaded(object sender, RoutedEventArgs e)
@@ -135,15 +212,49 @@ namespace SteamPluginManager.Views
             });
         }
 
+        public void SetWorkspaceSwitcherVisible(bool visible)
+        {
+            void Apply()
+            {
+                if (WorkspaceSwitchButton != null)
+                    WorkspaceSwitchButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (Dispatcher.CheckAccess())
+                Apply();
+            else
+                Dispatcher.Invoke(Apply);
+        }
+
         public void SetAppMode(bool isRecompMode)
         {
-            Dispatcher.Invoke(() =>
+            void Apply()
             {
+                _isRecompMode = isRecompMode;
+                string targetName = isRecompMode ? "HZ Lua Manager" : "HZ Recomp";
+                if (WorkspaceSwitchLabel != null)
+                    WorkspaceSwitchLabel.Text = targetName;
+                if (WorkspaceSwitchButton != null)
+                {
+                    WorkspaceSwitchButton.ToolTip = $"Switch to {targetName}";
+                    System.Windows.Automation.AutomationProperties.SetName(WorkspaceSwitchButton, $"Switch to {targetName}");
+                }
+
                 if (LuaManagerNavPanel != null)
                     LuaManagerNavPanel.Visibility = isRecompMode ? Visibility.Collapsed : Visibility.Visible;
                 if (RecompNavPanel != null)
                     RecompNavPanel.Visibility = isRecompMode ? Visibility.Visible : Visibility.Collapsed;
-            });
+            }
+
+            if (Dispatcher.CheckAccess())
+                Apply();
+            else
+                Dispatcher.Invoke(Apply);
+        }
+
+        private void WorkspaceSwitchButton_Click(object sender, RoutedEventArgs e)
+        {
+            WorkspaceModeRequested?.Invoke(this, !_isRecompMode);
         }
 
         public void SetAdminVisibility(bool isAdmin)
@@ -295,6 +406,7 @@ namespace SteamPluginManager.Views
                 void Clear(Button? b)
                 {
                     if (b == null) return;
+                    b.Tag = null;
                     b.ClearValue(BackgroundProperty);
                     b.ClearValue(BorderBrushProperty);
                     b.ClearValue(BorderThicknessProperty);
@@ -356,10 +468,7 @@ namespace SteamPluginManager.Views
 
                 if (select != null)
                 {
-                    // Apply selected visuals using dynamic resources defined in themes
-                    select.SetResourceReference(BackgroundProperty, "SelectedBrush");
-                    select.SetResourceReference(BorderBrushProperty, "AccentBrush");
-                    select.BorderThickness = new Thickness(3, 0, 0, 0);
+                    select.Tag = "Active";
                 }
             });
         }

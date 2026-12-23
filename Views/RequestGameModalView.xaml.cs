@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using SteamPluginManager.Helpers;
@@ -25,15 +26,32 @@ namespace SteamPluginManager.Views
         private Func<int, bool>? _isGameAvailableInApp;
         private Action? _onGameAddedOrRequested;
 
+        private static readonly SolidColorBrush StageCompletedBgBrush = new((Color)ColorConverter.ConvertFromString("#2410B981"));
+        private static readonly SolidColorBrush StageCompletedBorderBrush = new((Color)ColorConverter.ConvertFromString("#6610B981"));
         private static readonly SolidColorBrush StageCompletedBrush = new((Color)ColorConverter.ConvertFromString("#10B981"));
-        private static readonly SolidColorBrush StageActiveBrush = new((Color)ColorConverter.ConvertFromString("#3B82F6"));
+        private static readonly SolidColorBrush StageActiveRowBrush = new((Color)ColorConverter.ConvertFromString("#123B82F6"));
+        private static readonly SolidColorBrush StageActiveTextBrush = new((Color)ColorConverter.ConvertFromString("#93C5FD"));
+        private static readonly SolidColorBrush StageActiveBorderBrush = new((Color)ColorConverter.ConvertFromString("#4D3B82F6"));
+        private static readonly SolidColorBrush StageFailedBgBrush = new((Color)ColorConverter.ConvertFromString("#24EF4444"));
+        private static readonly SolidColorBrush StageFailedBorderBrush = new((Color)ColorConverter.ConvertFromString("#66EF4444"));
+        private static readonly SolidColorBrush StageFailedBrush = new((Color)ColorConverter.ConvertFromString("#EF4444"));
+        private static readonly SolidColorBrush StageFailedTextBrush = new((Color)ColorConverter.ConvertFromString("#FCA5A5"));
         private static readonly SolidColorBrush StageInactiveBgBrush = new((Color)ColorConverter.ConvertFromString("#1A202C"));
         private static readonly SolidColorBrush StageInactiveBorderBrush = new((Color)ColorConverter.ConvertFromString("#2D3748"));
         private static readonly SolidColorBrush StageMutedTextBrush = new((Color)ColorConverter.ConvertFromString("#94A3B8"));
         private static readonly SolidColorBrush StageWhiteBrush = new(Colors.White);
-        private static readonly SolidColorBrush StageFailedBrush = new((Color)ColorConverter.ConvertFromString("#EF4444"));
+        private static readonly string[] DefaultStageDetails =
+        {
+            "Check display name",
+            "Verify AppID on Steam Store",
+            "Search upstream game source",
+            "Upload to catalog or alert admin",
+            "Check companion Online-Fix"
+        };
+        private int _activeSpinnerStage = -1;
+        private TextBlock? GuideToggleChevronElement => ToggleRequestGuideButton?.Template?.FindName("GuideToggleChevron", ToggleRequestGuideButton) as TextBlock;
 
-        private sealed record RequestErrorGuideItem(string Code, string Title, string Description);
+        internal sealed record RequestErrorGuideItem(string Code, string Title, string Description);
 
         private static readonly RequestErrorGuideItem[] RequestErrorCatalog =
         {
@@ -48,7 +66,11 @@ namespace SteamPluginManager.Views
             new("REQ-009", "Unexpected Request Error", "An unexpected network or runtime exception occurred while processing the request.")
         };
 
+        internal static IReadOnlyList<RequestErrorGuideItem> GetErrorGuideItems() => RequestErrorCatalog;
+
         public bool IsOpen { get; private set; }
+        public bool IsStandaloneHost { get; set; }
+        public event Action? ModalClosed;
 
         public RequestGameModalView()
         {
@@ -72,15 +94,10 @@ namespace SteamPluginManager.Views
                 if (RequestFlowGuideContent != null)
                 {
                     RequestFlowGuideContent.Visibility = Visibility.Collapsed;
-                    if (GuideToggleChevron != null)
-                        GuideToggleChevron.Text = "\uE70D";
+                    SetGuideChevron(isOpen: false);
                 }
 
-                if (RequestValidationText != null)
-                {
-                    RequestValidationText.Visibility = Visibility.Collapsed;
-                    RequestValidationText.Text = string.Empty;
-                }
+                ClearRequestValidation();
 
                 if (SubmitRequestButton != null)
                 {
@@ -94,19 +111,32 @@ namespace SteamPluginManager.Views
                     CancelRequestButton.Content = "Cancel";
                 }
 
+                if (CloseModalButton != null)
+                    CloseModalButton.IsEnabled = true;
+
+                if (ProgressAppIdText != null)
+                    ProgressAppIdText.Text = string.Empty;
+
                 if (RequestUrlTextBox != null)
                 {
                     RequestUrlTextBox.Text = string.Empty;
                 }
 
-                var mainShell = WindowNavigator.GetMainShell();
-                if (mainShell != null)
+                if (IsStandaloneHost)
                 {
-                    mainShell.ShowGlobalModal(this);
+                    this.Visibility = Visibility.Visible;
                 }
                 else
                 {
-                    this.Visibility = Visibility.Visible;
+                    var mainShell = WindowNavigator.GetMainShell();
+                    if (mainShell != null)
+                    {
+                        mainShell.ShowGlobalModal(this);
+                    }
+                    else
+                    {
+                        this.Visibility = Visibility.Visible;
+                    }
                 }
 
                 RequestUrlTextBox?.Focus();
@@ -120,16 +150,31 @@ namespace SteamPluginManager.Views
                 IsOpen = false;
                 HideRequestProgress();
 
-                var mainShell = WindowNavigator.GetMainShell();
-                if (mainShell != null)
+                if (IsStandaloneHost)
                 {
-                    mainShell.HideGlobalModal();
+                    this.Visibility = Visibility.Collapsed;
+                    ModalClosed?.Invoke();
                 }
                 else
                 {
-                    this.Visibility = Visibility.Collapsed;
+                    var mainShell = WindowNavigator.GetMainShell();
+                    if (mainShell != null)
+                    {
+                        mainShell.HideGlobalModal();
+                    }
+                    else
+                    {
+                        this.Visibility = Visibility.Collapsed;
+                    }
                 }
             });
+        }
+
+        private void SetGuideChevron(bool isOpen)
+        {
+            var chevron = GuideToggleChevronElement;
+            if (chevron != null)
+                chevron.Text = isOpen ? "\uE70D" : "\uE76C";
         }
 
         private void ToggleRequestGuideButton_Click(object sender, RoutedEventArgs e)
@@ -138,10 +183,39 @@ namespace SteamPluginManager.Views
 
             bool isCurrentlyVisible = RequestFlowGuideContent.Visibility == Visibility.Visible;
             RequestFlowGuideContent.Visibility = isCurrentlyVisible ? Visibility.Collapsed : Visibility.Visible;
-            if (GuideToggleChevron != null)
+            SetGuideChevron(isOpen: !isCurrentlyVisible);
+        }
+
+        private void PasteButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
             {
-                // Up chevron \uE70E when open, Down chevron \uE70D when closed
-                GuideToggleChevron.Text = isCurrentlyVisible ? "\uE70D" : "\uE70E";
+                if (Clipboard.ContainsText() && RequestUrlTextBox != null)
+                {
+                    RequestUrlTextBox.Text = Clipboard.GetText().Trim();
+                    RequestUrlTextBox.CaretIndex = RequestUrlTextBox.Text.Length;
+                    RequestUrlTextBox.Focus();
+                }
+            }
+            catch { }
+        }
+
+        private void RequestUrlTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            ClearRequestValidation();
+        }
+
+        private void Modal_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && (CancelRequestButton?.IsEnabled ?? true))
+            {
+                HideModal();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && RequestInputSection?.Visibility == Visibility.Visible && (SubmitRequestButton?.IsEnabled ?? false))
+            {
+                SubmitRequestButton_Click(SubmitRequestButton, new RoutedEventArgs());
+                e.Handled = true;
             }
         }
 
@@ -162,14 +236,13 @@ namespace SteamPluginManager.Views
 
                 SubmitRequestButton.IsEnabled = false;
                 CancelRequestButton.IsEnabled = false;
-                RequestValidationText.Visibility = Visibility.Collapsed;
+                if (CloseModalButton != null) CloseModalButton.IsEnabled = false;
+                ClearRequestValidation();
 
                 var input = RequestUrlTextBox?.Text?.Trim() ?? string.Empty;
 
                 if (string.IsNullOrWhiteSpace(input))
                 {
-                    SubmitRequestButton.IsEnabled = true;
-                    CancelRequestButton.IsEnabled = true;
                     ShowRequestError("REQ-001", "Please enter a Steam AppID or URL.");
                     return;
                 }
@@ -194,8 +267,6 @@ namespace SteamPluginManager.Views
                     }
                     else
                     {
-                        SubmitRequestButton.IsEnabled = true;
-                        CancelRequestButton.IsEnabled = true;
                         ShowRequestError("REQ-002", "Invalid input. Please enter a numeric Steam AppID (e.g. 730310) or a valid Steam Store / SteamDB URL.");
                         return;
                     }
@@ -204,11 +275,12 @@ namespace SteamPluginManager.Views
                 // Check if game already exists in-app
                 if (_isGameAvailableInApp != null && _isGameAvailableInApp(appId))
                 {
-                    SubmitRequestButton.IsEnabled = true;
-                    CancelRequestButton.IsEnabled = true;
                     ShowRequestError("REQ-003", "Game already available in-app.");
                     return;
                 }
+
+                if (ProgressAppIdText != null)
+                    ProgressAppIdText.Text = $"#{appId}";
 
                 SetRequestStage(1, "Validating profile...");
                 var displayName = await DashboardView.GetCurrentDisplayNameAsync();
@@ -224,8 +296,7 @@ namespace SteamPluginManager.Views
                 if (RequestFlowGuideContent != null)
                 {
                     RequestFlowGuideContent.Visibility = Visibility.Collapsed;
-                    if (GuideToggleChevron != null)
-                        GuideToggleChevron.Text = "\uE70D";
+                    SetGuideChevron(isOpen: false);
                 }
 
                 // Stage 2: Verify AppID is valid and exists on Steam Store or SteamDB
@@ -426,6 +497,7 @@ namespace SteamPluginManager.Views
             {
                 SubmitRequestButton.IsEnabled = true;
                 CancelRequestButton.IsEnabled = true;
+                if (CloseModalButton != null) CloseModalButton.IsEnabled = true;
                 SubmitRequestButton.Content = "Submit";
             }
         }
@@ -436,37 +508,56 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                var circles = new[] { Stage1Circle, Stage2Circle, Stage3Circle, Stage4Circle, Stage5Circle };
+                StopAllSpinners();
+
+                var rows = new[] { Stage1Row, Stage2Row, Stage3Row, Stage4Row, Stage5Row };
+                var dots = new[] { Stage1Dot, Stage2Dot, Stage3Dot, Stage4Dot, Stage5Dot };
                 var icons = new[] { Stage1Icon, Stage2Icon, Stage3Icon, Stage4Icon, Stage5Icon };
+                var spinners = new[] { Stage1Spinner, Stage2Spinner, Stage3Spinner, Stage4Spinner, Stage5Spinner };
                 var labels = new[] { Stage1Label, Stage2Label, Stage3Label, Stage4Label, Stage5Label };
-                var conns = new[] { StageConn1, StageConn2, StageConn3, StageConn4 };
+                var details = new[] { Stage1Detail, Stage2Detail, Stage3Detail, Stage4Detail, Stage5Detail };
+                var statuses = new[] { Stage1Status, Stage2Status, Stage3Status, Stage4Status, Stage5Status };
+
+                var muted = TryFindBrush("MutedForegroundBrush") ?? StageMutedTextBrush;
+                var border = TryFindBrush("BorderBrush") ?? StageInactiveBorderBrush;
+                var btnBg = TryFindBrush("ButtonBackgroundBrush") ?? StageInactiveBgBrush;
 
                 for (int i = 0; i < 5; i++)
                 {
-                    if (circles[i] != null)
+                    if (rows[i] != null) rows[i].Background = Brushes.Transparent;
+                    if (dots[i] != null)
                     {
-                        circles[i].Background = (Brush)FindResource("InputBackgroundBrush") ?? StageInactiveBgBrush;
-                        circles[i].BorderBrush = (Brush)FindResource("BorderBrush") ?? StageInactiveBorderBrush;
+                        dots[i].Visibility = Visibility.Visible;
+                        dots[i].Background = btnBg;
+                        dots[i].BorderBrush = border;
                     }
+                    if (spinners[i] != null) spinners[i].Visibility = Visibility.Collapsed;
                     if (icons[i] != null)
                     {
+                        icons[i].FontFamily = new FontFamily("Segoe UI");
                         icons[i].Text = (i + 1).ToString();
-                        icons[i].Foreground = (Brush)FindResource("MutedForegroundBrush") ?? StageMutedTextBrush;
+                        icons[i].Foreground = muted;
                     }
-                    if (labels[i] != null)
+                    if (labels[i] != null) labels[i].Foreground = muted;
+                    if (details[i] != null)
                     {
-                        labels[i].Foreground = (Brush)FindResource("MutedForegroundBrush") ?? StageMutedTextBrush;
-                        labels[i].FontWeight = FontWeights.SemiBold;
+                        details[i].Text = DefaultStageDetails[i];
+                        details[i].Foreground = muted;
+                    }
+                    if (statuses[i] != null)
+                    {
+                        statuses[i].Text = "—";
+                        statuses[i].Foreground = muted;
                     }
                 }
 
-                for (int i = 0; i < 4; i++)
+                if (RequestProgressBar != null)
                 {
-                    if (conns[i] != null)
-                    {
-                        conns[i].Background = (Brush)FindResource("BorderBrush") ?? StageInactiveBorderBrush;
-                    }
+                    RequestProgressBar.IsIndeterminate = true;
+                    RequestProgressBar.Value = 0;
                 }
+
+                UpdateStepBadge("STEP 1 / 5", StageActiveRowBrush, StageActiveBorderBrush, StageActiveTextBrush);
             }
             catch (Exception ex)
             {
@@ -478,17 +569,23 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                var circles = new[] { Stage1Circle, Stage2Circle, Stage3Circle, Stage4Circle, Stage5Circle };
+                var rows = new[] { Stage1Row, Stage2Row, Stage3Row, Stage4Row, Stage5Row };
+                var dots = new[] { Stage1Dot, Stage2Dot, Stage3Dot, Stage4Dot, Stage5Dot };
                 var icons = new[] { Stage1Icon, Stage2Icon, Stage3Icon, Stage4Icon, Stage5Icon };
+                var spinners = new[] { Stage1Spinner, Stage2Spinner, Stage3Spinner, Stage4Spinner, Stage5Spinner };
+                var rotates = new[] { Stage1Rotate, Stage2Rotate, Stage3Rotate, Stage4Rotate, Stage5Rotate };
                 var labels = new[] { Stage1Label, Stage2Label, Stage3Label, Stage4Label, Stage5Label };
-                var conns = new[] { StageConn1, StageConn2, StageConn3, StageConn4 };
+                var details = new[] { Stage1Detail, Stage2Detail, Stage3Detail, Stage4Detail, Stage5Detail };
+                var statuses = new[] { Stage1Status, Stage2Status, Stage3Status, Stage4Status, Stage5Status };
 
-                var accent = (Brush)FindResource("AccentBrush") ?? StageActiveBrush;
-                var muted = (Brush)FindResource("MutedForegroundBrush") ?? StageMutedTextBrush;
-                var border = (Brush)FindResource("BorderBrush") ?? StageInactiveBorderBrush;
-                var inputBg = (Brush)FindResource("InputBackgroundBrush") ?? StageInactiveBgBrush;
-                var foreground = (Brush)FindResource("ForegroundBrush") ?? StageWhiteBrush;
-                var danger = (Brush)FindResource("DangerButtonBrush") ?? StageFailedBrush;
+                var muted = TryFindBrush("MutedForegroundBrush") ?? StageMutedTextBrush;
+                var border = TryFindBrush("BorderBrush") ?? StageInactiveBorderBrush;
+                var btnBg = TryFindBrush("ButtonBackgroundBrush") ?? StageInactiveBgBrush;
+                var foreground = TryFindBrush("ForegroundBrush") ?? StageWhiteBrush;
+                var mdl2 = new FontFamily("Segoe MDL2 Assets");
+                var uiFont = new FontFamily("Segoe UI");
+
+                int newSpinnerStage = -1;
 
                 for (int i = 0; i < 5; i++)
                 {
@@ -497,107 +594,131 @@ namespace SteamPluginManager.Views
                     {
                         if (stageNum == 5 && !stage5Success)
                         {
-                            // Online-Fix not found or failed -> show cross icon (✕)
-                            if (circles[i] != null)
+                            if (rows[i] != null) rows[i].Background = Brushes.Transparent;
+                            if (spinners[i] != null) spinners[i].Visibility = Visibility.Collapsed;
+                            if (dots[i] != null)
                             {
-                                circles[i].Background = danger;
-                                circles[i].BorderBrush = danger;
+                                dots[i].Visibility = Visibility.Visible;
+                                dots[i].Background = StageFailedBgBrush;
+                                dots[i].BorderBrush = StageFailedBorderBrush;
                             }
                             if (icons[i] != null)
                             {
-                                icons[i].Text = "\u2715"; // Cross / Silang
-                                icons[i].Foreground = StageWhiteBrush;
+                                icons[i].FontFamily = mdl2;
+                                icons[i].Text = "\uE711";
+                                icons[i].Foreground = StageFailedTextBrush;
                             }
-                            if (labels[i] != null)
+                            if (labels[i] != null) labels[i].Foreground = StageFailedTextBrush;
+                            if (details[i] != null && !string.IsNullOrWhiteSpace(detailMessage))
+                                details[i].Text = detailMessage;
+                            if (statuses[i] != null)
                             {
-                                labels[i].Foreground = danger;
-                                labels[i].FontWeight = FontWeights.SemiBold;
+                                statuses[i].Text = "MISS";
+                                statuses[i].Foreground = StageFailedTextBrush;
                             }
                         }
                         else
                         {
-                            // Completed stage -> checkmark (✓)
-                            if (circles[i] != null)
+                            if (rows[i] != null) rows[i].Background = Brushes.Transparent;
+                            if (spinners[i] != null) spinners[i].Visibility = Visibility.Collapsed;
+                            if (dots[i] != null)
                             {
-                                circles[i].Background = StageCompletedBrush;
-                                circles[i].BorderBrush = StageCompletedBrush;
+                                dots[i].Visibility = Visibility.Visible;
+                                dots[i].Background = StageCompletedBgBrush;
+                                dots[i].BorderBrush = StageCompletedBorderBrush;
                             }
                             if (icons[i] != null)
                             {
-                                icons[i].Text = "\u2713"; // Checkmark
-                                icons[i].Foreground = StageWhiteBrush;
+                                icons[i].FontFamily = mdl2;
+                                icons[i].Text = "\uE73E";
+                                icons[i].Foreground = StageCompletedBrush;
                             }
-                            if (labels[i] != null)
+                            if (labels[i] != null) labels[i].Foreground = foreground;
+                            if (statuses[i] != null)
                             {
-                                labels[i].Foreground = foreground;
-                                labels[i].FontWeight = FontWeights.SemiBold;
+                                statuses[i].Text = "OK";
+                                statuses[i].Foreground = StageCompletedBrush;
                             }
                         }
                     }
                     else if (stageNum == activeStage)
                     {
-                        // Current active stage
-                        if (circles[i] != null)
+                        newSpinnerStage = i;
+                        if (rows[i] != null) rows[i].Background = StageActiveRowBrush;
+                        if (dots[i] != null) dots[i].Visibility = Visibility.Collapsed;
+                        if (spinners[i] != null) spinners[i].Visibility = Visibility.Visible;
+                        if (labels[i] != null) labels[i].Foreground = foreground;
+                        if (details[i] != null && !string.IsNullOrWhiteSpace(detailMessage))
                         {
-                            circles[i].Background = accent;
-                            circles[i].BorderBrush = accent;
+                            details[i].Text = detailMessage;
+                            details[i].Foreground = StageActiveTextBrush;
                         }
-                        if (icons[i] != null)
+                        if (statuses[i] != null)
                         {
-                            icons[i].Text = stageNum.ToString();
-                            icons[i].Foreground = StageWhiteBrush;
-                        }
-                        if (labels[i] != null)
-                        {
-                            labels[i].Foreground = accent;
-                            labels[i].FontWeight = FontWeights.Bold;
+                            statuses[i].Text = "RUN";
+                            statuses[i].Foreground = StageActiveTextBrush;
                         }
                     }
                     else
                     {
-                        // Pending stage
-                        if (circles[i] != null)
+                        if (rows[i] != null) rows[i].Background = Brushes.Transparent;
+                        if (spinners[i] != null) spinners[i].Visibility = Visibility.Collapsed;
+                        if (dots[i] != null)
                         {
-                            circles[i].Background = inputBg;
-                            circles[i].BorderBrush = border;
+                            dots[i].Visibility = Visibility.Visible;
+                            dots[i].Background = btnBg;
+                            dots[i].BorderBrush = border;
                         }
                         if (icons[i] != null)
                         {
+                            icons[i].FontFamily = uiFont;
                             icons[i].Text = stageNum.ToString();
                             icons[i].Foreground = muted;
                         }
-                        if (labels[i] != null)
+                        if (labels[i] != null) labels[i].Foreground = muted;
+                        if (details[i] != null)
                         {
-                            labels[i].Foreground = muted;
-                            labels[i].FontWeight = FontWeights.SemiBold;
+                            details[i].Text = DefaultStageDetails[i];
+                            details[i].Foreground = muted;
+                        }
+                        if (statuses[i] != null)
+                        {
+                            statuses[i].Text = "—";
+                            statuses[i].Foreground = muted;
                         }
                     }
                 }
 
-                // Connectors
-                for (int i = 0; i < 4; i++)
+                if (activeStage > 5)
                 {
-                    if (conns[i] != null)
+                    if (stage5Success)
+                        UpdateStepBadge("DONE", StageCompletedBgBrush, StageCompletedBorderBrush, StageCompletedBrush);
+                    else
+                        UpdateStepBadge("PARTIAL", StageFailedBgBrush, StageFailedBorderBrush, StageFailedTextBrush);
+                }
+                else
+                {
+                    UpdateStepBadge($"STEP {Math.Clamp(activeStage, 1, 5)} / 5", StageActiveRowBrush, StageActiveBorderBrush, StageActiveTextBrush);
+                }
+
+                if (newSpinnerStage != _activeSpinnerStage)
+                {
+                    StopAllSpinners();
+                    _activeSpinnerStage = newSpinnerStage;
+                    if (newSpinnerStage >= 0 && rotates[newSpinnerStage] != null)
                     {
-                        if (i + 1 < activeStage)
+                        var animation = new DoubleAnimation
                         {
-                            conns[i].Background = StageCompletedBrush;
-                        }
-                        else if (i + 1 == activeStage)
-                        {
-                            conns[i].Background = accent;
-                        }
-                        else
-                        {
-                            conns[i].Background = border;
-                        }
+                            From = 0,
+                            To = 360,
+                            Duration = new Duration(TimeSpan.FromSeconds(1.0)),
+                            RepeatBehavior = RepeatBehavior.Forever
+                        };
+                        rotates[newSpinnerStage].BeginAnimation(RotateTransform.AngleProperty, animation);
                     }
                 }
 
-                if (!string.IsNullOrWhiteSpace(detailMessage))
-                {
-                    ShowRequestProgress(detailMessage);
-                }
+                ShowRequestProgress();
             }
             catch (Exception ex)
             {
@@ -605,87 +726,96 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void ShowRequestError(string errorCode, string message)
-            => ShowRequestValidation($"[{errorCode}] {message}");
+        private Brush? TryFindBrush(string key) => TryFindResource(key) as Brush;
 
-        private void ShowRequestValidation(string message)
+        private void UpdateStepBadge(string text, Brush bg, Brush border, Brush fg)
         {
-            HideRequestProgress();
-            if (RequestValidationText != null)
+            if (ProgressStepBadge != null)
             {
-                RequestValidationText.Text = message;
-                RequestValidationText.Visibility = Visibility.Visible;
+                ProgressStepBadge.Text = text;
+                ProgressStepBadge.Foreground = fg;
+            }
+            if (ProgressStepBadgeBorder != null)
+            {
+                ProgressStepBadgeBorder.Background = bg;
+                ProgressStepBadgeBorder.BorderBrush = border;
             }
         }
 
-        private void ShowRequestProgress(string message)
+        private void ClearRequestValidation()
         {
+            if (RequestValidationBanner != null)
+                RequestValidationBanner.Visibility = Visibility.Collapsed;
             if (RequestValidationText != null)
-                RequestValidationText.Visibility = Visibility.Collapsed;
+                RequestValidationText.Text = string.Empty;
+            if (InputFrame != null)
+                InputFrame.Tag = null;
+        }
 
+        private void ShowRequestError(string errorCode, string message)
+        {
+            HideRequestProgress();
+            if (RequestValidationCode != null)
+                RequestValidationCode.Text = errorCode;
+            if (RequestValidationText != null)
+                RequestValidationText.Text = message;
+            if (RequestValidationBanner != null)
+                RequestValidationBanner.Visibility = Visibility.Visible;
+            if (InputFrame != null)
+                InputFrame.Tag = "Error";
+        }
+
+        private void ShowRequestProgress()
+        {
+            ClearRequestValidation();
+            if (RequestInputSection != null)
+                RequestInputSection.Visibility = Visibility.Collapsed;
             if (RequestProgressContainer != null)
-            {
                 RequestProgressContainer.Visibility = Visibility.Visible;
-                if (RequestProgressText != null)
-                    RequestProgressText.Text = message;
-
-                StartRequestProgressAnimation();
-            }
+            if (FooterHintText != null)
+                FooterHintText.Text = "Please wait while we process this AppID.";
         }
 
         private void HideRequestProgress()
         {
+            StopAllSpinners();
             if (RequestProgressContainer != null)
                 RequestProgressContainer.Visibility = Visibility.Collapsed;
-
-            StopRequestProgressAnimation();
+            if (RequestInputSection != null)
+                RequestInputSection.Visibility = Visibility.Visible;
+            if (FooterHintText != null)
+                FooterHintText.Text = "Auto-checked first; queued if unavailable.";
         }
 
-        private void StartRequestProgressAnimation()
+        private void StopAllSpinners()
         {
-            try
+            _activeSpinnerStage = -1;
+            var rotates = new[] { Stage1Rotate, Stage2Rotate, Stage3Rotate, Stage4Rotate, Stage5Rotate };
+            foreach (var rotate in rotates)
             {
-                if (RequestProgressRotate != null)
-                {
-                    var animation = new DoubleAnimation
-                    {
-                        From = 0,
-                        To = 360,
-                        Duration = new Duration(TimeSpan.FromSeconds(1.5)),
-                        RepeatBehavior = RepeatBehavior.Forever
-                    };
-                    RequestProgressRotate.BeginAnimation(RotateTransform.AngleProperty, animation);
-                }
+                try { rotate?.BeginAnimation(RotateTransform.AngleProperty, null); } catch { }
             }
-            catch { }
-        }
-
-        private void StopRequestProgressAnimation()
-        {
-            try
-            {
-                if (RequestProgressRotate != null)
-                {
-                    RequestProgressRotate.BeginAnimation(RotateTransform.AngleProperty, null);
-                }
-            }
-            catch { }
         }
 
         #endregion
 
         #region Steam Verification & Discord Relay
 
-        private async Task<(bool isValid, string gameName)> ValidateSteamAppIdAsync(int appId)
+        private Task<(bool isValid, string gameName)> ValidateSteamAppIdAsync(int appId)
+            => ValidateSteamAppIdStaticAsync(appId);
+
+        internal static async Task<(bool isValid, string gameName)> ValidateSteamAppIdStaticAsync(int appId)
         {
             if (appId <= 0)
                 return (false, string.Empty);
+
+            var http = SharedHttpClient.Instance;
 
             // 1. Primary check: Official Steam Store AppDetails API
             try
             {
                 string url = $"https://store.steampowered.com/api/appdetails?appids={appId}&cc=US&l=english";
-                using var response = await _httpClient.GetAsync(url);
+                using var response = await http.GetAsync(url);
                 if (response.IsSuccessStatusCode)
                 {
                     var content = await response.Content.ReadAsStringAsync();
@@ -726,7 +856,7 @@ namespace SteamPluginManager.Views
             try
             {
                 var storeUrl = $"https://store.steampowered.com/app/{appId}";
-                using var response = await _httpClient.GetAsync(storeUrl);
+                using var response = await http.GetAsync(storeUrl);
                 if (response.IsSuccessStatusCode)
                 {
                     var html = await response.Content.ReadAsStringAsync();
@@ -762,7 +892,7 @@ namespace SteamPluginManager.Views
             try
             {
                 using var headReq = new HttpRequestMessage(HttpMethod.Head, $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg");
-                using var imgRes = await _httpClient.SendAsync(headReq);
+                using var imgRes = await http.SendAsync(headReq);
                 if (imgRes.IsSuccessStatusCode)
                 {
                     return (true, $"AppID {appId}");
@@ -776,7 +906,7 @@ namespace SteamPluginManager.Views
             return (false, string.Empty);
         }
 
-        private async Task<string> GetSteamGameNameAsync(string steamUrl, int appId)
+        private static async Task<string> GetSteamGameNameAsync(string steamUrl, int appId)
         {
             if (TryParseSteamAppNameFromUrl(steamUrl, out var parsedName) && !string.IsNullOrWhiteSpace(parsedName))
             {
@@ -796,7 +926,7 @@ namespace SteamPluginManager.Views
             try
             {
                 var storeUrl = $"https://store.steampowered.com/app/{appId}";
-                using var response = await _httpClient.GetAsync(storeUrl);
+                using var response = await SharedHttpClient.Instance.GetAsync(storeUrl);
                 if (!response.IsSuccessStatusCode)
                     return $"AppID {appId}";
 
@@ -875,7 +1005,13 @@ namespace SteamPluginManager.Views
             return !string.IsNullOrWhiteSpace(appName);
         }
 
-        private async Task<(bool success, string? messageId)> SendDiscordRequestAsync(
+        private Task<(bool success, string? messageId)> SendDiscordRequestAsync(
+            string steamUrl,
+            int appId,
+            string sourceResult)
+            => SendDiscordRequestStaticAsync(steamUrl, appId, sourceResult);
+
+        internal static async Task<(bool success, string? messageId)> SendDiscordRequestStaticAsync(
             string steamUrl,
             int appId,
             string sourceResult)
@@ -945,7 +1081,15 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private async Task<bool> SendCredentialFailureDiscordAsync(
+        private Task<bool> SendCredentialFailureDiscordAsync(
+            int appId,
+            string gameName,
+            string steamUrl,
+            string requester,
+            string sourceName)
+            => SendCredentialFailureDiscordStaticAsync(appId, gameName, steamUrl, requester, sourceName);
+
+        internal static async Task<bool> SendCredentialFailureDiscordStaticAsync(
             int appId,
             string gameName,
             string steamUrl,

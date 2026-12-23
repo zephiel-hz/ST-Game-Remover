@@ -30,6 +30,7 @@ using System.Windows.Media.Animation;
 
 using System.Globalization;
 using SteamPluginManager.Helpers;
+using SteamPluginManager.Services.API;
 using SteamPluginManager.UI.Controls;
 
 
@@ -82,13 +83,20 @@ namespace SteamPluginManager.Views
 
         public string FileUrl { get; set; } = "";
 
+        public string StorageProvider { get; set; } = "r2";
+
+        public long? GitHubAssetId { get; set; }
+
         public string Description { get; set; } = "";
 
         public string Genre { get; set; } = "";
-
         public DateTime? CreatedAt { get; set; }
-
         public string Category { get; set; } = "OTHERS";
+        public string CardSubtitleDisplay => !string.IsNullOrWhiteSpace(Genre)
+            ? Genre
+            : (AppId.HasValue && AppId.Value > 0
+                ? $"AppID {AppId.Value}"
+                : (!string.IsNullOrWhiteSpace(Category) ? Category : "Bypass"));
 
 
 
@@ -1200,7 +1208,7 @@ namespace SteamPluginManager.Views
 
 
 
-        private bool IsEaGame(BypassFile file)
+        private static bool IsEaGame(BypassFile file)
 
         {
 
@@ -1258,7 +1266,7 @@ namespace SteamPluginManager.Views
 
 
 
-        private bool IsUbisoftGame(BypassFile file)
+        private static bool IsUbisoftGame(BypassFile file)
 
         {
 
@@ -1316,7 +1324,7 @@ namespace SteamPluginManager.Views
 
 
 
-        private bool IsDenuvoGame(BypassFile file)
+        private static bool IsDenuvoGame(BypassFile file)
 
         {
 
@@ -1388,7 +1396,7 @@ namespace SteamPluginManager.Views
 
 
 
-        private bool IsRockstarGame(BypassFile file)
+        private static bool IsRockstarGame(BypassFile file)
 
         {
 
@@ -1440,56 +1448,36 @@ namespace SteamPluginManager.Views
 
 
 
-        public string GetGameCategory(BypassFile file)
+        public string GetGameCategory(BypassFile file) => ResolveBypassCategoryStatic(file);
 
+        internal static string ResolveBypassCategoryStatic(BypassFile file)
         {
+            if (file == null)
+                return "OTHERS";
 
             if (!string.IsNullOrWhiteSpace(file.Category))
-
             {
-
                 var upper = file.Category.Trim().ToUpperInvariant();
-
-                if (upper == "DENUVO" || upper == "UBISOFT" || upper == "EA" || upper == "ROCKSTAR" || upper == "OTHERS")
-
+                if (upper == "DENUVO" || upper == "UBISOFT" || upper == "EA" || upper == "ROCKSTAR")
                 {
-
                     return upper;
-
                 }
-
             }
 
-
-
             // Fallback hierarchy if category not explicitly populated from R2 folder
-
             if (IsRockstarGame(file))
-
                 return "ROCKSTAR";
 
-
-
             if (IsEaGame(file))
-
                 return "EA";
 
-
-
             if (IsUbisoftGame(file))
-
                 return "UBISOFT";
 
-
-
             if (IsDenuvoGame(file))
-
                 return "DENUVO";
 
-
-
             return "OTHERS";
-
         }
 
 
@@ -1512,7 +1500,7 @@ namespace SteamPluginManager.Views
 
                 // 1. Filter by Category
 
-                if (!string.IsNullOrWhiteSpace(_selectedCategory))
+                if (!string.IsNullOrWhiteSpace(_selectedCategory) && !string.Equals(_selectedCategory, "ALL", StringComparison.OrdinalIgnoreCase))
 
                 {
 
@@ -1660,7 +1648,7 @@ namespace SteamPluginManager.Views
 
             _isCategoryRevealed = false;
             _selectedCategory = string.Empty;
-            foreach (var name in new[] { "CategoryDenuvo", "CategoryUbisoft", "CategoryEA", "CategoryRockstar", "CategoryOthers" })
+            foreach (var name in new[] { "CategoryAll", "CategoryDenuvo", "CategoryUbisoft", "CategoryEA", "CategoryRockstar", "CategoryOthers" })
             {
                 if (FindName(name) is RadioButton rb)
                     rb.IsChecked = false;
@@ -1837,18 +1825,16 @@ namespace SteamPluginManager.Views
 
 
 
-                // Ambil file list dari R2
-
-                var r2Files = await SteamPluginManager.R2Config.ListFilesAsync(forceRefresh: forceRefresh);
-
                 string thumbFolder = _thumbnailCacheFolder;
                 var loadedFiles = await Task.Run(async () =>
                 {
                     var r2Task = SteamPluginManager.R2Config.ListFilesAsync(forceRefresh: forceRefresh);
+                    var githubTask = GitHubReleaseStorageService.TryListGameBypassAssetsAsync();
                     var supaTask = SteamPluginManager.SteamDataUpdater.GetAllRecordsAsync();
-                    await Task.WhenAll(r2Task, supaTask);
+                    await Task.WhenAll(r2Task, githubTask, supaTask);
 
                     var r2Files = r2Task.Result;
+                    var githubFiles = githubTask.Result;
                     var supabaseRecords = supaTask.Result;
 
                     var byAppId = new Dictionary<int, SteamPluginManager.SteamDataUpdater.Record>();
@@ -1861,7 +1847,7 @@ namespace SteamPluginManager.Views
                             byFileName[rec.FileName] = rec;
                     }
 
-                    var result = new List<BypassFile>(r2Files.Count);
+                    var result = new List<BypassFile>(r2Files.Count + githubFiles.Count);
                     foreach (var r2file in r2Files)
                     {
                         if (string.IsNullOrWhiteSpace(r2file.Key) || r2file.Key.EndsWith("/") || !r2file.Key.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -1889,10 +1875,12 @@ namespace SteamPluginManager.Views
                             appId = meta.AppId;
 
                         string? cachedGameName = appId.HasValue ? CacheManager.GetGameName(appId.Value) : null;
+                        string cachedGenre = appId.HasValue ? CacheManager.GetGameGenre(appId.Value) ?? string.Empty : string.Empty;
                         var bypassFile = new BypassFile
                         {
                             FileName = r2file.Key,
                             FileUrl = r2file.Url,
+                            StorageProvider = "r2",
                             Name = !string.IsNullOrWhiteSpace(meta?.Name) && !long.TryParse(meta.Name.Trim(), out _) && !meta.Name.StartsWith("App ")
                                         ? meta.Name
                                         : (!string.IsNullOrWhiteSpace(cachedGameName)
@@ -1901,7 +1889,7 @@ namespace SteamPluginManager.Views
                             AppId = appId,
                             Id = meta?.Id,
                             Description = meta?.Description ?? string.Empty,
-                            Genre = meta?.Genre ?? string.Empty,
+                            Genre = !string.IsNullOrWhiteSpace(meta?.Genre) ? meta.Genre : cachedGenre,
                             Category = category,
                             CreatedAt = r2file.LastModified
                         };
@@ -1913,6 +1901,76 @@ namespace SteamPluginManager.Views
                                 bypassFile.ThumbnailPath = portraitUri;
                         }
 
+                        result.Add(bypassFile);
+                    }
+
+                    var existingKeys = result
+                        .Select(f => $"{f.Category}|{Path.GetFileName(f.FileName)}")
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var githubFile in githubFiles)
+                    {
+                        string dedupeKey = $"{githubFile.Category}|{githubFile.Name}";
+                        if (!existingKeys.Add(dedupeKey))
+                            continue;
+
+                        int? appId = SteamPluginManager.SteamManifestHelper.ExtractAppIdFromFilename(githubFile.Name);
+                        SteamPluginManager.SteamDataUpdater.Record? meta = null;
+                        if (appId.HasValue && byAppId.TryGetValue(appId.Value, out var mById))
+                            meta = mById;
+                        else if (byFileName.TryGetValue(githubFile.Name, out var mByName))
+                            meta = mByName;
+                        if (meta != null && meta.AppId > 0)
+                            appId = meta.AppId;
+
+                        string? cachedGameName = appId.HasValue ? CacheManager.GetGameName(appId.Value) : null;
+                        string cachedGenre = appId.HasValue ? CacheManager.GetGameGenre(appId.Value) ?? string.Empty : string.Empty;
+                        var bypassFile = new BypassFile
+                        {
+                            FileName = $"github/{githubFile.Category}/{githubFile.Name}",
+                            FileUrl = githubFile.DownloadUrl,
+                            StorageProvider = "github",
+                            GitHubAssetId = githubFile.Id,
+                            Name = !string.IsNullOrWhiteSpace(meta?.Name) && !long.TryParse(meta.Name.Trim(), out _) && !meta.Name.StartsWith("App ")
+                                ? meta.Name
+                                : (!string.IsNullOrWhiteSpace(cachedGameName)
+                                    ? cachedGameName
+                                    : Path.GetFileNameWithoutExtension(githubFile.Name)),
+                            AppId = appId,
+                            Id = meta?.Id,
+                            Description = meta?.Description ?? string.Empty,
+                            Genre = !string.IsNullOrWhiteSpace(meta?.Genre) ? meta.Genre : cachedGenre,
+                            Category = githubFile.Category,
+                            CreatedAt = githubFile.UpdatedAt,
+                            FileSize = DevView.FormatStorageBytes(githubFile.Size)
+                        };
+                        if (appId.HasValue && appId.Value > 0)
+                        {
+                            string? portraitUri = SharedHttpClient.TryGetCachedPortraitUri(appId.Value, thumbFolder);
+                            if (!string.IsNullOrEmpty(portraitUri))
+                                bypassFile.ThumbnailPath = portraitUri;
+                        }
+
+                        if (appId.HasValue && appId.Value > 0 && string.IsNullOrWhiteSpace(bypassFile.Genre))
+                        {
+                            try
+                            {
+                                var steamInfo = await SteamPluginManager.SteamManifestHelper.GetGameInfoFromSteamAsync(appId.Value);
+                                if (steamInfo != null)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(steamInfo.Name) &&
+                                        (string.IsNullOrWhiteSpace(bypassFile.Name) || long.TryParse(bypassFile.Name, out _)))
+                                    {
+                                        bypassFile.Name = steamInfo.Name;
+                                    }
+                                    bypassFile.Genre = steamInfo.Genre ?? string.Empty;
+                                    CacheManager.SaveGameData(appId.Value, bypassFile.Name, bypassFile.Genre);
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Logger.Log($"[GameBypassView] Steam metadata fallback failed for AppID {appId.Value}: {ex.Message}");
+                            }
+                        }
                         result.Add(bypassFile);
                     }
 
@@ -2732,7 +2790,7 @@ namespace SteamPluginManager.Views
 
         private static void ApplyThumbnailClip(Border border, double width, double height)
         {
-            var geom = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, width, height), 11, 11);
+            var geom = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, width, height), 10, 10);
             geom.Freeze();
             border.Clip = geom;
         }
@@ -3227,37 +3285,27 @@ namespace SteamPluginManager.Views
 
 
 
-                double availableWidth = CardsScrollViewer.ViewportWidth > 0
-
-                    ? CardsScrollViewer.ViewportWidth
-
-                    : CardsScrollViewer.ActualWidth;
-
-                if (availableWidth <= 0)
-
+                double marginInset = (FileCards?.Margin.Left ?? 0) + (FileCards?.Margin.Right ?? 0);
+                double paddingInset = CardsScrollViewer.Padding.Left + CardsScrollViewer.Padding.Right;
+                double panelWidth = CardsScrollViewer.ViewportWidth > 0
+                    ? CardsScrollViewer.ViewportWidth - marginInset
+                    : CardsScrollViewer.ActualWidth - paddingInset - marginInset - 12;
+                if (panelWidth <= 0)
                     return;
 
-
-
                 const double cardMarginRight = 14;
-
                 const double targetCardWidth = 165;
+                const double minSlotWidth = targetCardWidth + cardMarginRight;
 
-                const double rightClearance = 36; // Accounts for scrollbar, padding, and drop shadow projection
-
-
-
-                double usableWidth = Math.Max(targetCardWidth + cardMarginRight, availableWidth - rightClearance);
-
-                int columns = Math.Max(1, (int)(usableWidth / (targetCardWidth + cardMarginRight)));
-                double computedWidth = Math.Floor(Math.Max(usableWidth, availableWidth) / columns);
+                int columns = Math.Max(1, (int)(panelWidth / minSlotWidth));
+                double computedWidth = Math.Max(1, Math.Floor((panelWidth - columns) / columns));
                 int pageSize = columns * ROWS_PER_PAGE;
                 bool pageSizeChanged = pageSize != _pageSize;
                 _pageSize = pageSize;
 
                 CardPanel.ItemWidth = computedWidth;
 
-                CardPanel.ItemHeight = 269; // 255 card height + 14 bottom margin
+                CardPanel.ItemHeight = 300; // 284 Epic/Stardust portrait card height + 16 bottom margin
 
                 if (pageSizeChanged)
                 {

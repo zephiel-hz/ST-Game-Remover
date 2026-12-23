@@ -64,6 +64,9 @@ namespace SteamPluginManager.Views
         public string Description { get; set; } = "";
         public string Genre { get; set; } = "";
         public string GenreBadgeDisplay => Genre;
+        public string CardSubtitleDisplay => !string.IsNullOrWhiteSpace(Genre)
+            ? Genre
+            : (AppId.HasValue && AppId.Value > 0 ? $"AppID {AppId.Value}" : "Manifest");
         private int? _downloadCount;
         [JsonPropertyName("download_count")]
         public int? DownloadCount
@@ -157,6 +160,21 @@ namespace SteamPluginManager.Views
                 {
                     _isSelected = value;
                     PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsSelected)));
+                }
+            }
+        }
+
+        private bool _isInLibrary = false;
+        [JsonIgnore]
+        public bool IsInLibrary
+        {
+            get => _isInLibrary;
+            set
+            {
+                if (_isInLibrary != value)
+                {
+                    _isInLibrary = value;
+                    PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsInLibrary)));
                 }
             }
         }
@@ -445,14 +463,15 @@ namespace SteamPluginManager.Views
                 bool hasCachedData = !shouldForceRefresh && ((_cachedFiles != null && (DateTime.Now - _lastFetchTime) < _cacheDuration) ||
                                      CacheManager.GetHzmCache("hzm_manifest_data") != null);
 
-                // Show loading overlay only if fetching fresh data or displaying empty collection
+                // Match GameBypassView: keep the view interactive and show loading only inside the list area.
                 var loadingOverlay = FindName("LoadingOverlay") as Grid;
-                if (loadingOverlay != null && (shouldForceRefresh || !hasCachedData))
+                if (loadingOverlay != null)
                 {
-                    loadingOverlay.Visibility = Visibility.Visible;
-                    StartContinuousLoadingAnimation();
-                    UpdateLoadingStatus("Loading...");
+                    StopContinuousLoadingAnimation();
+                    loadingOverlay.Visibility = Visibility.Collapsed;
                 }
+                if (shouldForceRefresh || !hasCachedData)
+                    StartInlineListLoading();
 
                 if (_requiresDeviceVerificationOnLoad)
                 {
@@ -465,6 +484,7 @@ namespace SteamPluginManager.Views
                     {
                         LogDebug("[HZManifestView_Loaded] Device token not verified, redirecting to VerifyTokenView");
                         WindowNavigator.NextViewAfterVerify = "HZManifest";
+                        StopInlineListLoading();
                         WindowNavigator.NavigateToVerifyToken();
                         return; // Don't load manifest, user needs to verify token first
                     }
@@ -501,6 +521,7 @@ namespace SteamPluginManager.Views
 
                 LogDebug($"[HZManifestView_Loaded] Force refresh: {shouldForceRefresh}, Cache status: {_cachedFiles?.Count ?? 0} items, age: {(DateTime.Now - _lastFetchTime).TotalMinutes:F1} min");
                 await LoadFilesFromSupabase(forceRefresh: shouldForceRefresh);
+                StopInlineListLoading();
 
                 if (!IsLoaded)
                 {
@@ -545,7 +566,26 @@ namespace SteamPluginManager.Views
                     StopContinuousLoadingAnimation();
                     loadingOverlay.Visibility = Visibility.Collapsed;
                 }
+                StopInlineListLoading();
             }
+        }
+
+        private void StartInlineListLoading()
+        {
+            if (InlineListLoadingPanel == null) return;
+            InlineListLoadingPanel.Visibility = Visibility.Visible;
+            var spin = new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+            {
+                RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever
+            };
+            InlineSpinnerRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, spin);
+        }
+
+        private void StopInlineListLoading()
+        {
+            InlineSpinnerRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, null);
+            if (InlineListLoadingPanel != null)
+                InlineListLoadingPanel.Visibility = Visibility.Collapsed;
         }
 
         private bool _isCheckingForNewManifests = false;
@@ -614,12 +654,33 @@ namespace SteamPluginManager.Views
         {
             try
             {
+                List<int> knownIdsSnapshot;
                 lock (_refreshLock)
                 {
-                    if (!IsLoaded || (_inFlightLoadTask != null && !_inFlightLoadTask.IsCompleted && _inFlightGeneration == _refreshGeneration))
+                    if (!IsLoaded || _allFiles.Count == 0 || (_inFlightLoadTask != null && !_inFlightLoadTask.IsCompleted && _inFlightGeneration == _refreshGeneration))
                         return;
+
+                    knownIdsSnapshot = _allFiles
+                        .Where(f => f.Id.HasValue)
+                        .Select(f => f.Id!.Value)
+                        .Distinct()
+                        .ToList();
                 }
-                // Lightweight query: check the top 10 newest manifests and total count
+
+                if (knownIdsSnapshot.Count == 0)
+                    return;
+
+                var persistedState = CacheManager.GetLastSeenManifestState();
+                var knownIds = new HashSet<int>(knownIdsSnapshot);
+                if (persistedState.LastSeenManifestIds?.Count > 0)
+                {
+                    foreach (int seenId in persistedState.LastSeenManifestIds)
+                        knownIds.Add(seenId);
+                }
+
+                int maxKnownId = knownIds.Max();
+
+                // Lightweight query: check the top 10 newest entries by id
                 string url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/hzmanifest_files?select=id,name,app_id,file_name,created_at&order=id.desc&limit=10";
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
@@ -632,16 +693,15 @@ namespace SteamPluginManager.Views
                     return;
 
                 int remoteCount = -1;
-                if (response.Headers.TryGetValues("Content-Range", out var rangeValues))
+                if (response.Content.Headers.TryGetValues("Content-Range", out var rangeValues)
+                    || response.Headers.TryGetValues("Content-Range", out rangeValues))
                 {
                     var rangeHeader = rangeValues.FirstOrDefault();
                     if (!string.IsNullOrWhiteSpace(rangeHeader))
                     {
                         var parts = rangeHeader.Split('/');
                         if (parts.Length == 2 && int.TryParse(parts[1], out int parsedTotal))
-                        {
                             remoteCount = parsedTotal;
-                        }
                     }
                 }
 
@@ -650,46 +710,38 @@ namespace SteamPluginManager.Views
                 if (doc.RootElement.ValueKind != JsonValueKind.Array)
                     return;
 
-                var existingIds = _allFiles.Where(f => f.Id.HasValue).Select(f => f.Id!.Value).ToHashSet();
                 var newDetectedItems = new List<ManifestFile>();
-
                 foreach (var el in doc.RootElement.EnumerateArray())
                 {
                     int? id = el.TryGetProperty("id", out var idProp) && idProp.TryGetInt32(out int idVal) ? idVal : null;
-                    if (id.HasValue && !existingIds.Contains(id.Value))
-                    {
-                        string name = el.TryGetProperty("name", out var nProp) ? (nProp.GetString() ?? "") : "";
-                        int? appId = el.TryGetProperty("app_id", out var aProp) && aProp.TryGetInt32(out int aVal) ? aVal : null;
-                        string fileName = el.TryGetProperty("file_name", out var fnProp) ? (fnProp.GetString() ?? "") : "";
-                        DateTime? createdAt = el.TryGetProperty("created_at", out var cProp) && cProp.TryGetDateTime(out var dt) ? dt : null;
+                    if (!id.HasValue || id.Value <= maxKnownId || knownIds.Contains(id.Value))
+                        continue;
 
-                        newDetectedItems.Add(new ManifestFile
-                        {
-                            Id = id,
-                            Name = name,
-                            AppId = appId,
-                            FileName = fileName,
-                            CreatedAt = createdAt
-                        });
-                    }
+                    string name = el.TryGetProperty("name", out var nProp) ? (nProp.GetString() ?? "") : "";
+                    int? appId = el.TryGetProperty("app_id", out var aProp) && aProp.TryGetInt32(out int aVal) ? aVal : null;
+                    string fileName = el.TryGetProperty("file_name", out var fnProp) ? (fnProp.GetString() ?? "") : "";
+                    DateTime? createdAt = el.TryGetProperty("created_at", out var cProp) && cProp.TryGetDateTime(out var dt) ? dt : null;
+
+                    newDetectedItems.Add(new ManifestFile
+                    {
+                        Id = id,
+                        Name = name,
+                        AppId = appId,
+                        FileName = fileName,
+                        CreatedAt = createdAt
+                    });
                 }
 
-                bool hasNewItems = newDetectedItems.Count > 0 || (remoteCount > 0 && remoteCount > _allFiles.Count);
-
-                if (hasNewItems)
+                // Only trigger refresh & notification when genuinely newer IDs (> maxKnownId) exist
+                if (newDetectedItems.Count > 0)
                 {
-                    LogDebug($"[AUTO-DETECTION] New manifest(s) detected! New items count: {newDetectedItems.Count}, Remote total: {remoteCount}, Local total: {_allFiles.Count}");
+                    LogDebug($"[AUTO-DETECTION] {newDetectedItems.Count} new game(s) detected (remote total={remoteCount}, local total={_allFiles.Count}, maxKnownId={maxKnownId})");
 
                     InvalidateCache();
                     DashboardView.InvalidateCache();
                     _ = DashboardView.RefreshNewestManifestsAsync();
+                    // LoadFilesFromSupabase calls NotifyIfNewManifestDataAsync once and displays the banner/modal consistently.
                     await LoadFilesFromSupabase(forceRefresh: true);
-
-                    // Show notification banner for newly detected items
-                    if (newDetectedItems.Count > 0)
-                    {
-                        Dispatcher.Invoke(() => UpdateManifestNotificationBanner(newDetectedItems));
-                    }
                 }
             }
             catch (Exception ex)
@@ -1335,7 +1387,7 @@ namespace SteamPluginManager.Views
                 {
                     LogDebug($"✓ Successfully fetched {Files.Count} files from Supabase!");
 
-                    await NotifyIfNewManifestDataAsync(Files.Count);
+                    await NotifyIfNewManifestDataAsync(_allFiles.Count);
 
                     // Cache the fetched data
                     _cachedFiles = new List<ManifestFile>(_allFiles);
@@ -1390,50 +1442,56 @@ namespace SteamPluginManager.Views
         {
             try
             {
+                var currentIds = _allFiles
+                    .Where(file => file.Id.HasValue)
+                    .Select(file => file.Id!.Value)
+                    .Distinct()
+                    .ToHashSet();
+
+                if (currentIds.Count == 0)
+                    return Task.CompletedTask;
+
                 var previousState = CacheManager.GetLastSeenManifestState();
-                if (previousState.LastSeenManifestCount < 0)
+                var previousIds = previousState.LastSeenManifestIds?
+                    .Distinct()
+                    .ToHashSet() ?? new HashSet<int>();
+
+                // Seed baseline silently whenever count or ID history was never initialized (prevents false "all games are new" alerts).
+                if (previousState.LastSeenManifestCount < 0 || previousIds.Count == 0)
                 {
-                    LogDebug("First manifest load detected, updating last seen state without notification");
+                    LogDebug($"Initializing last seen game state silently: Count={currentCount}, IDs={currentIds.Count}");
                     previousState.LastSeenManifestCount = currentCount;
-                    previousState.LastSeenManifestIds = _allFiles.Where(file => file.Id.HasValue).Select(file => file.Id!.Value).Distinct().ToList();
+                    previousState.LastSeenManifestIds = currentIds.ToList();
                     CacheManager.SetLastSeenManifestState(previousState);
-                    HideManifestNotificationBanner();
+                    Dispatcher.Invoke(HideManifestNotificationBanner);
                     return Task.CompletedTask;
                 }
 
-                var currentIds = _allFiles.Where(file => file.Id.HasValue).Select(file => file.Id!.Value).Distinct().ToHashSet();
-                var newIds = previousState.LastSeenManifestIds?.Any() == true
-                    ? currentIds.Except(previousState.LastSeenManifestIds).ToList()
-                    : currentIds.ToList();
-
-                var newFiles = _allFiles.Where(file => file.Id.HasValue && newIds.Contains(file.Id!.Value)).ToList();
-                if (!newFiles.Any() && currentCount > previousState.LastSeenManifestCount)
-                {
-                    int missingCount = currentCount - previousState.LastSeenManifestCount;
-                    newFiles = _allFiles
-                        .OrderByDescending(file => file.CreatedAt ?? DateTime.MinValue)
-                        .Take(missingCount)
-                        .ToList();
-                }
+                // Only treat strictly newer DB IDs (> previous max ID) as newly added games.
+                int previousMaxId = previousIds.Max();
+                var newFiles = _allFiles
+                    .Where(file => file.Id.HasValue && file.Id.Value > previousMaxId && !previousIds.Contains(file.Id.Value))
+                    .OrderByDescending(file => file.Id!.Value)
+                    .ToList();
 
                 previousState.LastSeenManifestCount = currentCount;
-                previousState.LastSeenManifestIds = currentIds.ToList();
+                previousState.LastSeenManifestIds = currentIds.Union(previousIds).ToList();
                 CacheManager.SetLastSeenManifestState(previousState);
 
-                if (newFiles.Any())
+                if (newFiles.Count > 0)
                 {
-                    LogDebug($"Detected {newFiles.Count} new manifest(s) since last visit");
+                    LogDebug($"Detected {newFiles.Count} new game(s) added since last visit");
                     Dispatcher.Invoke(() => UpdateManifestNotificationBanner(newFiles));
                 }
                 else
                 {
-                    LogDebug("No new manifest items detected");
+                    LogDebug("No new games detected");
                     Dispatcher.Invoke(HideManifestNotificationBanner);
                 }
             }
             catch (Exception ex)
             {
-                LogDebug($"Error checking new manifest notifications: {ex.Message}");
+                LogDebug($"Error checking new game notifications: {ex.Message}");
             }
 
             return Task.CompletedTask;
@@ -1468,8 +1526,11 @@ namespace SteamPluginManager.Views
                 _showNewManifestsOnly = false;
 
                 title.Text = names.Count == 1
-                    ? "A new game manifest has been added"
-                    : $"{names.Count} new game manifests have been added";
+                    ? "New game added"
+                    : $"{names.Count} new games added";
+
+                if (FindName("NewManifestPopupTitle") is TextBlock popupTitle)
+                    popupTitle.Text = title.Text;
 
                 if (popupSubtitle != null)
                 {
@@ -2403,7 +2464,7 @@ namespace SteamPluginManager.Views
 
         private static void ApplyThumbnailClip(Border border, double width, double height)
         {
-            border.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(0, 0, width, height), 11, 11);
+            border.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(0, 0, width, height), 10, 10);
         }
 
         private void LoadThumbnailImage(ManifestFile file, Image thumbnailImage)
@@ -2644,6 +2705,25 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private static HashSet<int> GetInstalledLibraryAppIds()
+        {
+            var result = new HashSet<int>();
+            try
+            {
+                foreach (var dir in new[] { SteamHelper.GetPluginFolder(), SteamHelper.GetLuaFolder() })
+                {
+                    if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                    foreach (var file in Directory.EnumerateFiles(dir, "*.lua", SearchOption.TopDirectoryOnly))
+                    {
+                        if (int.TryParse(Path.GetFileNameWithoutExtension(file), out int appId) && appId > 0)
+                            result.Add(appId);
+                    }
+                }
+            }
+            catch { }
+            return result;
+        }
+
         private void DisplayCurrentPage()
         {
             try
@@ -2712,6 +2792,7 @@ namespace SteamPluginManager.Views
                 int startIndex = isPagedMode ? _currentPage * _pageSize : 0;
                 int endIndex = isPagedMode ? Math.Min(startIndex + _pageSize, filesToDisplay.Count) : filesToDisplay.Count;
 
+                var installedAppIds = GetInstalledLibraryAppIds();
                 var pageItems = new List<ManifestFile>(endIndex - startIndex);
                 for (int i = startIndex; i < endIndex; i++)
                 {
@@ -2720,6 +2801,7 @@ namespace SteamPluginManager.Views
                     {
                         item.ThumbnailPath = SharedHttpClient.TryGetCachedPortraitUri(aid, _thumbnailCacheFolder);
                     }
+                    item.IsInLibrary = item.AppId.HasValue && installedAppIds.Contains(item.AppId.Value);
                     pageItems.Add(item);
                 }
 
@@ -2915,22 +2997,23 @@ namespace SteamPluginManager.Views
                 if (CardsScrollViewer == null || CardPanel == null)
                     return;
 
-                double availableWidth = CardsScrollViewer.ViewportWidth > 0
-                    ? CardsScrollViewer.ViewportWidth
-                    : CardsScrollViewer.ActualWidth;
-                if (availableWidth <= 0)
+                double marginInset = (FileCards?.Margin.Left ?? 0) + (FileCards?.Margin.Right ?? 0);
+                double paddingInset = CardsScrollViewer.Padding.Left + CardsScrollViewer.Padding.Right;
+                double panelWidth = CardsScrollViewer.ViewportWidth > 0
+                    ? CardsScrollViewer.ViewportWidth - marginInset
+                    : CardsScrollViewer.ActualWidth - paddingInset - marginInset - 12;
+                if (panelWidth <= 0)
                     return;
 
                 const double cardMarginRight = 14;
                 const double targetCardWidth = 165;
-                const double rightClearance = 36; // Accounts for scrollbar, padding, and drop shadow projection
+                const double minSlotWidth = targetCardWidth + cardMarginRight;
 
-                double usableWidth = Math.Max(targetCardWidth + cardMarginRight, availableWidth - rightClearance);
-                int columns = Math.Max(1, (int)(usableWidth / (targetCardWidth + cardMarginRight)));
-                double computedWidth = Math.Floor(Math.Max(usableWidth, availableWidth) / columns);
+                int columns = Math.Max(1, (int)(panelWidth / minSlotWidth));
+                double computedWidth = Math.Max(1, Math.Floor((panelWidth - columns) / columns));
 
                 CardPanel.ItemWidth = computedWidth;
-                CardPanel.ItemHeight = 269; // 255 portrait card height + 14 bottom margin
+                CardPanel.ItemHeight = 300; // 284 Epic/Stardust portrait card height + 16 bottom margin
 
                 int previousPageSize = _pageSize;
 
@@ -3052,6 +3135,58 @@ namespace SteamPluginManager.Views
                 popup.Visibility = Visibility.Collapsed;
 
             e.Handled = true;
+        }
+
+        private void NewManifestPopupOverlay_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (FindName("NewManifestPopupOverlay") is Grid popup)
+                popup.Visibility = Visibility.Collapsed;
+        }
+
+        private void NewManifestPopupCard_SwallowClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        private void NewManifestRow_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: ManifestFile file })
+            {
+                if (FindName("NewManifestPopupOverlay") is Grid popup)
+                    popup.Visibility = Visibility.Collapsed;
+                WindowNavigator.NavigateToHZManifestDetail(file, source: "HZManifest");
+                e.Handled = true;
+            }
+        }
+
+        private async void NewManifestThumb_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Image img || img.DataContext is not ManifestFile file || !file.AppId.HasValue || file.AppId.Value <= 0)
+                return;
+
+            try
+            {
+                int appId = file.AppId.Value;
+                var (cachedHero, _) = SharedHttpClient.TryGetCachedHeroAndLogoPaths(appId, _thumbnailCacheFolder);
+                if (!string.IsNullOrWhiteSpace(cachedHero))
+                {
+                    var bmp = SharedHttpClient.LoadFrozenBitmap(cachedHero, decodePixelWidth: 200);
+                    if (bmp != null)
+                        img.Source = bmp;
+                }
+
+                if (!SharedHttpClient.IsHighResHeroCachePath(cachedHero))
+                {
+                    string? heroPath = await SharedHttpClient.EnsureHeroCachedAsync(appId, _thumbnailCacheFolder);
+                    if (!string.IsNullOrWhiteSpace(heroPath) && !string.Equals(heroPath, cachedHero, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var bmp = SharedHttpClient.LoadFrozenBitmap(heroPath, decodePixelWidth: 200);
+                        if (bmp != null && img.DataContext == file)
+                            img.Source = bmp;
+                    }
+                }
+            }
+            catch { }
         }
     }
 }

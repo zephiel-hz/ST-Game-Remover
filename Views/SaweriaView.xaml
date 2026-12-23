@@ -53,6 +53,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -70,6 +71,26 @@
                         <TextBlock Text="Support the creator to keep the project active" FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" />
                     </StackPanel>
                 </StackPanel>
+
+                <Border x:Name="SyncedDonorBadge"
+                        Grid.Column="2"
+                        Visibility="Collapsed"
+                        Background="#14161D"
+                        BorderBrush="#24FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,4"
+                        VerticalAlignment="Center"
+                        ToolTip="Kolom Dari otomatis tersinkronisasi dan dikunci sesuai nama profil HZ">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="SyncedDonorText"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource ForegroundBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
 

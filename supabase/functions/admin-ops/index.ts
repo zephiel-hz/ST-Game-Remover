@@ -418,6 +418,45 @@ Deno.serve(async (request: Request) => {
         return jsonResponse(200, { success: true });
       }
 
+      case "publish-broadcast": {
+        const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
+        const title = rawTitle || "📢 System Announcement";
+        const message = typeof body.message === "string" ? body.message.trim() : "";
+        if (!message) {
+          return jsonResponse(400, { error: "Announcement message content cannot be empty." });
+        }
+
+        const { error: delErr } = await admin
+          .from("community_messages")
+          .delete()
+          .eq("device_id", "SYSTEM_BROADCAST");
+        if (delErr) return jsonResponse(500, { error: delErr.message });
+
+        const { data, error: insErr } = await admin
+          .from("community_messages")
+          .insert({
+            device_id: "SYSTEM_BROADCAST",
+            sender_name: title,
+            message,
+            level: 0,
+          })
+          .select("*")
+          .single();
+        if (insErr) return jsonResponse(500, { error: insErr.message });
+
+        return jsonResponse(200, { success: true, announcement: data });
+      }
+
+      case "delete-broadcast": {
+        const { data, error } = await admin
+          .from("community_messages")
+          .delete()
+          .eq("device_id", "SYSTEM_BROADCAST")
+          .select("id");
+        if (error) return jsonResponse(500, { error: error.message });
+        return jsonResponse(200, { success: true, deletedCount: data?.length ?? 0 });
+      }
+
       case "ping-storage": {
         const { error } = await admin.storage.listBuckets();
         if (error) return jsonResponse(500, { error: error.message });

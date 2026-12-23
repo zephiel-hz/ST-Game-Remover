@@ -40,13 +40,13 @@
 
   <sys:String x:Key="DeleteDialog.Title">Delete Options</sys:String>
   <sys:String x:Key="DeleteDialog.Message">{0} item(s) selected. Choose what to do:</sys:String>
-  <sys:String x:Key="DeleteDialog.ManifestAndLua">Manifest &amp; Lua</sys:String>
+  <sys:String x:Key="DeleteDialog.ManifestAndLua">Remove from Library</sys:String>
   <sys:String x:Key="DeleteDialog.Uninstall">Uninstall</sys:String>
   <sys:String x:Key="DeleteDialog.Both">Both</sys:String>
   <sys:String x:Key="DeleteDialog.Cancel">Cancel</sys:String>
-  <sys:String x:Key="DeleteDialog.Confirm.ManifestAndLua">Delete manifest and Lua files for {0} item(s)? This will not trigger Steam uninstall.</sys:String>
-  <sys:String x:Key="DeleteDialog.Confirm.Uninstall">Trigger uninstall for {0} item(s)? This will not delete manifest or Lua files.</sys:String>
-  <sys:String x:Key="DeleteDialog.Confirm.Both">Delete manifest and Lua files and trigger uninstall for {0} item(s)? This will remove files and start the uninstall process.</sys:String> 
+  <sys:String x:Key="DeleteDialog.Confirm.ManifestAndLua">Remove {0} item(s) from your Steam library? This will not uninstall the game files.</sys:String>
+  <sys:String x:Key="DeleteDialog.Confirm.Uninstall">Uninstall {0} item(s)? They will remain in your library.</sys:String>
+  <sys:String x:Key="DeleteDialog.Confirm.Both">Remove {0} item(s) from your Steam library and uninstall their game files?</sys:String>
   <sys:String x:Key="Dialog.ClearCacheConfirm">Clear all cached game names? This will force the app to fetch fresh data from Steam.</sys:String>
   <sys:String x:Key="Dialog.ClearCache">Clear Cache</sys:String>
   <sys:String x:Key="Status.SelectedCount">Selected {0}/{1}</sys:String>

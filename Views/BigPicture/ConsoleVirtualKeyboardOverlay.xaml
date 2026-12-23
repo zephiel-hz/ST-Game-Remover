@@ -1,0 +1,86 @@
+<UserControl x:Class="SteamPluginManager.Views.BigPicture.ConsoleVirtualKeyboardOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource AppFontFamily}"
+             Foreground="#FFFFFF">
+    <Grid Background="#99000000" MouseLeftButtonDown="Backdrop_Click">
+        <Border VerticalAlignment="Bottom"
+                HorizontalAlignment="Center"
+                Width="960"
+                Background="#F60B0D12"
+                BorderBrush="#2CFFFFFF"
+                BorderThickness="1,1,1,0"
+                CornerRadius="18,18,0,0"
+                Padding="26,20,26,22"
+                MouseLeftButtonDown="Card_Click">
+            <StackPanel>
+                <!-- Header: Target Field + Mode Indicator -->
+                <Grid Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE765;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource AccentBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TitleText" Text="TEXT INPUT" FontSize="12" FontWeight="ExtraBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Border x:Name="ModePill" HorizontalAlignment="Right" Background="#161922" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="10,3">
+                        <TextBlock x:Name="ModeLabelText" Text="abc" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1"/>
+                    </Border>
+                </Grid>
+
+                <!-- Live Text Preview Box -->
+                <Border Background="#12151C"
+                        BorderBrush="#2CFFFFFF"
+                        BorderThickness="1.2"
+                        CornerRadius="12"
+                        Padding="16,12"
+                        Margin="0,0,0,16">
+                    <ScrollViewer x:Name="PreviewScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewText" Text="" FontSize="17" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                            <Border Width="2" Height="20" Background="{DynamicResource AccentBrush}" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PreviewPlaceholder" Text="Use D-Pad / Stick and Confirm to type..." FontSize="14.5" Foreground="#64748B" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Programmatic 5-Row Key Grid -->
+                <StackPanel x:Name="RowsHost" Margin="0,0,0,14"/>
+
+                <!-- Bottom Controller Shortcut Bar -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,18,0">
+                        <Border Background="#1E2025" BorderBrush="#343844" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                            <TextBlock x:Name="HintConfirmGlyph" Text="Enter" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <TextBlock Text="Type" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,18,0">
+                        <Border Background="#1E2025" BorderBrush="#343844" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                            <TextBlock x:Name="HintTertiaryGlyph" Text="F" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <TextBlock Text="Backspace" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,18,0">
+                        <Border Background="#1E2025" BorderBrush="#343844" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                            <TextBlock x:Name="HintSecondaryGlyph" Text="Tab" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <TextBlock Text="Space" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,18,0">
+                        <Border Background="#1E2025" BorderBrush="#343844" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,4,0">
+                            <TextBlock x:Name="HintShiftGlyph" Text="Q" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <Border Background="#1E2025" BorderBrush="#343844" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                            <TextBlock x:Name="HintSymGlyph" Text="E" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <TextBlock Text="Shift / Symbols" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Background="#1E2025" BorderBrush="#343844" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                            <TextBlock x:Name="HintBackGlyph" Text="Esc" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <TextBlock Text="Done" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

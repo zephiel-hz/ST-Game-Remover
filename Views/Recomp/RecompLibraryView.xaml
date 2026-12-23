@@ -5,9 +5,6 @@
       x:Name="LibraryPanel"
       Margin="22,22,22,0"
       Tag="186">
-    <Grid.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </Grid.Resources>
 
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
@@ -22,7 +19,7 @@
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel Grid.Column="0" VerticalAlignment="Center">
-            <TextBlock Text="Library" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+            <TextBlock Text="Library" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
             <TextBlock x:Name="LibrarySubtitleText"
                        Text="0 games. Right-click one for quick actions."
                        FontSize="12.5"

@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using SteamPluginManager.Models;
+using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Steam;
 
 namespace SteamPluginManager.Views
@@ -549,10 +550,14 @@ namespace SteamPluginManager.Views
                 if (cachedLogo != null)
                     ApplyHeroImageFromFile(cachedLogo, "GameLogo", showElement: true);
 
-                if (cachedHero != null && cachedLogo != null)
+                bool hasHighResHero = SharedHttpClient.IsHighResHeroCachePath(cachedHero);
+                if (hasHighResHero && cachedLogo != null)
                     return;
 
-                var (heroPath, logoPath) = await SharedHttpClient.EnsureHeroAndLogoCachedAsync(appId, _thumbnailCacheFolder);
+                string? heroPath = hasHighResHero
+                    ? cachedHero
+                    : await SharedHttpClient.EnsureHeroCachedAsync(appId, _thumbnailCacheFolder);
+                string? logoPath = cachedLogo ?? await SharedHttpClient.EnsureLogoCachedAsync(appId, _thumbnailCacheFolder);
                 if (_currentFile?.AppId != appId)
                     return;
 
@@ -735,6 +740,9 @@ namespace SteamPluginManager.Views
         }
 
         private async void AddToLibrary_Click(object sender, RoutedEventArgs e)
+            => await ApplyBypassAsync();
+
+        public async Task ApplyBypassAsync()
         {
             string? tempZip = null;
             string? extractDir = null;
@@ -813,9 +821,9 @@ namespace SteamPluginManager.Views
                 ShowControlButtons(true);
                 UpdateProgressStep(2);
 
-                // 1. Download file dari R2 (debug log detail)
+                // 1. Download the archive from its catalog provider.
                 string r2Key = _currentFile.FileName;
-                Logger.Log($"[GameBypassDetailView] Attempting to download from R2. FileName: '{_currentFile.FileName}', r2Key: '{r2Key}'");
+                Logger.Log($"[GameBypassDetailView] Downloading from {_currentFile.StorageProvider}. FileName: '{_currentFile.FileName}'");
                 tempZip = Path.Combine(Path.GetTempPath(), $"bypass_{Guid.NewGuid()}.zip");
                 try
                 {
@@ -848,7 +856,19 @@ namespace SteamPluginManager.Views
                         });
                     });
 
-                    await SteamPluginManager.R2Config.DownloadFileToPathAsync(r2Key, tempZip, progress, _downloadCancellationTokenSource.Token, PauseCheckAsync);
+                    if (string.Equals(_currentFile.StorageProvider, "github", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await GitHubReleaseStorageService.DownloadAssetToPathAsync(
+                            _currentFile.FileUrl,
+                            tempZip,
+                            progress,
+                            _downloadCancellationTokenSource.Token,
+                            PauseCheckAsync);
+                    }
+                    else
+                    {
+                        await SteamPluginManager.R2Config.DownloadFileToPathAsync(r2Key, tempZip, progress, _downloadCancellationTokenSource.Token, PauseCheckAsync);
+                    }
                     var zipInfo = new FileInfo(tempZip);
                     Logger.Log($"[GameBypassDetailView] Download success. Size: {zipInfo.Length} bytes");
                 }
@@ -945,6 +965,12 @@ namespace SteamPluginManager.Views
                     {
                         Logger.Log($"[GameBypassDetailView] Added new file: {relPath}");
                     }
+                }
+
+                if (_currentFile.AppId is int bypassAppId && bypassAppId > 0)
+                {
+                    var bypassRelPaths = allFiles.Select(f => Path.GetRelativePath(extractDir, f)).ToList();
+                    OnlineFixTrackerService.SaveBypassRecord(bypassAppId, _currentFile.Name ?? "Steam Game", targetFolder, bypassRelPaths);
                 }
 
                 string? customLaunchIssue = null;

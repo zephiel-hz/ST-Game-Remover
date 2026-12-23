@@ -4,9 +4,6 @@
       xmlns:recomp="clr-namespace:SteamPluginManager.Views.Recomp"
       x:Name="ScreenshotsPanel"
       Margin="22,20,22,18">
-    <Grid.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </Grid.Resources>
 
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>

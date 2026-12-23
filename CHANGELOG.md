@@ -2,6 +2,50 @@
 
 ---
 
+## [Unreleased]
+
+---
+
+## [3.3.1] - 2026-12-23
+
+### Added
+* **GitHub Releases GameBypass Storage:** DevView can now upload, download, replace, and delete GameBypass archives in the `zephiel-hz/GameFixes` GitHub repository as an additional storage provider when Cloudflare R2 capacity is limited.
+* **Secure Local GitHub Token Storage:** GitHub access tokens can be remembered through Windows Credential Manager, automatically reused for upload and delete operations, and removed at any time with **Clear saved token**.
+
+### Improved
+* **Dual-Source GameBypass Catalogs:** GameBypassView, Dashboard, and Big Picture now combine Cloudflare R2 and GitHub Release assets, remove duplicate entries, preserve provider-aware downloads, and sort recent files consistently.
+* **Consistent Catalog Loading:** HZ Manifest and Online Fix views now keep their surrounding UI responsive while loading list content, matching the established GameBypass loading behavior.
+
+### Fixed
+* **GitHub Bypass Genre & Metadata:** GitHub-hosted bypass entries now retain the remote AppID-aware filename and resolve game name, genre, description, artwork, category, and installation state through Supabase, local cache, and Steam metadata fallbacks instead of displaying the AppID as the genre.
+* **Big Picture GitHub Availability:** Big Picture GameBypass shelves and manifest-detail availability badges now detect GitHub-hosted bypass archives and route installation downloads to the correct provider.
+
+---
+
+## [3.3.0] - 2026-12-22
+
+### Added
+* **Online-Fix Automatic Local Backup & Restore:** Applying an Online-Fix now backs up overwritten original files (such as `steam_api64.dll`) to AppData before modifying the game folder, so **Restore Original** restores them cleanly offline without relying on Steam Verify Integrity (which can report `0 validated` for games without an ownership ticket).
+* **Dual-Source Trainer Picker (`FLiNG` & `H4xMod`):** Game detail pages now search both **FLiNG** and **H4xMod** in parallel, show a **`CHECKING TRAINER...`** indicator while searching, and open a filterable multi-version picker dialog with full **controller & keyboard support**.
+* **Linear/Raycast Modal Redesigns & Welcome Screen:** Redesigned `RequestGameModalView`, `CustomizeProfileModalView`, in-app popups, and `WelcomeScreen` (featuring an accurate 2×4 Bento feature grid including **HZ Recomp**), plus minimalist **`On Library`** badges on `HZManifestView`.
+* **Controller-Friendly Big Picture DLC Modal:** Big Picture Manifest Detail now shows 4 included DLCs with a **`Show More`** button opening a redesigned Linear/Raycast in-window overlay supporting D-Pad/Stick scrolling, LT/RT fast scroll, and B/Esc close.
+* **Steam v42 Sharded `appinfo` Support:** Added read/write and IEEE CRC-32 recomputation support for Steam's v42 (`0x0756442A`) sharded `appinfo_XX.vdf` cache so custom launch options work after Steam's latest update.
+* **Silent Steam Launch for All Library Games:** All launch routes (Online Fix, Bypass, and plain games) now launch through Steam silently (`steam.exe -silent -applaunch`).
+
+### Improved
+* **Big Picture Mouse & Controller Polish:** Single-click opens items on the **Manifests** grid and opens the already-selected card on **Library / Bypass / Online Fix**; added **`XButton1`** mouse Back navigation; added spotlight hero background hover on **Manifests** cards; fixed vertical mouse-wheel scrolling across **Home** shelves and **Manifest Detail** media/similar strips; fixed horizontal wheel scrolling on the carousel.
+* **Consistent Button & Tab Labels:** Aligned Big Picture labels with Desktop mode (`Manifests`, `Online Fix`, `ADD TO LIBRARY`, `REMOVE FROM LIBRARY`, `Re-Add to Library`, `APPLY ONLINE FIX`, `RESTORE ORIGINAL`).
+* **Cleaner Settings Changelog:** Removed the **GitHub Releases** button from the Changelog view in both Desktop and Big Picture Settings.
+* **Community Chat, Sidebar & Logo Polish:** Added WhatsApp-style date separators in Community Chat, persisted sidebar collapsed/expanded state, added **`All`** category on `GameBypassView`, and enlarged displayed HZ logo sizes across views.
+
+### Fixed
+* **External SteamTools Uninstall Detection:** `UnlockerRegistryHelper.IsOpenSteamToolInstalled()` and `SettingsView.DetectSteamtoolsInstalledStatic()` now verify actual DLL files in `SteamPath` instead of trusting leftover `iscdkey` registry keys or stale deployment manifests.
+* **Online-Fix Restore Pipe Crash:** Prevented Steam `stalled cross-thread pipe` crashes when restoring Online-Fix by avoiding double Steam restarts and using `StartSteamUriSilent` for fallback validation.
+* **DLC Included Filtering:** Filtered base games, empty/dummy depots, redistributables, language packs, activation entries, and placeholder `"DLC {id}"` rows while keeping non-activation keys and real DLCs.
+* **UI Freeze & Watchdog False Positives:** Fixed `RenderStabilityPolicy.IsGraphicsPipelineStack` to inspect only the UI thread stack, guarded `d3d9_fallback.flag` creation under a debugger, and fixed `WelcomeScreen` re-entrancy fade freeze.
+
+---
+
 ## [3.2.3] - 2026-12-05
 
 ### Improved

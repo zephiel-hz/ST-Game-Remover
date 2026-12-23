@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
@@ -296,6 +297,47 @@ namespace SteamPluginManager.Models
             {
                 AvatarImage = img;
             }
+        }
+
+        private bool _showDateSeparator;
+        [JsonIgnore]
+        public bool ShowDateSeparator
+        {
+            get => _showDateSeparator;
+            set
+            {
+                if (_showDateSeparator != value)
+                {
+                    _showDateSeparator = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        private string _dateSeparatorText = string.Empty;
+        [JsonIgnore]
+        public string DateSeparatorText
+        {
+            get => _dateSeparatorText;
+            set
+            {
+                if (_dateSeparatorText != value)
+                {
+                    _dateSeparatorText = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        public static string FormatDateSeparator(DateTime localDate, DateTime today)
+        {
+            DateTime date = localDate.Date;
+            DateTime current = today.Date;
+            if (date == current)
+                return "Today";
+            if (date == current.AddDays(-1))
+                return "Yesterday";
+            return date.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture);
         }
 
         [JsonIgnore]

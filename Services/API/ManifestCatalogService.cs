@@ -85,6 +85,22 @@ namespace SteamPluginManager
                     : (fallbackGameName ?? $"AppID {appId}");
 
                 Logger.Log($"[ManifestCatalogService] ✓ Successfully published '{gameName}' (AppID: {appId}) via Edge Function");
+
+                try
+                {
+                    var luaFile = files.FirstOrDefault(f => string.Equals(Path.GetFileName(f.FileName), $"{appId}.lua", StringComparison.OrdinalIgnoreCase))
+                                  ?? files.FirstOrDefault(f => f.FileName.EndsWith(".lua", StringComparison.OrdinalIgnoreCase));
+                    if (luaFile != null && luaFile.Bytes.Length > 0)
+                    {
+                        string luaText = Encoding.UTF8.GetString(luaFile.Bytes);
+                        await SteamPluginManager.Services.API.SupabaseDlcService.SyncDlcItemsFromLuaContentAsync(appId, luaText);
+                    }
+                }
+                catch (Exception dlcEx)
+                {
+                    Logger.Log($"[ManifestCatalogService] Non-fatal DLC sync error on publish for {appId}: {dlcEx.Message}");
+                }
+
                 return (true, "Success", gameName);
             }
             catch (Exception ex)

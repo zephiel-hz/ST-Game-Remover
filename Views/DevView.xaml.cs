@@ -211,6 +211,91 @@ namespace SteamPluginManager.Views
             return dialog.ShowDialog() == true ? result : null;
         }
 
+        private string? PromptGitHubToken(string actionTitle)
+        {
+            string? result = null;
+            var owner = Window.GetWindow(this);
+            var dialog = new Window
+            {
+                Title = actionTitle,
+                Width = 460,
+                SizeToContent = SizeToContent.Height,
+                WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+                Owner = owner,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStyle = WindowStyle.ToolWindow,
+                Background = new SolidColorBrush(Color.FromRgb(18, 22, 31)),
+                Foreground = Brushes.White
+            };
+
+            var root = new StackPanel { Margin = new Thickness(20) };
+            root.Children.Add(new TextBlock
+            {
+                Text = "Enter a GitHub token with Contents: write permission",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+            root.Children.Add(new TextBlock
+            {
+                Text = "The saved Windows credential is used automatically. Entering a different token replaces it.",
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+            var passwordBox = new PasswordBox
+            {
+                Height = 36,
+                Padding = new Thickness(10, 6, 10, 6),
+                FontSize = 13,
+                Background = new SolidColorBrush(Color.FromRgb(27, 33, 46)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(56, 68, 92)),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            try
+            {
+                passwordBox.Password = GitHubTokenVault.Load() ?? string.Empty;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[DevView] Could not load saved GitHub token: {ex.Message}");
+            }
+            root.Children.Add(passwordBox);
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var cancel = new Button { Content = "Cancel", Width = 90, Height = 32, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+            var confirm = new Button { Content = "Continue", Width = 96, Height = 32, IsDefault = true };
+            confirm.Click += (_, _) =>
+            {
+                result = passwordBox.Password;
+                if (!string.IsNullOrWhiteSpace(result))
+                {
+                    try
+                    {
+                        GitHubTokenVault.Save(result);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"[DevView] Could not save GitHub token: {ex.Message}");
+                    }
+                }
+                dialog.DialogResult = true;
+                dialog.Close();
+            };
+            cancel.Click += (_, _) =>
+            {
+                dialog.DialogResult = false;
+                dialog.Close();
+            };
+            buttons.Children.Add(cancel);
+            buttons.Children.Add(confirm);
+            root.Children.Add(buttons);
+            dialog.Content = root;
+            dialog.Loaded += (_, _) => passwordBox.Focus();
+            return dialog.ShowDialog() == true ? result : null;
+        }
+
         private async void RefreshAllButton_Click(object sender, RoutedEventArgs e)
         {
             await RefreshAllDataAsync();
@@ -1453,18 +1538,51 @@ namespace SteamPluginManager.Views
         private void FilterUsers()
         {
             string query = UserSearchTextBox?.Text?.Trim().ToLowerInvariant() ?? string.Empty;
+            bool hasUidQuery = TryExtractUidQuery(query, out string uidToken, out int exactUid);
+
             var filtered = string.IsNullOrWhiteSpace(query)
                 ? _allUsers
-                : _allUsers.Where(u =>
-                    u.DisplayName.ToLowerInvariant().Contains(query) ||
-                    u.DeviceId.ToLowerInvariant().Contains(query) ||
-                    u.Bio.ToLowerInvariant().Contains(query)
-                );
+                : _allUsers.Where(u => MatchesUserSearch(u, query, hasUidQuery, uidToken));
 
             UsersDataGrid.ItemsSource = filtered
-                .OrderBy(u => u.RoleRank)
+                .OrderBy(u => hasUidQuery && u.Id == exactUid ? 0 : 1)
+                .ThenBy(u => u.RoleRank)
                 .ThenBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+
+        internal static bool MatchesUserSearch(DevUserItem user, string normalizedQuery, bool hasUidQuery, string uidToken)
+        {
+            if (user == null)
+                return false;
+
+            string uidText = user.Id.ToString();
+            if (hasUidQuery && uidText.Contains(uidToken, StringComparison.Ordinal))
+                return true;
+
+            if ($"{user.DisplayName} - {uidText}".ToLowerInvariant().Contains(normalizedQuery))
+                return true;
+
+            return user.DisplayName.ToLowerInvariant().Contains(normalizedQuery) ||
+                   user.DeviceId.ToLowerInvariant().Contains(normalizedQuery) ||
+                   user.Bio.ToLowerInvariant().Contains(normalizedQuery);
+        }
+
+        internal static bool TryExtractUidQuery(string normalizedQuery, out string uidToken, out int exactUid)
+        {
+            uidToken = normalizedQuery.Trim();
+            exactUid = 0;
+            if (string.IsNullOrEmpty(uidToken))
+                return false;
+
+            if (uidToken.StartsWith("uid:", StringComparison.Ordinal))
+                uidToken = uidToken.Substring(4).Trim();
+            else if (uidToken.StartsWith("uid ", StringComparison.Ordinal))
+                uidToken = uidToken.Substring(4).Trim();
+            else if (uidToken.StartsWith("#", StringComparison.Ordinal))
+                uidToken = uidToken.Substring(1).Trim();
+
+            return !string.IsNullOrEmpty(uidToken) && int.TryParse(uidToken, out exactUid);
         }
 
         private async void ReloadUsers_Click(object sender, RoutedEventArgs e)
@@ -1792,14 +1910,16 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                LogConsole("[DevConsole] Fetching Cloudflare R2 GameBypass and OnlineFix storage file catalogs...");
+                LogConsole("[DevConsole] Fetching R2, GitHub GameBypass, and OnlineFix storage catalogs...");
 
                 var r2Task = R2Config.ListFilesAsync("gamebypass/");
+                var githubTask = GitHubReleaseStorageService.TryListGameBypassAssetsAsync();
                 var onlineFixR2Task = OnlineFixR2Config.ListFilesAsync("onlinefix/");
 
-                await Task.WhenAll(r2Task, onlineFixR2Task);
+                await Task.WhenAll(r2Task, githubTask, onlineFixR2Task);
 
                 var r2Files = await r2Task;
+                var githubFiles = await githubTask;
                 var onlineFixFiles = await onlineFixR2Task;
 
                 var gameDict = _allGames.GroupBy(g => g.AppId).ToDictionary(g => g.Key, g => g.First());
@@ -1838,6 +1958,28 @@ namespace SteamPluginManager.Views
                         LastModified = rf.LastModified,
                         AppId = appId,
                         MatchedGameTitle = gameTitle
+                    });
+                }
+
+                foreach (var asset in githubFiles)
+                {
+                    int? appId = TryParseAppId(asset.Name);
+                    string gameTitle = "—";
+                    if (appId.HasValue && gameDict.TryGetValue(appId.Value, out var matched))
+                        gameTitle = matched.Name;
+
+                    _allGameBypassFiles.Add(new DevStorageFileItem
+                    {
+                        Key = $"github/{asset.Category}/{asset.Name}",
+                        FileName = asset.Name,
+                        Category = asset.Category,
+                        StorageProvider = "github",
+                        Url = asset.DownloadUrl,
+                        SizeBytes = asset.Size,
+                        LastModified = asset.UpdatedAt,
+                        AppId = appId,
+                        MatchedGameTitle = gameTitle,
+                        GitHubAssetId = asset.Id
                     });
                 }
 
@@ -1880,7 +2022,7 @@ namespace SteamPluginManager.Views
                     ApplyStorageFilter();
                 });
 
-                LogConsole($"[DevConsole] Cloud storage loaded: R2 GameBypass={_allGameBypassFiles.Count} files ({FormatStorageBytes(_totalGameBypassBytes)}), B2 OnlineFix={_allOnlineFixFiles.Count} files ({FormatStorageBytes(_totalOnlineFixBytes)}).");
+                LogConsole($"[DevConsole] Storage loaded: GameBypass R2 + GitHub={_allGameBypassFiles.Count} files ({FormatStorageBytes(_totalGameBypassBytes)}), OnlineFix={_allOnlineFixFiles.Count} files ({FormatStorageBytes(_totalOnlineFixBytes)}).");
             }
             catch (Exception ex)
             {
@@ -2029,7 +2171,11 @@ namespace SteamPluginManager.Views
 
                         try
                         {
-                            if (item.StorageProvider == "gamebypass")
+                            if (item.StorageProvider == "github")
+                            {
+                                await GitHubReleaseStorageService.DownloadAssetToPathAsync(item.Url, targetPath);
+                            }
+                            else if (item.StorageProvider == "gamebypass")
                             {
                                 await R2Config.DownloadFileToPathAsync(item.Key, targetPath);
                             }
@@ -2062,12 +2208,23 @@ namespace SteamPluginManager.Views
             {
                 try
                 {
-                    string bucketType = item.StorageProvider == "onlinefix" ? "onlinefix" : "bypass";
-                    string url = await R2Config.GetPresignedDownloadUrlAsync(item.Key, bucketType);
+                    string url;
+                    string validity;
+                    if (item.StorageProvider == "github")
+                    {
+                        url = item.Url;
+                        validity = "public GitHub release URL";
+                    }
+                    else
+                    {
+                        string bucketType = item.StorageProvider == "onlinefix" ? "onlinefix" : "bypass";
+                        url = await R2Config.GetPresignedDownloadUrlAsync(item.Key, bucketType);
+                        validity = "signed URL, valid for 5 minutes";
+                    }
 
                     Clipboard.SetText(url);
-                    LogConsole($"[DevConsole] Copied signed download URL (valid 5 min) for '{item.Key}' to clipboard.");
-                    ModernMessageBox.ShowInformation($"Signed download URL (valid 5 minutes) copied to clipboard:\n\n{url}", "Link Copied");
+                    LogConsole($"[DevConsole] Copied {validity} for '{item.Key}' to clipboard.");
+                    ModernMessageBox.ShowInformation($"Copied {validity} to clipboard:\n\n{url}", "Link Copied");
                 }
                 catch (Exception ex)
                 {
@@ -2082,7 +2239,12 @@ namespace SteamPluginManager.Views
             {
                 try
                 {
-                    string providerName = item.StorageProvider == "gamebypass" ? "Cloudflare R2 (GameBypass account)" : "Cloudflare R2 (OnlineFix account)";
+                    string providerName = item.StorageProvider switch
+                    {
+                        "github" => "GitHub Releases",
+                        "gamebypass" => "Cloudflare R2 (GameBypass account)",
+                        _ => "Cloudflare R2 (OnlineFix account)"
+                    };
                     bool confirm = ModernMessageBox.ShowConfirm(
                         $"Are you sure you want to PERMANENTLY delete '{item.Key}' ({item.FormattedSize}) from {providerName}?\n\nThis cannot be undone.",
                         "Delete Cloud File",
@@ -2096,7 +2258,19 @@ namespace SteamPluginManager.Views
                     btn.Content = "Deleting...";
 
                     bool deleted = false;
-                    if (item.StorageProvider == "gamebypass")
+                    if (item.StorageProvider == "github")
+                    {
+                        string? token = PromptGitHubToken("Delete GitHub release asset");
+                        if (string.IsNullOrWhiteSpace(token) || !item.GitHubAssetId.HasValue)
+                        {
+                            btn.IsEnabled = true;
+                            btn.Content = "🗑 Delete";
+                            return;
+                        }
+                        await GitHubReleaseStorageService.DeleteAssetAsync(item.GitHubAssetId.Value, token);
+                        deleted = true;
+                    }
+                    else if (item.StorageProvider == "gamebypass")
                     {
                         deleted = await R2Config.DeleteFileAsync(item.Key);
                     }
@@ -2303,12 +2477,17 @@ namespace SteamPluginManager.Views
 
             try
             {
+                if (!await EnsureAdminSessionAuthenticatedAsync())
+                    return;
+
                 var result = await CommunityChatService.PublishBroadcastAsync(title, body);
                 if (result.Success)
                 {
                     LogConsole($"[Announcement] Pinned broadcast successfully published: '{title}'");
                     ModernMessageBox.ShowInformation("Pinned broadcast announcement successfully published.", "Success");
                     await LoadActiveBroadcastAsync();
+                    if (WindowNavigator.GetMainShell() is { } shell)
+                        await shell.RefreshPinnedAnnouncementAsync();
                 }
                 else
                 {
@@ -2339,12 +2518,17 @@ namespace SteamPluginManager.Views
 
             try
             {
-                var result = await CommunityChatService.DeleteBroadcastAsync(_activeBroadcast.Id);
+                if (!await EnsureAdminSessionAuthenticatedAsync())
+                    return;
+
+                var result = await CommunityChatService.DeleteBroadcastAsync();
                 if (result.Success)
                 {
                     LogConsole("[Announcement] Pinned broadcast announcement deleted and unpinned.");
                     ModernMessageBox.ShowInformation("Broadcast announcement has been removed and unpinned.", "Success");
                     await LoadActiveBroadcastAsync();
+                    if (WindowNavigator.GetMainShell() is { } shell)
+                        await shell.RefreshPinnedAnnouncementAsync();
                 }
                 else
                 {
@@ -2892,14 +3076,26 @@ namespace SteamPluginManager.Views
         public int? AppId { get; set; }
         public string AppIdText => AppId.HasValue ? AppId.Value.ToString() : "—";
         public string MatchedGameTitle { get; set; } = "—";
+        public long? GitHubAssetId { get; set; }
+        public string ProviderDisplay => StorageProvider switch
+        {
+            "github" => "GitHub",
+            "onlinefix" => "R2 OnlineFix",
+            _ => "R2 Bypass"
+        };
 
         public Brush MatchedTitleForeground => MatchedGameTitle != "—"
             ? (Brush)new BrushConverter().ConvertFromString("#F1F5F9")!
             : (Brush)new BrushConverter().ConvertFromString("#64748B")!;
 
-        public string KeyIcon => StorageProvider == "gamebypass" ? "🚀" : "📦";
+        public string KeyIcon => StorageProvider switch
+        {
+            "gamebypass" => "🚀",
+            "github" => "GH",
+            _ => "📦"
+        };
 
-        public Visibility CategoryBadgeVisibility => (StorageProvider == "gamebypass" && !string.IsNullOrWhiteSpace(Category) && Category != "—")
+        public Visibility CategoryBadgeVisibility => ((StorageProvider == "gamebypass" || StorageProvider == "github") && !string.IsNullOrWhiteSpace(Category) && Category != "—")
             ? Visibility.Visible : Visibility.Collapsed;
 
         public Visibility NoCategoryVisibility => CategoryBadgeVisibility == Visibility.Visible

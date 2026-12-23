@@ -418,7 +418,6 @@ namespace SteamPluginManager
                         
                         if (!string.IsNullOrWhiteSpace(candidate))
                         {
-                            Logger.Log($"Cache hit for game {appId} ({language})");
                             return candidate;
                         }
                     }
@@ -451,7 +450,6 @@ namespace SteamPluginManager
                         
                         if (!string.IsNullOrWhiteSpace(candidate))
                         {
-                            Logger.Log($"Cache hit for genre {appId} ({language})");
                             return candidate;
                         }
                     }
@@ -1001,20 +999,36 @@ namespace SteamPluginManager
 
     public static class Logger
     {
+        private static readonly object _logLock = new();
+        private static bool _logRotatedChecked;
+        private const long MaxLogSizeBytes = 5 * 1024 * 1024;
+
         public static void Log(string message)
         {
             // Logger sederhana untuk debug
             string logFile = Path.Combine(CacheManager.CacheDirectory, "app.log");
             string logMessage = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}";
             
-            try
+            lock (_logLock)
             {
-                // Write to file
-                File.AppendAllText(logFile, logMessage + "\n");
-            }
-            catch
-            {
-                // Jika gagal menulis log, abaikan
+                try
+                {
+                    if (!_logRotatedChecked)
+                    {
+                        _logRotatedChecked = true;
+                        if (File.Exists(logFile) && new FileInfo(logFile).Length > MaxLogSizeBytes)
+                        {
+                            File.Move(logFile, logFile + ".old", overwrite: true);
+                        }
+                    }
+
+                    // Write to file
+                    File.AppendAllText(logFile, logMessage + "\n");
+                }
+                catch
+                {
+                    // Jika gagal menulis log, abaikan
+                }
             }
 
             // Also output to debug console

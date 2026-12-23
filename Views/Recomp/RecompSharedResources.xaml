@@ -754,9 +754,6 @@
             </Setter.Value>
         </Setter>
         <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-            </Trigger>
             <EventTrigger RoutedEvent="MouseEnter">
                 <BeginStoryboard>
                     <Storyboard>
@@ -999,7 +996,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"
                            Text="{Binding Name}"
-                           FontSize="13"
+                           FontSize="12.5"
                            FontWeight="Bold"
                            Foreground="{DynamicResource ForegroundBrush}"
                            TextTrimming="CharacterEllipsis"

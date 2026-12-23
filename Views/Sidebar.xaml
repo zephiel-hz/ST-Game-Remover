@@ -2,75 +2,156 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
-             Background="{DynamicResource BackgroundBrush}"
+             Background="Transparent"
              Foreground="{DynamicResource ForegroundBrush}"
-             Width="74">
+             Width="196">
     <UserControl.Resources>
-        <!-- Modern Sleek Rail Button Style -->
+        <Style TargetType="ToolTip">
+            <Setter Property="Visibility" Value="Visible"/>
+            <Setter Property="Background" Value="#14161D"/>
+            <Setter Property="Foreground" Value="#F0F1F4"/>
+            <Setter Property="BorderBrush" Value="#26FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SidebarSectionHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#5E636E"/>
+            <Setter Property="Margin" Value="18,12,12,5"/>
+        </Style>
+
+        <Style x:Key="SidebarNavIconStyle" TargetType="ContentControl" BasedOn="{StaticResource LucideIconStyle}">
+            <Setter Property="Width" Value="17"/>
+            <Setter Property="Height" Value="17"/>
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="Active">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SidebarNavLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="11,0,0,0"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="Active">
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Modern Sleek Launcher Nav Item -->
         <Style x:Key="RailNavButton" TargetType="Button">
-            <Setter Property="Width" Value="58"/>
-            <Setter Property="Height" Value="50"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="Margin" Value="8,1.5"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="ToolTipService.Placement" Value="Right"/>
+            <Setter Property="ToolTipService.HorizontalOffset" Value="8"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="border"
-                                Background="{TemplateBinding Background}" 
-                                BorderBrush="{TemplateBinding BorderBrush}" 
-                                BorderThickness="{TemplateBinding BorderThickness}" 
-                                CornerRadius="6"
-                                Padding="2">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8">
+                            <Grid>
+                                <Border x:Name="ActiveBar"
+                                        Width="3"
+                                        Height="18"
+                                        CornerRadius="1.5"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource AccentBrush}"
+                                        Visibility="Collapsed"/>
+                                <ContentPresenter x:Name="ContentHost"
+                                                  Margin="12,0"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource HoverBrush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
                             </Trigger>
+                            <Trigger Property="Tag" Value="Active">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource SelectedBrush}"/>
+                                <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.8"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.82"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="Height" Value="40"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                    <Setter Property="Margin" Value="8,2"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
-        <!-- Modern Saweria Support Button Style with Glowing Rose Hover Effect -->
-        <Style x:Key="SaweriaButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="56"/>
-            <Setter Property="Height" Value="50"/>
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+        <Style x:Key="SidebarToggleButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="ToolTipService.Placement" Value="Right"/>
+            <Setter Property="ToolTipService.HorizontalOffset" Value="8"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border"
-                                Background="{TemplateBinding Background}" 
-                                BorderBrush="{TemplateBinding BorderBrush}" 
-                                BorderThickness="{TemplateBinding BorderThickness}" 
-                                CornerRadius="6"
-                                Padding="2">
+                        <Border x:Name="root" Background="{TemplateBinding Background}" CornerRadius="7">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#22F43F5E"/>
-                                <Setter TargetName="border" Property="BorderBrush" Value="#80F43F5E"/>
-                                <Setter Property="Foreground" Value="#F43F5E"/>
+                                <Setter TargetName="root" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#35F43F5E"/>
-                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                                <Setter TargetName="root" Property="Opacity" Value="0.8"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -78,158 +159,261 @@
             </Setter>
         </Style>
 
-        <Style x:Key="UnlockerSwitchStyle" TargetType="ToggleButton">
-            <Setter Property="Width" Value="36"/>
-            <Setter Property="Height" Value="20"/>
+        <!-- Modern Saweria Support Button Style -->
+        <Style x:Key="SaweriaButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Background" Value="#140D10"/>
+            <Setter Property="BorderBrush" Value="#2D1920"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#F43F5E"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="ToolTipService.Placement" Value="Right"/>
+            <Setter Property="ToolTipService.HorizontalOffset" Value="8"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Grid VerticalAlignment="Center">
-                            <Border x:Name="Track"
-                                    CornerRadius="10"
-                                    Background="{DynamicResource ButtonBackgroundBrush}"
-                                    BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1"/>
-                            <Border x:Name="Thumb"
-                                    Width="14"
-                                    Height="14"
-                                    CornerRadius="7"
-                                    Background="{DynamicResource MutedForegroundBrush}"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Margin="2,0,0,0">
-                                <Border.RenderTransform>
-                                    <TranslateTransform x:Name="ThumbTranslateTransform" X="0"/>
-                                </Border.RenderTransform>
-                            </Border>
-                        </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="12,0">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="Thumb" Property="Background" Value="White"/>
-                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0"/>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#241118"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="#70F43F5E"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#321520"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.88"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                    <Setter Property="Height" Value="40"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Single Workspace Switcher Button Style -->
+        <Style x:Key="WorkspaceSwitchButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Background" Value="#0D0F13"/>
+            <Setter Property="BorderBrush" Value="#1EFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#E4E4E7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="8,4,8,6"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="ToolTipService.Placement" Value="Right"/>
+            <Setter Property="ToolTipService.HorizontalOffset" Value="8"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="12,0">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#161820"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="#36FFFFFF"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                    <Setter Property="Height" Value="40"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
-    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Background="{DynamicResource HeaderBackgroundBrush}">
+    <Border Background="{DynamicResource HeaderBackgroundBrush}" BorderBrush="#12FFFFFF" BorderThickness="0,0,1,0">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="*"/>    <!-- Navigation Rail Items -->
-                <RowDefinition Height="Auto"/> <!-- Bottom Actions & Support -->
+                <RowDefinition Height="Auto"/> <!-- Sidebar Header / Collapse Toggle -->
+                <RowDefinition Height="Auto"/> <!-- Workspace Switcher -->
+                <RowDefinition Height="*"/>    <!-- Navigation Items -->
+                <RowDefinition Height="Auto"/> <!-- Bottom Support & Hidden Compatibility Controls -->
             </Grid.RowDefinitions>
 
-            <!-- Main Navigation Rail -->
-            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,10,0,4"
+            <!-- Compact Sidebar Top Header -->
+            <Grid Grid.Row="0" Margin="10,10,10,2">
+                <TextBlock x:Name="SidebarMenuLabel"
+                           Text="MENU"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="#5E636E"
+                           VerticalAlignment="Center"
+                           Margin="8,0,0,0"/>
+                <Button x:Name="SidebarCollapseButton"
+                        Style="{StaticResource SidebarToggleButtonStyle}"
+                        HorizontalAlignment="Right"
+                        Click="SidebarCollapseButton_Click"
+                        ToolTip="Collapse / Expand Sidebar">
+                    <ContentControl Style="{StaticResource LucideIconStyle}"
+                                    Content="{StaticResource IconGeometry.SidebarToggle}"
+                                    Width="15"
+                                    Height="15"
+                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </Button>
+            </Grid>
+
+            <!-- Single Dynamic Workspace Switch Button (Shows target workspace) -->
+            <Button x:Name="WorkspaceSwitchButton"
+                    Grid.Row="1"
+                    Visibility="Collapsed"
+                    Style="{StaticResource WorkspaceSwitchButtonStyle}"
+                    Click="WorkspaceSwitchButton_Click"
+                    AutomationProperties.Name="Switch to HZ Recomp"
+                    ToolTip="Switch to HZ Recomp">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ContentControl Style="{StaticResource LucideIconStyle}"
+                                    Content="{StaticResource IconGeometry.SwitchWorkspace}"
+                                    Width="15"
+                                    Height="15"
+                                    Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBlock x:Name="WorkspaceSwitchLabel"
+                               Text="HZ Recomp"
+                               FontWeight="SemiBold"
+                               Style="{StaticResource SidebarNavLabelStyle}"/>
+                </StackPanel>
+            </Button>
+
+            <!-- Main Navigation List -->
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,2,0,8"
                           helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-                <StackPanel HorizontalAlignment="Center">
+                <StackPanel>
                     <!-- Mode 1: HZ Lua Manager Navigation -->
-                    <StackPanel x:Name="LuaManagerNavPanel" HorizontalAlignment="Center">
+                    <StackPanel x:Name="LuaManagerNavPanel">
+                        <TextBlock x:Name="DiscoverGroupLabel" Text="DISCOVER" Style="{StaticResource SidebarSectionHeader}" Margin="18,6,12,5"/>
+
                         <!-- Home / Hub -->
                         <Button x:Name="DashboardButton" Style="{StaticResource RailNavButton}" Click="Dashboard_Click" ToolTip="Home / Dashboard">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Home" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Home}"/>
+                                <TextBlock Text="Home" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
 
                         <!-- Manifests -->
                         <Button x:Name="HZManifestButton" Style="{StaticResource RailNavButton}" Click="HZManifest_Click" ToolTip="HZ Manifest Catalog">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Manifest" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Manifest}"/>
+                                <TextBlock Text="Manifests" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
 
                         <!-- Game Bypass -->
                         <Button x:Name="GameBypassButton" Style="{StaticResource RailNavButton}" Click="GameBypass_Click" ToolTip="Game Bypass Patches">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Bypass" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Bypass}"/>
+                                <TextBlock Text="Bypass" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
 
                         <!-- Online Fix -->
                         <Button x:Name="OnlineFixButton" Style="{StaticResource RailNavButton}" Click="OnlineFix_Click" ToolTip="Online Fix Multiplayer">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="OnlineFix" FontSize="8.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.OnlineFix}"/>
+                                <TextBlock Text="Online Fix" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
+
+                        <TextBlock x:Name="CollectionGroupLabel" Text="COLLECTION" Style="{StaticResource SidebarSectionHeader}"/>
 
                         <!-- Game Library -->
                         <Button x:Name="LibraryButton" Style="{StaticResource RailNavButton}" Click="Library_Click" ToolTip="Installed Game Library">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Library" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Library}"/>
+                                <TextBlock Text="Library" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
 
-                        <!-- Thunderstore Mods -->
-                        <Button x:Name="ModsButton" Style="{StaticResource RailNavButton}" Click="Mods_Click" ToolTip="Thunderstore Mod Manager">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xEA86;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Mods" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <!-- Thunderstore / Nexus Mods -->
+                        <Button x:Name="ModsButton" Style="{StaticResource RailNavButton}" Click="Mods_Click" ToolTip="Mod Manager">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Mods}"/>
+                                <TextBlock Text="Mods" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
 
                         <!-- Tools -->
                         <Button x:Name="ToolsButton" Style="{StaticResource RailNavButton}" Click="Tools_Click" ToolTip="Discord Forum Tools">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE90F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Tools" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Tools}"/>
+                                <TextBlock Text="Tools" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
 
                     <!-- Mode 2: HZ Recomp Navigation -->
-                    <StackPanel x:Name="RecompNavPanel" HorizontalAlignment="Center" Visibility="Collapsed">
-                        <Button x:Name="RecompHomeButton" Style="{StaticResource RailNavButton}" Click="RecompHome_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Home" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                    <StackPanel x:Name="RecompNavPanel" Visibility="Collapsed">
+                        <TextBlock x:Name="RecompGroupLabel" Text="RECOMP" Style="{StaticResource SidebarSectionHeader}" Margin="18,6,12,5"/>
+
+                        <Button x:Name="RecompHomeButton" Style="{StaticResource RailNavButton}" Click="RecompHome_Click" ToolTip="Recomp Home">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Home}"/>
+                                <TextBlock Text="Home" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RecompDiscoverButton" Style="{StaticResource RailNavButton}" Click="RecompDiscover_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Catalog" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <Button x:Name="RecompDiscoverButton" Style="{StaticResource RailNavButton}" Click="RecompDiscover_Click" ToolTip="Recomp Catalog">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Compass}"/>
+                                <TextBlock Text="Catalog" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RecompComingSoonButton" Style="{StaticResource RailNavButton}" Click="RecompComingSoon_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Soon" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <Button x:Name="RecompComingSoonButton" Style="{StaticResource RailNavButton}" Click="RecompComingSoon_Click" ToolTip="Coming Soon">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Clock}"/>
+                                <TextBlock Text="Coming Soon" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RecompLibraryButton" Style="{StaticResource RailNavButton}" Click="RecompLibrary_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE8A9;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Library" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <Button x:Name="RecompLibraryButton" Style="{StaticResource RailNavButton}" Click="RecompLibrary_Click" ToolTip="Recomp Library">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Library}"/>
+                                <TextBlock Text="Library" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RecompDownloadsButton" Style="{StaticResource RailNavButton}" Click="RecompDownloads_Click">
-                            <Grid Width="48" Height="42">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Downloads" FontSize="8" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <Button x:Name="RecompDownloadsButton" Style="{StaticResource RailNavButton}" Click="RecompDownloads_Click" ToolTip="Downloads">
+                            <Grid HorizontalAlignment="Stretch">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Download}"/>
+                                    <TextBlock Text="Downloads" Style="{StaticResource SidebarNavLabelStyle}"/>
                                 </StackPanel>
                                 <Border x:Name="RecompDownloadsBadge"
                                         Background="#34F2E8"
                                         CornerRadius="8"
-                                        MinWidth="16"
+                                        MinWidth="18"
                                         Height="16"
-                                        Padding="4,0"
+                                        Padding="5,0"
                                         HorizontalAlignment="Right"
-                                        VerticalAlignment="Top"
-                                        Margin="0,1,3,0"
+                                        VerticalAlignment="Center"
                                         Visibility="Collapsed"
                                         IsHitTestVisible="False">
                                     <TextBlock x:Name="RecompDownloadsBadgeText"
@@ -242,52 +426,66 @@
                                 </Border>
                             </Grid>
                         </Button>
-                        <Button x:Name="RecompScreenshotsButton" Style="{StaticResource RailNavButton}" Click="RecompScreenshots_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xEB9F;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Shots" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <Button x:Name="RecompScreenshotsButton" Style="{StaticResource RailNavButton}" Click="RecompScreenshots_Click" ToolTip="Screenshots">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Camera}"/>
+                                <TextBlock Text="Screenshots" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RecompSavesButton" Style="{StaticResource RailNavButton}" Click="RecompSaves_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Saves" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <Button x:Name="RecompSavesButton" Style="{StaticResource RailNavButton}" Click="RecompSaves_Click" ToolTip="Saves">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Save}"/>
+                                <TextBlock Text="Saves" Style="{StaticResource SidebarNavLabelStyle}"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
 
                     <!-- Subtle Separator -->
-                    <Rectangle x:Name="FeatureSeparator" Width="36" Height="1" Fill="{DynamicResource BorderBrush}" Margin="0,8"/>
+                    <Border x:Name="FeatureSeparator" Height="1" Background="#12FFFFFF" Margin="14,10,14,2"/>
+                    <TextBlock x:Name="SystemGroupLabel" Text="SYSTEM" Style="{StaticResource SidebarSectionHeader}"/>
 
                     <!-- Settings Button -->
                     <Button x:Name="SettingsButton" Style="{StaticResource RailNavButton}" Click="Settings_Click" ToolTip="Preferences &amp; Settings">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Settings" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ContentControl Style="{StaticResource SidebarNavIconStyle}" Content="{StaticResource IconGeometry.Settings}"/>
+                            <TextBlock Text="Settings" Style="{StaticResource SidebarNavLabelStyle}"/>
                         </StackPanel>
                     </Button>
 
                     <!-- Dev Button (Admin only) -->
-                    <Button x:Name="DevButton" Style="{StaticResource RailNavButton}" Click="Dev_Click" ToolTip="Developer &amp; Admin Console" Visibility="Collapsed">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE943;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#EC4899" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Dev" FontSize="9" FontWeight="SemiBold" Foreground="#EC4899" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                    <Button x:Name="DevButton" Style="{StaticResource RailNavButton}" Click="Dev_Click" ToolTip="Developer &amp; Admin Console" Foreground="#EC4899" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Terminal}" Foreground="#EC4899"/>
+                            <TextBlock Text="Dev Console" Style="{StaticResource SidebarNavLabelStyle}" Foreground="#EC4899"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
             </ScrollViewer>
 
             <!-- Bottom Actions & Saweria -->
-            <StackPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,0,0,12">
-                <!-- Saweria Heart Support Button -->
+            <StackPanel Grid.Row="3" Margin="8,4,8,10">
                 <Button x:Name="SaweriaButton"
                         Style="{StaticResource SaweriaButtonStyle}"
-                        Margin="0,0,0,6"
                         Click="Saweria_Click"
                         ToolTip="Donate &amp; Support via Saweria">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock Text="&#xEB52;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#F43F5E" HorizontalAlignment="Center"/>
-                        <TextBlock Text="Saweria" FontSize="8.5" FontWeight="Bold" Foreground="#F43F5E" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ContentControl Style="{StaticResource LucideIconStyle}" Content="{StaticResource IconGeometry.Heart}" Width="16" Height="16" Foreground="#F43F5E"/>
+                        <TextBlock Text="Support on Saweria"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FDA4AF"
+                                   Margin="10,0,0,0"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </Button>
 

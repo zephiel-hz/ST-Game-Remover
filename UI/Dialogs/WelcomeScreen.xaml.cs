@@ -76,13 +76,10 @@ namespace SteamPluginManager
         
         private void StartAnimations()
         {
-            // Start fade in animation for the main container
-            var fadeIn = (Storyboard)FindResource("FadeInAnimation");
-            fadeIn.Begin();
-            
-            // Gentle stagger for CTA and checkbox
-            ApplySlideIn(GetStartedButton, 0.1);
-            ApplySlideIn(DontShowAgainCheckBox, 0.2);
+            // Keep content immediately visible so a dropped frame never leaves the modal stuck translucent
+            if (RootContainer != null) RootContainer.Opacity = 1;
+            if (GetStartedButton != null) GetStartedButton.Opacity = 1;
+            if (DontShowAgainCheckBox != null) DontShowAgainCheckBox.Opacity = 1;
         }
         
         private void ApplySlideIn(FrameworkElement element, double delay)

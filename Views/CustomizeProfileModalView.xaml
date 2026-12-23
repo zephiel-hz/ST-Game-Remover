@@ -4,18 +4,17 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d"
-             d:DesignHeight="520" d:DesignWidth="680">
+             d:DesignHeight="440" d:DesignWidth="540">
     <UserControl.Resources>
-        <!-- Consistent Modal Button Hierarchy -->
         <Style x:Key="ProfileModalButtonStyle" TargetType="Button">
-            <Setter Property="MinWidth" Value="96"/>
-            <Setter Property="MinHeight" Value="36"/>
-            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="MinWidth" Value="84"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="14,0"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -26,7 +25,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4"
+                                CornerRadius="7"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -39,11 +38,10 @@
                                 <Setter TargetName="border" Property="Opacity" Value="0.74"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
-                                <Setter TargetName="border" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="border" Property="Opacity" Value="0.4"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.45"/>
                                 <Setter Property="Cursor" Value="No"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -52,14 +50,13 @@
             </Setter>
         </Style>
 
-        <!-- Single-Line Input TextBox -->
         <Style x:Key="ProfileModalTextBoxStyle" TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Height" Value="40"/>
+            <Setter Property="Height" Value="38"/>
             <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="Template">
@@ -69,7 +66,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6">
+                                CornerRadius="7">
                             <ScrollViewer x:Name="PART_ContentHost"
                                           Margin="12,0"
                                           VerticalAlignment="Center"
@@ -89,7 +86,6 @@
             </Setter>
         </Style>
 
-        <!-- Multi-Line Bio TextBox -->
         <Style x:Key="ProfileModalMultiLineTextBoxStyle" TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
@@ -105,7 +101,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6">
+                                CornerRadius="7">
                             <ScrollViewer x:Name="PART_ContentHost" Margin="12,10"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -122,18 +118,15 @@
         </Style>
     </UserControl.Resources>
 
-    <!-- Outer Modal Frame (Matches app dark modal chrome) -->
+    <!-- Linear / Raycast Profile Modal Shell -->
     <Border Background="{DynamicResource BackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="8"
-            Width="680"
-            MaxWidth="720"
-            SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.6"/>
-        </Border.Effect>
-
+            CornerRadius="12"
+            Width="540"
+            MaxWidth="580"
+            SnapsToDevicePixels="True"
+            ClipToBounds="True">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -141,247 +134,226 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Header Bar -->
+            <!-- Header Strip -->
             <Border Grid.Row="0"
-                    Background="{DynamicResource HeaderBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="0,0,0,1"
-                    CornerRadius="8,8,0,0"
                     Padding="22,14">
                 <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock x:Name="ModalTitleText"
+                                   Text="Customize Profile"
+                                   FontSize="14.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource ForegroundBrush}"/>
+                        <TextBlock x:Name="ModalSubtitleText"
+                                   Text="Update your public display name and account bio."
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                   Margin="0,2,0,0"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <Border Grid.Column="1"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="7,2"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="PROFILE"
+                                   FontFamily="Consolas"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource MutedForegroundBrush}"/>
+                    </Border>
+
+                    <Button Grid.Column="2"
+                            x:Name="CloseButton"
+                            Width="28" Height="28" MinWidth="28"
+                            Padding="0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            ToolTip="Close (Esc)"
+                            AutomationProperties.Name="Close customize profile modal"
+                            Click="CloseButton_Click"
+                            VerticalAlignment="Center">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="dismissBd" Background="{TemplateBinding Background}" CornerRadius="6">
+                                    <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                               Foreground="{DynamicResource MutedForegroundBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="dismissBd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Body -->
+            <StackPanel Grid.Row="1">
+                <!-- Identity Row (Clean, No Nested Box) -->
+                <Grid Margin="22,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0"
-                            Width="36" Height="36"
-                            CornerRadius="6"
-                            Background="{DynamicResource SelectedBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}"
-                            BorderThickness="1"
-                            Margin="0,0,12,0"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="17"
-                                   Foreground="{DynamicResource AccentBrush}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    <!-- Circular Avatar Trigger -->
+                    <Button Grid.Column="0"
+                            Width="64" Height="64"
+                            Margin="0,0,16,0"
+                            Cursor="Hand"
+                            ToolTip="Select and crop profile picture"
+                            AutomationProperties.Name="Change profile picture"
+                            FocusVisualStyle="{x:Null}"
+                            Click="ChangePhoto_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="AvatarRing"
+                                        Width="64" Height="64"
+                                        CornerRadius="32"
+                                        BorderBrush="{DynamicResource BorderBrush}"
+                                        BorderThickness="1.5"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="AvatarRing" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="AvatarRing" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="ModalTitleText" Text="Customize Profile" FontSize="15.5" FontWeight="Bold"
-                                   Foreground="{DynamicResource ForegroundBrush}"/>
-                        <TextBlock x:Name="ModalSubtitleText" Text="Update your public display name and account bio."
-                                   FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"
-                                   TextWrapping="Wrap" Margin="0,2,0,0"/>
-                    </StackPanel>
+                        <Grid Width="60" Height="60">
+                            <Border Width="60" Height="60"
+                                    CornerRadius="30"
+                                    Background="{DynamicResource AccentCtaBrush}"
+                                    ClipToBounds="True">
+                                <Grid>
+                                    <TextBlock x:Name="AvatarPreviewInitial"
+                                               Text="U"
+                                               FontSize="24"
+                                               FontWeight="Bold"
+                                               Foreground="White"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
 
-                    <Button Grid.Column="2"
-                            x:Name="CloseButton"
-                            Width="34" Height="34" MinWidth="34" MinHeight="34"
-                            Padding="0"
-                            Style="{StaticResource ProfileModalButtonStyle}"
-                            Background="{DynamicResource CardBackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            ToolTip="Close (Esc)"
-                            AutomationProperties.Name="Close customize profile modal"
-                            Click="CloseButton_Click"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11.5"
-                                   Foreground="{DynamicResource MutedForegroundBrush}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Button>
-                </Grid>
-            </Border>
+                                    <Image x:Name="AvatarPreviewImage"
+                                           Width="60" Height="60"
+                                           Stretch="UniformToFill"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed"
+                                           RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.Clip>
+                                            <EllipseGeometry Center="30,30" RadiusX="30" RadiusY="30"/>
+                                        </Image.Clip>
+                                    </Image>
 
-            <!-- Body: Two-Column Profile Sheet (Left Live Identity Card | Right Edit Form) -->
-            <Grid Grid.Row="1" Margin="22,20">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="226"/>
-                    <ColumnDefinition Width="18"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <!-- Left Column: Live Identity Card & Photo Controls -->
-                <Border Grid.Column="0"
-                        Background="{DynamicResource CardBackgroundBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="16">
-                    <StackPanel VerticalAlignment="Center">
-                        <!-- Accessible Circular Avatar Trigger with Hover/Focus Camera Overlay -->
-                        <Grid HorizontalAlignment="Center" Margin="0,4,0,12">
-                            <Button Width="84" Height="84"
-                                    Cursor="Hand"
-                                    ToolTip="Select and crop profile picture"
-                                    AutomationProperties.Name="Change profile picture"
-                                    FocusVisualStyle="{x:Null}"
-                                    Click="ChangePhoto_Click">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="AvatarRing"
-                                                Width="84" Height="84"
-                                                CornerRadius="42"
-                                                BorderBrush="{DynamicResource BorderBrush}"
-                                                BorderThickness="2"
-                                                SnapsToDevicePixels="True">
-                                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="AvatarRing" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                            </Trigger>
-                                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="AvatarRing" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Button.Template>
-
-                                <Grid Width="80" Height="80">
-                                    <Border Width="80" Height="80"
-                                            CornerRadius="40"
-                                            Background="{DynamicResource AccentCtaBrush}"
-                                            ClipToBounds="True">
-                                        <Grid>
-                                            <TextBlock x:Name="AvatarPreviewInitial"
-                                                       Text="U"
-                                                       FontSize="30"
-                                                       FontWeight="Bold"
-                                                       Foreground="White"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center"/>
-
-                                            <Image x:Name="AvatarPreviewImage"
-                                                   Width="80" Height="80"
-                                                   Stretch="UniformToFill"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"
-                                                   Visibility="Collapsed"
-                                                   RenderOptions.BitmapScalingMode="HighQuality">
-                                                <Image.Clip>
-                                                    <EllipseGeometry Center="40,40" RadiusX="40" RadiusY="40"/>
-                                                </Image.Clip>
-                                            </Image>
-
-                                            <Border x:Name="AvatarHoverOverlay"
-                                                    Background="#8C07080C"
-                                                    CornerRadius="40">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Opacity" Value="0"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
-                                                                <Setter Property="Opacity" Value="1"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
-                                                                <Setter Property="Opacity" Value="1"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="&#xE722;"
-                                                           FontFamily="Segoe MDL2 Assets"
-                                                           FontSize="20"
-                                                           Foreground="White"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"/>
-                                            </Border>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Corner Camera Indicator Badge -->
-                                    <Border Width="26" Height="26"
-                                            CornerRadius="13"
-                                            Background="{DynamicResource AccentCtaBrush}"
-                                            BorderBrush="{DynamicResource CardBackgroundBrush}"
-                                            BorderThickness="2"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Bottom"
-                                            Margin="0,0,-2,-2"
-                                            IsHitTestVisible="False">
+                                    <Border Background="#9907080C" CornerRadius="30">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Opacity" Value="0"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                                                        <Setter Property="Opacity" Value="1"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                                                        <Setter Property="Opacity" Value="1"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <TextBlock Text="&#xE722;"
                                                    FontFamily="Segoe MDL2 Assets"
-                                                   FontSize="11"
+                                                   FontSize="16"
                                                    Foreground="White"
                                                    HorizontalAlignment="Center"
                                                    VerticalAlignment="Center"/>
                                     </Border>
                                 </Grid>
-                            </Button>
+                            </Border>
                         </Grid>
+                    </Button>
 
-                        <!-- Centered Live Name, Device Status & Bio Preview -->
+                    <!-- Name & Device Metadata -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                         <TextBlock x:Name="AvatarPreviewName"
                                    Text="User"
-                                   FontSize="15.5"
-                                   FontWeight="Bold"
+                                   FontSize="16"
+                                   FontWeight="SemiBold"
                                    Foreground="{DynamicResource ForegroundBrush}"
-                                   TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis"/>
-
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,10">
-                            <Ellipse Width="7" Height="7" Fill="#10B981" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Ellipse Width="6" Height="6" Fill="#10B981" Margin="0,0,6,0" VerticalAlignment="Center"/>
                             <TextBlock x:Name="DeviceIdPreviewText"
                                        Text="Device: UNKNOWN"
-                                       FontSize="11"
-                                       Foreground="{DynamicResource MutedForegroundBrush}"/>
-                        </StackPanel>
-
-                        <Border Background="{DynamicResource BackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="10,8"
-                                Margin="0,0,0,14">
-                            <TextBlock x:Name="AvatarPreviewBio"
-                                       Text="No bio provided."
+                                       FontFamily="Consolas"
                                        FontSize="11.5"
                                        Foreground="{DynamicResource MutedForegroundBrush}"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"
-                                       TextTrimming="CharacterEllipsis"
-                                       MaxHeight="52"
-                                       FontStyle="Italic"/>
-                        </Border>
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </StackPanel>
 
-                        <!-- Properly Sized Photo Action Buttons -->
+                    <!-- Compact Inline Photo Controls -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="ChangePhotoButton"
-                                MinHeight="34"
-                                Style="{StaticResource ProfileModalButtonStyle}"
-                                Background="{DynamicResource ButtonBackgroundBrush}"
-                                BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                Foreground="{DynamicResource ForegroundBrush}"
+                                Height="30"
+                                MinWidth="0"
                                 Padding="12,0"
+                                Style="{StaticResource ProfileModalButtonStyle}"
+                                Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                Foreground="{DynamicResource ForegroundBrush}"
                                 Click="ChangePhoto_Click">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE722;" FontFamily="Segoe MDL2 Assets" FontSize="11.5"
-                                           Foreground="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Change Photo" VerticalAlignment="Center"/>
+                                <TextBlock Text="&#xE722;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                           Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Change" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
                         <Button x:Name="RemovePhotoButton"
-                                MinHeight="34"
-                                Margin="0,8,0,0"
+                                Height="30"
+                                MinWidth="0"
+                                Padding="10,0"
+                                Margin="6,0,0,0"
                                 Style="{StaticResource ProfileModalButtonStyle}"
-                                Background="#381014"
-                                BorderBrush="#7F1D1D"
-                                Foreground="#FCA5A5"
-                                Padding="12,0"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                Foreground="#F87171"
+                                ToolTip="Remove profile photo"
                                 Visibility="Collapsed"
                                 Click="RemovePhoto_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Remove Photo" VerticalAlignment="Center"/>
-                            </StackPanel>
+                            <TextBlock Text="Remove" VerticalAlignment="Center"/>
                         </Button>
                     </StackPanel>
-                </Border>
+                </Grid>
 
-                <!-- Right Column: Form Inputs & Validation -->
-                <StackPanel Grid.Column="2" VerticalAlignment="Top">
+                <!-- Hairline Divider -->
+                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="22,0"/>
+
+                <!-- Form Fields -->
+                <StackPanel Margin="22,16,22,20">
                     <!-- Display Name Field -->
                     <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
@@ -394,10 +366,11 @@
                             <TextBlock Text=" *" FontSize="12" FontWeight="Bold" Foreground="#F87171"/>
                         </StackPanel>
                         <TextBlock Grid.Column="1" x:Name="NameCharCountText" Text="0/30"
-                                   FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                   FontFamily="Consolas" FontSize="11"
+                                   Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
                     </Grid>
 
-                    <Grid Margin="0,0,0,16">
+                    <Grid Margin="0,0,0,14">
                         <TextBox x:Name="DisplayNameTextBox"
                                  Style="{StaticResource ProfileModalTextBoxStyle}"
                                  MaxLength="30"
@@ -422,17 +395,18 @@
                         <StackPanel Grid.Column="0" Orientation="Horizontal">
                             <TextBlock Text="About / Bio" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource ForegroundBrush}"/>
-                            <TextBlock Text=" (Optional)" FontSize="11.5"
+                            <TextBlock Text=" (optional)" FontSize="11.5"
                                        Foreground="{DynamicResource MutedForegroundBrush}"/>
                         </StackPanel>
                         <TextBlock Grid.Column="1" x:Name="BioCharCountText" Text="0/180"
-                                   FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                   FontFamily="Consolas" FontSize="11"
+                                   Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
                     </Grid>
 
-                    <Grid Margin="0,0,0,14">
+                    <Grid>
                         <TextBox x:Name="BioTextBox"
                                  Style="{StaticResource ProfileModalMultiLineTextBoxStyle}"
-                                 Height="140"
+                                 Height="104"
                                  MaxLength="180"
                                  AcceptsReturn="True"
                                  TextWrapping="Wrap"
@@ -448,13 +422,14 @@
                                    IsHitTestVisible="False"/>
                     </Grid>
 
-                    <!-- Validation Alert Banner -->
+                    <!-- Validation Banner -->
                     <Border x:Name="ValidationBanner"
-                            Background="#260D12"
-                            BorderBrush="#DC2626"
+                            Background="#241114"
+                            BorderBrush="#7F1D1D"
                             BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="12,10"
+                            CornerRadius="7"
+                            Padding="12,9"
+                            Margin="0,12,0,0"
                             Visibility="Collapsed">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -462,24 +437,23 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="&#xE783;" FontFamily="Segoe MDL2 Assets"
-                                       FontSize="14" Foreground="#F87171" Margin="0,0,8,0"
+                                       FontSize="13" Foreground="#F87171" Margin="0,0,8,0"
                                        VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" x:Name="ValidationText"
                                        Text="Display Name cannot be empty."
                                        FontSize="12" Foreground="#FCA5A5"
-                                       FontWeight="Medium" VerticalAlignment="Center"
+                                       VerticalAlignment="Center"
                                        TextWrapping="Wrap"/>
                         </Grid>
                     </Border>
                 </StackPanel>
-            </Grid>
+            </StackPanel>
 
-            <!-- Action Footer Bar -->
+            <!-- Elevated Footer Strip -->
             <Border Grid.Row="2"
-                    Background="{DynamicResource HeaderBackgroundBrush}"
+                    Background="{DynamicResource CardBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="0,1,0,0"
-                    CornerRadius="0,0,8,8"
                     Padding="22,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -489,7 +463,7 @@
                     </Grid.ColumnDefinitions>
 
                     <TextBlock Grid.Column="0"
-                               Text="Changes sync to chat and profile cards right away."
+                               Text="Synced to chat &amp; profile cards immediately."
                                FontSize="11.5"
                                Foreground="{DynamicResource MutedForegroundBrush}"
                                VerticalAlignment="Center"/>
@@ -499,17 +473,19 @@
                             Content="Cancel"
                             Style="{StaticResource ProfileModalButtonStyle}"
                             Background="{DynamicResource ButtonBackgroundBrush}"
-                            BorderBrush="{DynamicResource ButtonBorderBrush}"
-                            Margin="0,0,10,0"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            Margin="0,0,8,0"
                             Click="CancelButton_Click"/>
 
                     <Button Grid.Column="2"
                             x:Name="SaveButton"
                             Content="Save Changes"
-                            MinWidth="126"
+                            MinWidth="116"
                             Style="{StaticResource ProfileModalButtonStyle}"
-                            Background="{DynamicResource AccentCtaBrush}"
-                            Foreground="White"
+                            Background="{DynamicResource AccentBrush}"
+                            BorderThickness="0"
+                            Foreground="#0B1017"
+                            FontWeight="Bold"
                             Click="SaveButton_Click"/>
                 </Grid>
             </Border>

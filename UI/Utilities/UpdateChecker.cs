@@ -1,63 +1,18 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Windows;
+using SteamPluginManager.Services.Updates;
 
 namespace SteamPluginManager
 {
-    public class GitHubRelease
-    {
-        [JsonPropertyName("tag_name")]
-        public string? TagName { get; set; }
-
-        [JsonPropertyName("name")]
-        public string? Name { get; set; }
-
-        [JsonPropertyName("body")]
-        public string? Body { get; set; }
-
-        [JsonPropertyName("draft")]
-        public bool Draft { get; set; }
-
-        [JsonPropertyName("prerelease")]
-        public bool Prerelease { get; set; }
-
-        [JsonPropertyName("assets")]
-        public GitHubAsset[]? Assets { get; set; }
-
-        [JsonPropertyName("published_at")]
-        public DateTime PublishedAt { get; set; }
-    }
-
-    public class GitHubAsset
-    {
-        [JsonPropertyName("name")]
-        public string? Name { get; set; }
-
-        [JsonPropertyName("download_url")]
-        public string? DownloadUrl { get; set; }
-
-        [JsonPropertyName("browser_download_url")]
-        public string? BrowserDownloadUrl { get; set; }
-
-        [JsonPropertyName("size")]
-        public long Size { get; set; }
-    }
-
-    public class UpdateInfo
-    {
-        public string? LatestVersion { get; set; }
-        public string? CurrentVersion { get; set; }
-        public string? ReleaseNotes { get; set; }
-        public string? DownloadUrl { get; set; }
-        public bool HasUpdate { get; set; }
-        public string? ErrorMessage { get; set; }
-    }
-
     public static class UpdateChecker
     {
         private const string GitHubOwner = "zephiel-hz"; // Change this to your GitHub username
@@ -104,22 +59,12 @@ namespace SteamPluginManager
                 var hasUpdate = CompareVersions(currentVersion, latestVersion) < 0;
                 Logger.Log($"[UpdateChecker] Has update: {hasUpdate}");
 
-                // Find .exe or .zip download link
-                string? downloadUrl = null;
-                if (release.Assets != null && release.Assets.Length > 0)
+                // Prefer ZIP archive for in-place self-update, falling back to Setup EXE if needed.
+                var selectedAsset = UpdatePackageHelper.SelectBestUpdateAsset(release.Assets);
+                string? downloadUrl = selectedAsset?.DownloadUrl;
+                if (selectedAsset != null)
                 {
-                    foreach (var asset in release.Assets)
-                    {
-                        // Prefer BrowserDownloadUrl (GitHub CDN), fallback to DownloadUrl
-                        if (asset.Name?.EndsWith(".exe") == true || asset.Name?.EndsWith(".zip") == true)
-                        {
-                            downloadUrl = !string.IsNullOrEmpty(asset.BrowserDownloadUrl) 
-                                ? asset.BrowserDownloadUrl 
-                                : asset.DownloadUrl;
-                            Logger.Log($"[UpdateChecker] Found download URL for: {asset.Name}");
-                            break;
-                        }
-                    }
+                    Logger.Log($"[UpdateChecker] Selected update asset: {selectedAsset.Name} (zip={selectedAsset.IsZipPackage})");
                 }
 
                 var releaseNotes = !string.IsNullOrWhiteSpace(release.Body)
@@ -150,7 +95,9 @@ namespace SteamPluginManager
                     LatestVersion = latestVersion,
                     HasUpdate = hasUpdate,
                     ReleaseNotes = releaseNotes,
-                    DownloadUrl = downloadUrl
+                    DownloadUrl = downloadUrl,
+                    AssetName = selectedAsset?.Name,
+                    IsZipPackage = selectedAsset?.IsZipPackage ?? false
                 };
             }
             catch (HttpRequestException ex)
@@ -403,74 +350,214 @@ namespace SteamPluginManager
         }
 
         /// <summary>
-        /// Download dan instal update secara langsung
+        /// Downloads and installs an update. ZIP packages are extracted and applied in-place without Setup.exe;
+        /// EXE packages fall back to running the installer executable directly.
         /// </summary>
-        public static async Task<(bool success, string message)> DownloadAndInstallUpdateAsync(string downloadUrl, Action<long, long>? progressCallback = null)
+        public static async Task<(bool success, string message)> DownloadAndInstallUpdateAsync(
+            string downloadUrl,
+            Action<long, long>? progressCallback = null,
+            Action<string>? statusCallback = null)
         {
-            string tempPath = "";
             try
             {
-                // Buat folder temp untuk download
-                string tempDir = Path.Combine(Path.GetTempPath(), "SteamPluginManagerUpdate");
-                if (!Directory.Exists(tempDir))
-                {
-                    Directory.CreateDirectory(tempDir);
-                }
+                string updateRoot = Path.Combine(Path.GetTempPath(), "SteamPluginManagerUpdate");
+                CleanupStaleTempSessions(updateRoot);
 
-                // Tentukan nama file berdasarkan URL
+                string sessionDir = Path.Combine(updateRoot, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
+                Directory.CreateDirectory(sessionDir);
+
                 var uri = new Uri(downloadUrl);
                 string fileName = Path.GetFileName(uri.LocalPath);
-                if (string.IsNullOrEmpty(fileName))
+                if (string.IsNullOrWhiteSpace(fileName))
                 {
-                    fileName = "update.exe";
+                    fileName = "update.zip";
                 }
 
-                tempPath = Path.Combine(tempDir, fileName);
+                string tempPath = Path.Combine(sessionDir, fileName);
+                Logger.Log($"[UpdateChecker] Downloading update asset '{fileName}' from {downloadUrl}");
 
-                // Hapus file lama jika ada
-                if (File.Exists(tempPath))
-                {
-                    File.Delete(tempPath);
-                }
-
-                // Download file
                 bool downloadSuccess = await DownloadUpdateAsync(downloadUrl, tempPath, progressCallback);
                 if (!downloadSuccess)
                 {
                     return (false, "Failed to download update file");
                 }
 
-                // Verifikasi file terunduh
                 if (!File.Exists(tempPath) || new FileInfo(tempPath).Length == 0)
                 {
-                    return (false, "Downloaded file is invalid");
+                    return (false, "Downloaded file is invalid or empty");
                 }
 
-                // Jalankan installer.
-                var processInfo = new System.Diagnostics.ProcessStartInfo
+                bool isZip = fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+                             UpdatePackageHelper.IsZipArchiveFile(tempPath);
+
+                if (isZip)
+                {
+                    return await ApplyZipSelfUpdateAsync(tempPath, sessionDir, statusCallback);
+                }
+
+                Logger.Log($"[UpdateChecker] Launching fallback installer executable: {tempPath}");
+                statusCallback?.Invoke("Launching update installer...");
+                var installerInfo = new ProcessStartInfo
                 {
                     FileName = tempPath,
                     UseShellExecute = true,
-                    Verb = "runas" // Request admin privileges
+                    Verb = "runas"
                 };
 
-                System.Diagnostics.Process.Start(processInfo);
-
-                // Immediately terminate this application so the installer can update files.
-                try
-                {
-                    System.Diagnostics.Process.GetCurrentProcess().Kill();
-                }
-                catch
-                {
-                    Environment.Exit(0);
-                }
-
+                Process.Start(installerInfo);
+                TerminateAndExitForUpdate();
                 return (true, "Update installer started successfully");
             }
             catch (Exception ex)
             {
+                Logger.Log($"[UpdateChecker] DownloadAndInstallUpdateAsync error: {ex.Message}");
                 return (false, $"Error: {ex.Message}");
+            }
+        }
+
+        private static async Task<(bool success, string message)> ApplyZipSelfUpdateAsync(
+            string zipPath,
+            string sessionDir,
+            Action<string>? statusCallback)
+        {
+            statusCallback?.Invoke("Extracting update package...");
+            string extractDir = Path.Combine(sessionDir, "extracted");
+            if (Directory.Exists(extractDir))
+            {
+                Directory.Delete(extractDir, recursive: true);
+            }
+            Directory.CreateDirectory(extractDir);
+
+            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, extractDir, overwriteFiles: true));
+
+            string targetDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.IsNullOrWhiteSpace(targetDir) ||
+                string.Equals(targetDir, Path.GetPathRoot(targetDir)?.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, "Invalid application installation directory.");
+            }
+
+            string? currentExePath = Environment.ProcessPath;
+            string exeFileName = !string.IsNullOrWhiteSpace(currentExePath)
+                ? Path.GetFileName(currentExePath)
+                : "SGR.exe";
+            if (!exeFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                exeFileName = "SGR.exe";
+            }
+
+            string? payloadRoot = UpdatePackageHelper.ResolveZipPayloadRoot(extractDir, exeFileName)
+                                  ?? (!string.Equals(exeFileName, "SGR.exe", StringComparison.OrdinalIgnoreCase)
+                                      ? UpdatePackageHelper.ResolveZipPayloadRoot(extractDir, "SGR.exe")
+                                      : null);
+
+            if (string.IsNullOrWhiteSpace(payloadRoot))
+            {
+                Logger.Log($"[UpdateChecker] Extracted archive missing {exeFileName}");
+                return (false, $"Update archive does not contain {exeFileName}.");
+            }
+
+            string targetExePath = Path.Combine(targetDir, exeFileName);
+            if (!File.Exists(targetExePath) && File.Exists(Path.Combine(payloadRoot, "SGR.exe")))
+            {
+                targetExePath = Path.Combine(targetDir, "SGR.exe");
+            }
+
+            string logPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SteamPluginManager",
+                "updater.log");
+
+            string scriptPath = Path.Combine(sessionDir, "apply_update.ps1");
+            string scriptContent = UpdatePackageHelper.BuildSelfUpdatePowerShellScript(
+                Environment.ProcessId,
+                payloadRoot,
+                targetDir,
+                targetExePath,
+                sessionDir,
+                logPath);
+
+            await File.WriteAllTextAsync(scriptPath, scriptContent, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+            string psExePath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                @"WindowsPowerShell\v1.0\powershell.exe");
+            if (!File.Exists(psExePath))
+            {
+                psExePath = "powershell.exe";
+            }
+
+            statusCallback?.Invoke("Restarting to apply update...");
+            Logger.Log($"[UpdateChecker] Starting external updater script for PID {Environment.ProcessId}: {scriptPath}");
+
+            var updaterProcess = Process.Start(new ProcessStartInfo
+            {
+                FileName = psExePath,
+                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = sessionDir
+            });
+
+            if (updaterProcess == null)
+            {
+                return (false, "Failed to start background updater process.");
+            }
+
+            TerminateAndExitForUpdate();
+            return (true, "In-place update started successfully");
+        }
+
+        private static void CleanupStaleTempSessions(string updateRoot)
+        {
+            try
+            {
+                if (!Directory.Exists(updateRoot))
+                {
+                    return;
+                }
+
+                foreach (var entry in Directory.EnumerateFileSystemEntries(updateRoot))
+                {
+                    try
+                    {
+                        if (Directory.Exists(entry))
+                        {
+                            Directory.Delete(entry, recursive: true);
+                        }
+                        else if (File.Exists(entry))
+                        {
+                            File.Delete(entry);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static void TerminateAndExitForUpdate()
+        {
+            try { Helpers.WebViewHelper.TerminateAllTrackedProcesses(); } catch { }
+            try { CacheManager.FlushCache(); } catch { }
+            try { App.ReleaseSingleInstanceMutexForUpdate(); } catch { }
+
+            try
+            {
+                Application.Current?.Dispatcher?.Invoke(() =>
+                {
+                    try { Application.Current.Shutdown(0); } catch { }
+                });
+            }
+            catch { }
+
+            try
+            {
+                Process.GetCurrentProcess().Kill();
+            }
+            catch
+            {
+                Environment.Exit(0);
             }
         }
     }

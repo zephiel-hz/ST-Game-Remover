@@ -8,9 +8,6 @@
               HorizontalScrollBarVisibility="Disabled"
               Padding="22,14,22,28"
               helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
-    <ScrollViewer.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </ScrollViewer.Resources>
 
     <StackPanel Margin="6,6,6,0">
         <!-- Featured Hero Banner (.slider) -->
@@ -74,7 +71,7 @@
                                    Margin="0,0,0,8"
                                    Visibility="Collapsed"/>
                             <TextBlock x:Name="HeroTitleText"
-                                       FontSize="30"
+                                       FontSize="28"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource ForegroundBrush}"
                                        TextTrimming="CharacterEllipsis"

@@ -3,6 +3,8 @@ bin/
 obj/
 Build/
 publish/
+Installer/
+supabase/.temp/
 *.pdb
 *.user
 *.suo

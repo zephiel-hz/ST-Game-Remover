@@ -132,6 +132,11 @@ namespace SteamPluginManager.Views
                 return;
 
             e.Handled = true;
+            if (WindowNavigator.GetBigPicture() is { } bigPicture)
+            {
+                bigPicture.OpenEmbeddedFeatureView(post.Title, new ToolsPostDetailView(post));
+                return;
+            }
             WindowNavigator.GetMainShell()?.OpenInspector(
                 new ToolsPostDetailView(post),
                 post.Author,

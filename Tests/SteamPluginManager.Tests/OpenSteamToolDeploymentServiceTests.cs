@@ -181,6 +181,78 @@ public class OpenSteamToolDeploymentServiceTests
         }
     }
 
+    [Fact]
+    public void Deploy_OverwritesOrphanBackupFileInsteadOfFailing()
+    {
+        string root = CreateTemporaryDirectory();
+        try
+        {
+            string steamRoot = Path.Combine(root, "Steam");
+            string archiveRoot = Path.Combine(root, "release");
+            Directory.CreateDirectory(steamRoot);
+            Directory.CreateDirectory(archiveRoot);
+
+            string steamFile = Path.Combine(steamRoot, "dwmapi.dll");
+            File.WriteAllText(steamFile, "steam-original");
+            File.WriteAllText(Path.Combine(archiveRoot, "dwmapi.dll"), "release-dll");
+
+            // Create an orphaned backup without a manifest.json first.
+            byte[] hash = System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(Path.GetFullPath(steamRoot)).ToUpperInvariant()));
+            string trackingDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SteamPluginManager",
+                "OpenSteamToolDeployments",
+                Convert.ToHexString(hash));
+            Directory.CreateDirectory(Path.Combine(trackingDir, "backups"));
+            File.WriteAllText(Path.Combine(trackingDir, "backups", "dwmapi.dll"), "stale-orphan");
+
+            OpenSteamToolDeploymentService.Deploy(steamRoot, archiveRoot);
+            Assert.Equal("release-dll", File.ReadAllText(steamFile));
+            Assert.True(OpenSteamToolDeploymentService.RestoreOriginalState(steamRoot));
+            Assert.Equal("steam-original", File.ReadAllText(steamFile));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CleanupResidualArtifacts_RemovesUnsignedProxyPeAndOpenSteamToolFiles_WithoutTouchingNonPeFiles()
+    {
+        string root = CreateTemporaryDirectory();
+        try
+        {
+            string steamRoot = Path.Combine(root, "Steam");
+            Directory.CreateDirectory(steamRoot);
+
+            File.WriteAllText(Path.Combine(steamRoot, "OpenSteamTool.dll"), "open-steam-tool");
+            File.WriteAllText(Path.Combine(steamRoot, "dwmapi.lib"), "import-lib");
+
+            // Minimal unsigned PE stub ('MZ' header >= 64 bytes, empty FileVersionInfo)
+            byte[] peStub = new byte[128];
+            peStub[0] = (byte)'M';
+            peStub[1] = (byte)'Z';
+            File.WriteAllBytes(Path.Combine(steamRoot, "xinput1_4.dll"), peStub);
+
+            // Non-PE file should NOT be treated as proxy binary
+            File.WriteAllText(Path.Combine(steamRoot, "dwmapi.dll"), "steam-original");
+
+            bool cleaned = OpenSteamToolDeploymentService.CleanupResidualArtifacts(steamRoot);
+
+            Assert.True(cleaned);
+            Assert.False(File.Exists(Path.Combine(steamRoot, "OpenSteamTool.dll")));
+            Assert.False(File.Exists(Path.Combine(steamRoot, "dwmapi.lib")));
+            Assert.False(File.Exists(Path.Combine(steamRoot, "xinput1_4.dll")));
+            Assert.Equal("steam-original", File.ReadAllText(Path.Combine(steamRoot, "dwmapi.dll")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string CreateTemporaryDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), $"OpenSteamToolDeploymentTests_{Guid.NewGuid():N}");

@@ -203,6 +203,120 @@ namespace SteamPluginManager
             }
         }
 
+        public static async Task<List<ManifestFile>> GetAllManifestFilesAsync(bool forceRefresh = false, System.Threading.CancellationToken ct = default)
+        {
+            if (!forceRefresh)
+            {
+                try
+                {
+                    var cachedJson = CacheManager.GetHzmCache("hzm_manifest_data");
+                    if (!string.IsNullOrWhiteSpace(cachedJson))
+                    {
+                        var cached = ParseManifestFilesFromJson(cachedJson);
+                        if (cached.Count > 0)
+                            return cached;
+                    }
+                }
+                catch { }
+            }
+
+            try
+            {
+                var client = SharedHttpClient.Instance;
+                const int pageSize = 1000;
+                const int maxPages = 20;
+                var jsonPages = new List<string>();
+
+                for (int page = 0; page < maxPages; page++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int offset = page * pageSize;
+                    string url = $"{SupabaseUrl}/rest/v1/hzmanifest_files?select=*&order=created_at.desc.nullslast,id.desc&limit={pageSize}&offset={offset}";
+                    using var request = CreateAuthenticatedRequest(HttpMethod.Get, url);
+                    request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+
+                    using var response = await client.SendAsync(request, ct);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        if (page == 0)
+                        {
+                            var fallbackJson = CacheManager.GetHzmCache("hzm_manifest_data");
+                            if (!string.IsNullOrWhiteSpace(fallbackJson))
+                                return ParseManifestFilesFromJson(fallbackJson);
+                            return new List<ManifestFile>();
+                        }
+                        break;
+                    }
+
+                    var content = await response.Content.ReadAsStringAsync(ct);
+                    if (string.IsNullOrWhiteSpace(content) || content.Trim() == "[]")
+                        break;
+
+                    jsonPages.Add(content);
+
+                    int rowCount;
+                    using (var doc = JsonDocument.Parse(content))
+                    {
+                        rowCount = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.GetArrayLength() : 0;
+                    }
+
+                    if (rowCount < pageSize)
+                        break;
+                }
+
+                if (jsonPages.Count == 0)
+                    return new List<ManifestFile>();
+
+                string mergedJson;
+                if (jsonPages.Count == 1)
+                {
+                    mergedJson = jsonPages[0];
+                }
+                else
+                {
+                    using var stream = new System.IO.MemoryStream();
+                    using (var writer = new Utf8JsonWriter(stream))
+                    {
+                        writer.WriteStartArray();
+                        foreach (var pageJson in jsonPages)
+                        {
+                            using var doc = JsonDocument.Parse(pageJson);
+                            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var el in doc.RootElement.EnumerateArray())
+                                    el.WriteTo(writer);
+                            }
+                        }
+                        writer.WriteEndArray();
+                    }
+                    mergedJson = Encoding.UTF8.GetString(stream.ToArray());
+                }
+
+                var result = ParseManifestFilesFromJson(mergedJson);
+                if (result.Count > 0)
+                {
+                    try { CacheManager.SaveHzmCache("hzm_manifest_data", mergedJson); } catch { }
+                }
+                return result;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SupabaseConfig] GetAllManifestFilesAsync error: {ex.Message}");
+                try
+                {
+                    var fallbackJson = CacheManager.GetHzmCache("hzm_manifest_data");
+                    if (!string.IsNullOrWhiteSpace(fallbackJson))
+                        return ParseManifestFilesFromJson(fallbackJson);
+                }
+                catch { }
+                return new List<ManifestFile>();
+            }
+        }
+
         internal static List<ManifestFile> ParseManifestFilesFromJson(string content)
         {
             var manifests = new List<ManifestFile>();

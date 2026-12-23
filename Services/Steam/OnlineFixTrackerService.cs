@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -13,6 +14,7 @@ namespace SteamPluginManager.Services.Steam
         public string GameName { get; set; } = string.Empty;
         public string TargetFolder { get; set; } = string.Empty;
         public List<string> InstalledRelativePaths { get; set; } = new();
+        public List<string> BackedUpRelativePaths { get; set; } = new();
         public DateTime InstalledAtUtc { get; set; } = DateTime.UtcNow;
     }
 
@@ -30,7 +32,41 @@ namespace SteamPluginManager.Services.Steam
             "OnlineFixManifests"
         );
 
+        private static readonly string _backupsDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SteamPluginManager",
+            "OnlineFixBackups"
+        );
+
+        private static readonly string _bypassTrackingDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SteamPluginManager",
+            "BypassManifests"
+        );
+
         public const string GameFolderManifestFileName = ".onlinefix_manifest.json";
+        public const string BypassFolderManifestFileName = ".bypass_manifest.json";
+
+        private static readonly string[] KnownOnlineFixIniFileNames = new[]
+        {
+            "OnlineFix.ini",
+            "OnlineFix64.ini",
+            "SteamFix.ini",
+            "SteamFix64.ini"
+        };
+
+        private static readonly HashSet<string> FastOnlineFixMarkerFileNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "OnlineFix.ini",
+            "OnlineFix64.ini",
+            "OnlineFix.dll",
+            "OnlineFix64.dll",
+            "OnlineFix.url",
+            "SteamFix.ini",
+            "SteamFix64.ini",
+            "SteamFix.dll",
+            "SteamFix64.dll"
+        };
 
         private static readonly string[] KnownOnlineFixFileNames = new[]
         {
@@ -38,11 +74,59 @@ namespace SteamPluginManager.Services.Steam
             "OnlineFix64.ini",
             "OnlineFix.dll",
             "OnlineFix64.dll",
+            "SteamFix.ini",
+            "SteamFix64.ini",
+            "SteamFix.dll",
+            "SteamFix64.dll",
             "SteamOverlay.dll",
             "SteamOverlay64.dll",
             "OnlineFix.url",
             "steam_interfaces.txt",
             "steam_settings.ini"
+        };
+
+        private static readonly HashSet<string> FastBypassMarkerFileNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "voices38.dll",
+            "anadius.cfg",
+            "anadius64.dll",
+            "anadius32.dll",
+            "coldclient.ini",
+            "ColdClientLoader.exe",
+            "steamclient.dll",
+            "steamclient64.dll",
+            "emp.dll",
+            "1911.dll",
+            "ALI213.ini",
+            "CODEX.ini",
+            "RUNE.ini",
+            "FLT.ini",
+            "SKIDROW.ini",
+            "tenoke.ini",
+            "SmartSteamEmu.ini",
+            "steam_settings.ini",
+            "configs.app.ini",
+            "configs.user.ini",
+            "configs.main.ini",
+            "configs.overlay.ini"
+        };
+
+        private static readonly string[] OnlineFixEmbeddedMarkers = new[]
+        {
+            "OnlineFix",
+            "online-fix.me",
+            "SteamOverlay64"
+        };
+
+        private static readonly string[] BypassSteamEmulatorEmbeddedMarkers = new[]
+        {
+            "gbe_fork",
+            "Goldberg",
+            "steam_settings",
+            "Nemirtingas",
+            "coldclient",
+            "SmartSteamEmu",
+            "voices38"
         };
 
         private static readonly string[] KnownOnlineFixDirectories = new[]
@@ -53,7 +137,13 @@ namespace SteamPluginManager.Services.Steam
         /// <summary>
         /// Saves an install record in AppData and in the game target folder as a hidden file.
         /// </summary>
-        public static void SaveInstallRecord(int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths)
+        public static void SaveInstallRecord(int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths, IEnumerable<string>? backedUpRelativePaths = null) =>
+            SaveRecordCore(_trackingDir, GameFolderManifestFileName, appId, gameName, targetFolder, relativePaths, "OnlineFix", backedUpRelativePaths);
+
+        public static void SaveBypassRecord(int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths) =>
+            SaveRecordCore(_bypassTrackingDir, BypassFolderManifestFileName, appId, gameName, targetFolder, relativePaths, "Bypass");
+
+        private static void SaveRecordCore(string trackingDir, string folderManifestName, int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths, string kind, IEnumerable<string>? backedUpRelativePaths = null)
         {
             if (appId <= 0 || string.IsNullOrWhiteSpace(targetFolder))
                 return;
@@ -66,6 +156,7 @@ namespace SteamPluginManager.Services.Steam
                     GameName = gameName ?? string.Empty,
                     TargetFolder = Path.GetFullPath(targetFolder),
                     InstalledRelativePaths = relativePaths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                    BackedUpRelativePaths = backedUpRelativePaths?.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>(),
                     InstalledAtUtc = DateTime.UtcNow
                 };
 
@@ -74,39 +165,38 @@ namespace SteamPluginManager.Services.Steam
 
                 lock (_fileLock)
                 {
-                    // 1. Save in AppData
-                    if (!Directory.Exists(_trackingDir))
-                    {
-                        Directory.CreateDirectory(_trackingDir);
-                    }
-                    string appDataPath = Path.Combine(_trackingDir, $"{appId}.json");
-                    File.WriteAllText(appDataPath, json);
-                    Logger.Log($"[OnlineFixTrackerService] Saved manifest to AppData: {appDataPath}");
+                    if (!Directory.Exists(trackingDir))
+                        Directory.CreateDirectory(trackingDir);
 
-                    // 2. Save in TargetFolder
+                    string appDataPath = Path.Combine(trackingDir, $"{appId}.json");
+                    File.WriteAllText(appDataPath, json);
+                    Logger.Log($"[OnlineFixTrackerService] Saved {kind} manifest to AppData: {appDataPath}");
+
                     if (Directory.Exists(targetFolder))
                     {
-                        string localPath = Path.Combine(targetFolder, GameFolderManifestFileName);
+                        string localPath = Path.Combine(targetFolder, folderManifestName);
                         File.WriteAllText(localPath, json);
-                        try
-                        {
-                            File.SetAttributes(localPath, FileAttributes.Hidden);
-                        }
-                        catch { }
-                        Logger.Log($"[OnlineFixTrackerService] Saved manifest to game folder: {localPath}");
+                        try { File.SetAttributes(localPath, FileAttributes.Hidden); } catch { }
+                        Logger.Log($"[OnlineFixTrackerService] Saved {kind} manifest to game folder: {localPath}");
                     }
                 }
             }
             catch (Exception ex)
             {
-                Logger.Log($"[OnlineFixTrackerService] Error saving install record for AppID {appId}: {ex.Message}");
+                Logger.Log($"[OnlineFixTrackerService] Error saving {kind} record for AppID {appId}: {ex.Message}");
             }
         }
 
         /// <summary>
         /// Retrieves the install record for an AppID from AppData or from the game folder.
         /// </summary>
-        public static OnlineFixInstallRecord? GetInstallRecord(int appId, string? gameFolder = null)
+        public static OnlineFixInstallRecord? GetInstallRecord(int appId, string? gameFolder = null) =>
+            GetRecordCore(_trackingDir, GameFolderManifestFileName, appId, gameFolder, requireNonEmptyPaths: true, "OnlineFix");
+
+        public static OnlineFixInstallRecord? GetBypassRecord(int appId, string? gameFolder = null) =>
+            GetRecordCore(_bypassTrackingDir, BypassFolderManifestFileName, appId, gameFolder, requireNonEmptyPaths: false, "Bypass");
+
+        private static OnlineFixInstallRecord? GetRecordCore(string trackingDir, string folderManifestName, int appId, string? gameFolder, bool requireNonEmptyPaths, string kind)
         {
             if (appId <= 0) return null;
 
@@ -114,45 +204,39 @@ namespace SteamPluginManager.Services.Steam
             {
                 try
                 {
-                    // 1. Try AppData
-                    string appDataPath = Path.Combine(_trackingDir, $"{appId}.json");
+                    string appDataPath = Path.Combine(trackingDir, $"{appId}.json");
                     if (File.Exists(appDataPath))
                     {
-                        string json = File.ReadAllText(appDataPath);
-                        var record = JsonSerializer.Deserialize<OnlineFixInstallRecord>(json);
-                        if (record != null && record.InstalledRelativePaths.Count > 0)
+                        var record = JsonSerializer.Deserialize<OnlineFixInstallRecord>(File.ReadAllText(appDataPath));
+                        if (record != null && (!requireNonEmptyPaths || record.InstalledRelativePaths.Count > 0))
                         {
-                            Logger.Log($"[OnlineFixTrackerService] Loaded install record from AppData for AppID {appId} ({record.InstalledRelativePaths.Count} files)");
+                            Logger.Log($"[OnlineFixTrackerService] Loaded {kind} record from AppData for AppID {appId} ({record.InstalledRelativePaths.Count} files)");
                             return record;
                         }
                     }
 
-                    // 2. Try gameFolder
                     if (!string.IsNullOrWhiteSpace(gameFolder) && Directory.Exists(gameFolder))
                     {
-                        string localPath = Path.Combine(gameFolder, GameFolderManifestFileName);
+                        string localPath = Path.Combine(gameFolder, folderManifestName);
                         if (File.Exists(localPath))
                         {
-                            string json = File.ReadAllText(localPath);
-                            var record = JsonSerializer.Deserialize<OnlineFixInstallRecord>(json);
+                            var record = JsonSerializer.Deserialize<OnlineFixInstallRecord>(File.ReadAllText(localPath));
                             if (record != null)
                             {
-                                Logger.Log($"[OnlineFixTrackerService] Loaded install record from game folder for AppID {appId}");
+                                Logger.Log($"[OnlineFixTrackerService] Loaded {kind} record from game folder for AppID {appId}");
                                 return record;
                             }
                         }
 
-                        // Search for .onlinefix_manifest.json in immediate subdirectories (e.g. bin / executable folders)
                         try
                         {
-                            var matchingFiles = Directory.GetFiles(gameFolder, GameFolderManifestFileName, SearchOption.AllDirectories);
+                            var matchingFiles = Directory.GetFiles(gameFolder, folderManifestName, SearchOption.AllDirectories);
                             if (matchingFiles.Length > 0)
                             {
-                                string json = File.ReadAllText(matchingFiles[0]);
-                                var record = JsonSerializer.Deserialize<OnlineFixInstallRecord>(json);
+                                var record = JsonSerializer.Deserialize<OnlineFixInstallRecord>(File.ReadAllText(matchingFiles[0]));
                                 if (record != null)
                                 {
-                                    Logger.Log($"[OnlineFixTrackerService] Loaded install record from subfolder {matchingFiles[0]}");
+                                    Logger.Log($"[OnlineFixTrackerService] Loaded {kind} record from subfolder {matchingFiles[0]}");
                                     return record;
                                 }
                             }
@@ -162,7 +246,7 @@ namespace SteamPluginManager.Services.Steam
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"[OnlineFixTrackerService] Error reading install record for AppID {appId}: {ex.Message}");
+                    Logger.Log($"[OnlineFixTrackerService] Error reading {kind} record for AppID {appId}: {ex.Message}");
                 }
             }
 
@@ -172,35 +256,204 @@ namespace SteamPluginManager.Services.Steam
         /// <summary>
         /// Deletes the install records from AppData and any manifest files in the game folder.
         /// </summary>
-        public static void DeleteInstallRecord(int appId, string? gameFolder = null)
+        public static void DeleteInstallRecord(int appId, string? gameFolder = null, bool deleteBackups = true)
+        {
+            DeleteRecordCore(_trackingDir, GameFolderManifestFileName, appId, gameFolder, "OnlineFix");
+            if (deleteBackups)
+                DeleteBackupFiles(appId);
+        }
+
+        public static string GetBackupDirectory(int appId) =>
+            Path.Combine(_backupsDir, appId.ToString());
+
+        private static string? GetContainedPath(string rootDir, string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(rootDir) || string.IsNullOrWhiteSpace(relativePath))
+                return null;
+
+            string fullRoot = Path.GetFullPath(rootDir);
+            if (!fullRoot.EndsWith(Path.DirectorySeparatorChar))
+                fullRoot += Path.DirectorySeparatorChar;
+            string fullTarget = Path.GetFullPath(Path.Combine(fullRoot, relativePath));
+            return fullTarget.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase) ? fullTarget : null;
+        }
+
+        public static List<string> GetBackedUpRelativePaths(int appId)
+        {
+            if (appId <= 0) return new List<string>();
+            string backupDir = GetBackupDirectory(appId);
+            if (!Directory.Exists(backupDir)) return new List<string>();
+
+            try
+            {
+                return Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories)
+                    .Select(f => Path.GetRelativePath(backupDir, f))
+                    .ToList();
+            }
+            catch
+            {
+                return new List<string>();
+            }
+        }
+
+        /// <summary>
+        /// Backs up an original game file before Online-Fix overwrites it.
+        /// Keeps any existing backup intact and refuses to back up files that already carry Online-Fix markers.
+        /// Returns true when a valid backup exists for the relative path.
+        /// </summary>
+        public static bool TryBackupOriginalFile(int appId, string targetFolder, string relativePath)
+        {
+            if (appId <= 0 || string.IsNullOrWhiteSpace(targetFolder) || string.IsNullOrWhiteSpace(relativePath))
+                return false;
+
+            try
+            {
+                string? sourcePath = GetContainedPath(targetFolder, relativePath);
+                string backupDir = GetBackupDirectory(appId);
+                string? backupPath = GetContainedPath(backupDir, relativePath);
+                if (sourcePath == null || backupPath == null)
+                    return false;
+
+                if (File.Exists(backupPath))
+                    return true;
+
+                if (!File.Exists(sourcePath))
+                    return false;
+
+                // Never overwrite/seed backup with an already-applied Online-Fix file
+                if (DoesFileContainOnlineFixMarkers(sourcePath))
+                {
+                    Logger.Log($"[OnlineFixTrackerService] Skipped backing up suspected Online-Fix file: {relativePath}");
+                    return false;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+                File.Copy(sourcePath, backupPath, overwrite: false);
+                Logger.Log($"[OnlineFixTrackerService] Backed up original file for AppID {appId}: {relativePath}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[OnlineFixTrackerService] Failed to back up '{relativePath}' for AppID {appId}: {ex.Message}");
+                return false;
+            }
+        }
+
+        public static (int RestoredCount, int FailedCount, HashSet<string> RestoredFullPaths) RestoreOriginalBackups(int appId, string targetFolder)
+        {
+            int restored = 0;
+            int failed = 0;
+            var restoredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (appId <= 0 || string.IsNullOrWhiteSpace(targetFolder) || !Directory.Exists(targetFolder))
+                return (restored, failed, restoredPaths);
+
+            string backupDir = GetBackupDirectory(appId);
+            if (!Directory.Exists(backupDir))
+                return (restored, failed, restoredPaths);
+
+            lock (_fileLock)
+            {
+                string[] backupFiles;
+                try
+                {
+                    backupFiles = Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[OnlineFixTrackerService] Failed to enumerate backups for AppID {appId}: {ex.Message}");
+                    return (0, 1, restoredPaths);
+                }
+
+                foreach (string backupFile in backupFiles)
+                {
+                    try
+                    {
+                        string relPath = Path.GetRelativePath(backupDir, backupFile);
+                        string? destPath = GetContainedPath(targetFolder, relPath);
+                        if (destPath == null)
+                        {
+                            failed++;
+                            continue;
+                        }
+
+                        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+                        if (File.Exists(destPath))
+                        {
+                            var attr = File.GetAttributes(destPath);
+                            if ((attr & FileAttributes.ReadOnly) == FileAttributes.ReadOnly)
+                                File.SetAttributes(destPath, attr & ~FileAttributes.ReadOnly);
+                        }
+
+                        File.Copy(backupFile, destPath, overwrite: true);
+                        restoredPaths.Add(destPath);
+                        restored++;
+                        Logger.Log($"[OnlineFixTrackerService] Restored original backup for AppID {appId}: {relPath}");
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        Logger.Log($"[OnlineFixTrackerService] Failed to restore backup '{backupFile}' for AppID {appId}: {ex.Message}");
+                    }
+                }
+            }
+
+            return (restored, failed, restoredPaths);
+        }
+
+        public static void DeleteBackupFiles(int appId)
+        {
+            if (appId <= 0) return;
+
+            lock (_fileLock)
+            {
+                try
+                {
+                    string backupDir = GetBackupDirectory(appId);
+                    if (Directory.Exists(backupDir))
+                    {
+                        Directory.Delete(backupDir, recursive: true);
+                        Logger.Log($"[OnlineFixTrackerService] Deleted original backups for AppID {appId}: {backupDir}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[OnlineFixTrackerService] Error deleting backups for AppID {appId}: {ex.Message}");
+                }
+            }
+        }
+
+        public static void DeleteBypassRecord(int appId, string? gameFolder = null) =>
+            DeleteRecordCore(_bypassTrackingDir, BypassFolderManifestFileName, appId, gameFolder, "Bypass");
+
+        private static void DeleteRecordCore(string trackingDir, string folderManifestName, int appId, string? gameFolder, string kind)
         {
             lock (_fileLock)
             {
                 try
                 {
-                    string appDataPath = Path.Combine(_trackingDir, $"{appId}.json");
+                    string appDataPath = Path.Combine(trackingDir, $"{appId}.json");
                     if (File.Exists(appDataPath))
                     {
                         File.Delete(appDataPath);
-                        Logger.Log($"[OnlineFixTrackerService] Deleted AppData manifest: {appDataPath}");
+                        Logger.Log($"[OnlineFixTrackerService] Deleted AppData {kind} manifest: {appDataPath}");
                     }
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"[OnlineFixTrackerService] Error deleting AppData manifest for {appId}: {ex.Message}");
+                    Logger.Log($"[OnlineFixTrackerService] Error deleting AppData {kind} manifest for {appId}: {ex.Message}");
                 }
 
                 if (!string.IsNullOrWhiteSpace(gameFolder) && Directory.Exists(gameFolder))
                 {
                     try
                     {
-                        var matchingFiles = Directory.GetFiles(gameFolder, GameFolderManifestFileName, SearchOption.AllDirectories);
-                        foreach (var f in matchingFiles)
+                        foreach (var f in Directory.GetFiles(gameFolder, folderManifestName, SearchOption.AllDirectories))
                         {
                             try
                             {
                                 File.Delete(f);
-                                Logger.Log($"[OnlineFixTrackerService] Deleted game folder manifest: {f}");
+                                Logger.Log($"[OnlineFixTrackerService] Deleted game folder {kind} manifest: {f}");
                             }
                             catch { }
                         }
@@ -216,6 +469,109 @@ namespace SteamPluginManager.Services.Steam
         public static bool HasInstallRecord(int appId, string? gameFolder = null)
         {
             return GetInstallRecord(appId, gameFolder) != null;
+        }
+
+        public static bool HasOnlineFixInstalled(int appId, string? gameFolder = null, Action<string>? onStatus = null)
+        {
+            if (HasInstallRecord(appId, gameFolder))
+                return true;
+
+            if (string.IsNullOrWhiteSpace(gameFolder) || !Directory.Exists(gameFolder))
+                return false;
+
+            try
+            {
+                onStatus?.Invoke("Checking Online Fix signatures...");
+                var steamApiCandidates = new List<string>();
+                int scanned = 0;
+                long lastReportTick = Environment.TickCount64;
+                foreach (string file in Directory.EnumerateFiles(gameFolder, "*", SearchOption.AllDirectories))
+                {
+                    scanned++;
+                    if ((scanned & 0xFF) == 0)
+                    {
+                        long now = Environment.TickCount64;
+                        if (now - lastReportTick >= 150)
+                        {
+                            lastReportTick = now;
+                            onStatus?.Invoke($"Checking Online Fix files ({scanned:N0} scanned)...");
+                        }
+                    }
+
+                    string fileName = Path.GetFileName(file);
+                    if (FastOnlineFixMarkerFileNames.Contains(fileName))
+                        return true;
+
+                    if (fileName.StartsWith("steam_api", StringComparison.OrdinalIgnoreCase) &&
+                        fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        steamApiCandidates.Add(file);
+                    }
+                }
+
+                foreach (string dllPath in steamApiCandidates)
+                {
+                    onStatus?.Invoke($"Checking {Path.GetFileName(dllPath)}...");
+                    if (DoesFileContainOnlineFixMarkers(dllPath))
+                        return true;
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        public static bool HasBypassInstalled(int appId, string? gameFolder = null, Action<string>? onStatus = null)
+        {
+            if (GetBypassRecord(appId, gameFolder) != null)
+                return true;
+
+            if (string.IsNullOrWhiteSpace(gameFolder) || !Directory.Exists(gameFolder))
+                return false;
+
+            try
+            {
+                onStatus?.Invoke("Tracking Bypass files in folder...");
+                var steamApiCandidates = new List<string>();
+                int scanned = 0;
+                long lastReportTick = Environment.TickCount64;
+                foreach (string entry in Directory.EnumerateFileSystemEntries(gameFolder, "*", SearchOption.AllDirectories))
+                {
+                    scanned++;
+                    if ((scanned & 0xFF) == 0)
+                    {
+                        long now = Environment.TickCount64;
+                        if (now - lastReportTick >= 150)
+                        {
+                            lastReportTick = now;
+                            onStatus?.Invoke($"Tracking Bypass files ({scanned:N0} scanned)...");
+                        }
+                    }
+
+                    string name = Path.GetFileName(entry);
+                    if (name.Equals("steam_settings", StringComparison.OrdinalIgnoreCase) && Directory.Exists(entry))
+                        return true;
+
+                    if (FastBypassMarkerFileNames.Contains(name))
+                        return true;
+
+                    if (name.StartsWith("steam_api", StringComparison.OrdinalIgnoreCase) &&
+                        name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        steamApiCandidates.Add(entry);
+                    }
+                }
+
+                foreach (string dllPath in steamApiCandidates)
+                {
+                    onStatus?.Invoke($"Inspecting {Path.GetFileName(dllPath)}...");
+                    if (IsBypassSteamEmulatorDll(dllPath))
+                        return true;
+                }
+            }
+            catch { }
+
+            return false;
         }
 
         /// <summary>
@@ -287,10 +643,10 @@ namespace SteamPluginManager.Services.Steam
                         foreach (var m in matches)
                         {
                             string? dir = Path.GetDirectoryName(m);
-                            if (dir != null && (File.Exists(Path.Combine(dir, "OnlineFix.ini")) || File.Exists(Path.Combine(dir, "OnlineFix64.ini"))))
+                            if (dir != null && KnownOnlineFixIniFileNames.Any(ini => File.Exists(Path.Combine(dir, ini))))
                             {
                                 foundFiles.Add(m);
-                                Logger.Log($"[OnlineFixTrackerService] Proxy DLL next to OnlineFix.ini identified: {m}");
+                                Logger.Log($"[OnlineFixTrackerService] Proxy DLL next to OnlineFix/SteamFix ini identified: {m}");
                             }
                         }
                     }
@@ -306,9 +662,59 @@ namespace SteamPluginManager.Services.Steam
         }
 
         /// <summary>
-        /// Reads up to 4MB of the file to check for Online-Fix embedded text strings (ASCII / UTF-8).
+        /// Checks whether a DLL is an Online-Fix wrapper using embedded ASCII strings.
         /// </summary>
-        public static bool DoesFileContainOnlineFixMarkers(string filePath)
+        public static bool DoesFileContainOnlineFixMarkers(string filePath) =>
+            DoesFileContainAnyAsciiMarker(filePath, OnlineFixEmbeddedMarkers, maxReadBytes: 4 * 1024 * 1024);
+
+        /// <summary>
+        /// Checks whether a steam_api DLL is a Steam emulator/bypass wrapper (e.g., Goldberg / gbe_fork / ColdClient)
+        /// rather than an official Valve binary or Online-Fix wrapper.
+        /// </summary>
+        public static bool IsBypassSteamEmulatorDll(string filePath)
+        {
+            try
+            {
+                if (!File.Exists(filePath))
+                    return false;
+
+                if (DoesFileContainOnlineFixMarkers(filePath))
+                    return false;
+
+                var info = FileVersionInfo.GetVersionInfo(filePath);
+                string company = info.CompanyName ?? string.Empty;
+                string desc = info.FileDescription ?? string.Empty;
+                string product = info.ProductName ?? string.Empty;
+
+                if (!company.Contains("Valve", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (company.Equals("GSE", StringComparison.OrdinalIgnoreCase) ||
+                        desc.Contains("GSE Client API", StringComparison.OrdinalIgnoreCase) ||
+                        product.Contains("GSE Client API", StringComparison.OrdinalIgnoreCase) ||
+                        HasBypassVersionTag(company) ||
+                        HasBypassVersionTag(desc) ||
+                        HasBypassVersionTag(product))
+                    {
+                        return true;
+                    }
+                }
+
+                return DoesFileContainAnyAsciiMarker(filePath, BypassSteamEmulatorEmbeddedMarkers);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool HasBypassVersionTag(string value) =>
+            !string.IsNullOrEmpty(value) &&
+            (value.Contains("Goldberg", StringComparison.OrdinalIgnoreCase) ||
+             value.Contains("Nemirtingas", StringComparison.OrdinalIgnoreCase) ||
+             value.Contains("SmartSteamEmu", StringComparison.OrdinalIgnoreCase) ||
+             value.Contains("ColdClient", StringComparison.OrdinalIgnoreCase));
+
+        private static bool DoesFileContainAnyAsciiMarker(string filePath, string[] markers, int maxReadBytes = 20 * 1024 * 1024)
         {
             try
             {
@@ -318,17 +724,22 @@ namespace SteamPluginManager.Services.Steam
                     return false;
 
                 using var fs = File.OpenRead(filePath);
-                int bufferSize = (int)Math.Min(fi.Length, 4 * 1024 * 1024);
+                int bufferSize = (int)Math.Min(fi.Length, maxReadBytes);
                 byte[] buffer = new byte[bufferSize];
-                int bytesRead = fs.Read(buffer, 0, bufferSize);
-                if (bytesRead <= 0) return false;
-
-                string asciiContent = Encoding.ASCII.GetString(buffer, 0, bytesRead);
-                if (asciiContent.IndexOf("OnlineFix", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    asciiContent.IndexOf("online-fix.me", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    asciiContent.IndexOf("SteamOverlay64", StringComparison.OrdinalIgnoreCase) >= 0)
+                int totalRead = 0;
+                while (totalRead < bufferSize)
                 {
-                    return true;
+                    int read = fs.Read(buffer, totalRead, bufferSize - totalRead);
+                    if (read <= 0) break;
+                    totalRead += read;
+                }
+                if (totalRead <= 0) return false;
+
+                string asciiContent = Encoding.ASCII.GetString(buffer, 0, totalRead);
+                foreach (string marker in markers)
+                {
+                    if (asciiContent.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
                 }
             }
             catch { }

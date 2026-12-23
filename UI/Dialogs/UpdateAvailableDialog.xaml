@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
         Title="Update Available"
-        Width="740"
-        Height="580"
-        MinWidth="620"
-        MinHeight="460"
+        Width="680"
+        Height="560"
+        MinWidth="560"
+        MinHeight="440"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
         WindowStyle="None"
@@ -16,11 +16,10 @@
         PreviewKeyDown="Window_PreviewKeyDown">
 
     <Window.Resources>
-        <!-- Consistent Dialog Button Hierarchy -->
-        <Style x:Key="UpdateDialogButtonBase" TargetType="Button">
-            <Setter Property="MinHeight" Value="36"/>
+        <Style x:Key="LauncherButtonBase" TargetType="Button">
+            <Setter Property="MinHeight" Value="38"/>
             <Setter Property="Padding" Value="16,0"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
@@ -35,20 +34,20 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4"
+                                CornerRadius="8"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="root" Property="Opacity" Value="0.88"/>
+                                <Setter TargetName="root" Property="Opacity" Value="0.9"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="root" Property="Opacity" Value="0.74"/>
+                                <Setter TargetName="root" Property="Opacity" Value="0.75"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="root" Property="BorderBrush" Value="{DynamicResource ForegroundBrush}"/>
-                                <Setter TargetName="root" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="root" Property="BorderThickness" Value="1.5"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="root" Property="Opacity" Value="0.4"/>
@@ -60,13 +59,13 @@
             </Setter>
         </Style>
 
-        <Style x:Key="CloseWindowButton" TargetType="Button" BasedOn="{StaticResource UpdateDialogButtonBase}">
-            <Setter Property="Width" Value="34"/>
-            <Setter Property="Height" Value="34"/>
-            <Setter Property="MinHeight" Value="34"/>
+        <Style x:Key="CloseWindowButton" TargetType="Button" BasedOn="{StaticResource LauncherButtonBase}">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="MinHeight" Value="32"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="Background" Value="#141720"/>
+            <Setter Property="BorderBrush" Value="#252A36"/>
             <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
@@ -77,205 +76,165 @@
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="DialogButton" TargetType="Button" BasedOn="{StaticResource UpdateDialogButtonBase}">
-            <Setter Property="MinWidth" Value="110"/>
-            <Setter Property="MinHeight" Value="38"/>
-            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+        <Style x:Key="DialogButton" TargetType="Button" BasedOn="{StaticResource LauncherButtonBase}">
+            <Setter Property="MinWidth" Value="122"/>
+            <Setter Property="Background" Value="#151821"/>
+            <Setter Property="BorderBrush" Value="#262C3A"/>
         </Style>
 
-        <Style x:Key="PrimaryActionButton" TargetType="Button" BasedOn="{StaticResource UpdateDialogButtonBase}">
-            <Setter Property="MinWidth" Value="160"/>
-            <Setter Property="MinHeight" Value="38"/>
+        <Style x:Key="PrimaryActionButton" TargetType="Button" BasedOn="{StaticResource LauncherButtonBase}">
+            <Setter Property="MinWidth" Value="176"/>
             <Setter Property="Padding" Value="18,0"/>
             <Setter Property="Background" Value="{DynamicResource AccentCtaBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentCtaBrush}"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="Bold"/>
         </Style>
     </Window.Resources>
 
-    <!-- Outer Window Frame -->
-    <Border Background="{DynamicResource BackgroundBrush}"
-            BorderBrush="{DynamicResource BorderBrush}"
+    <!-- Outer Launcher Card Frame -->
+    <Border Background="#0B0D12"
+            BorderBrush="#232836"
             BorderThickness="1"
-            CornerRadius="8"
+            CornerRadius="12"
             SnapsToDevicePixels="True">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.6"/>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Color="#000000" Opacity="0.72"/>
         </Border.Effect>
 
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/> <!-- Draggable Header -->
-                <RowDefinition Height="Auto"/> <!-- Version Comparison Strip -->
-                <RowDefinition Height="*"/>    <!-- Spacious Release Notes -->
+                <RowDefinition Height="Auto"/> <!-- Steam Hero Banner -->
+                <RowDefinition Height="*"/>    <!-- Patch Notes -->
                 <RowDefinition Height="Auto"/> <!-- Footer Actions -->
             </Grid.RowDefinitions>
 
-            <!-- 0: Header Bar -->
+            <!-- 0: Steam / Launcher Hero Banner -->
             <Border Grid.Row="0"
-                    Background="{DynamicResource HeaderBackgroundBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
+                    CornerRadius="12,12,0,0"
+                    BorderBrush="#1E2330"
                     BorderThickness="0,0,0,1"
-                    CornerRadius="8,8,0,0"
-                    Padding="22,14"
+                    ClipToBounds="True"
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <Border Grid.Column="0"
-                            Width="36" Height="36"
-                            CornerRadius="6"
-                            Background="{DynamicResource SelectedBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}"
-                            BorderThickness="1"
-                            Margin="0,0,12,0"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="&#xE896;"
-                                   FontFamily="Segoe MDL2 Assets"
-                                   FontSize="16"
-                                   Foreground="{DynamicResource AccentBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
+                    <!-- Theme-aware radial/diagonal accent wash -->
+                    <Border Background="#0E1118"/>
+                    <Border Background="{DynamicResource AccentBrush}" Opacity="0.16">
+                        <Border.OpacityMask>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0.85,1">
+                                <GradientStop Color="#FFFFFFFF" Offset="0"/>
+                                <GradientStop Color="#38FFFFFF" Offset="0.45"/>
+                                <GradientStop Color="#00FFFFFF" Offset="0.9"/>
+                            </LinearGradientBrush>
+                        </Border.OpacityMask>
                     </Border>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="Software Update Available"
-                                       FontSize="15.5"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource ForegroundBrush}"/>
-                            <Border x:Name="HeaderVersionBadge"
-                                    Background="{DynamicResource SelectedBrush}"
-                                    BorderBrush="{DynamicResource AccentBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="4"
-                                    Padding="7,2"
-                                    Margin="10,0,0,0"
-                                    VerticalAlignment="Center">
-                                <TextBlock x:Name="HeaderVersionText"
-                                           Text="Latest"
+                    <Grid Margin="24,20,20,20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="NEW RELEASE READY"
                                            FontSize="10.5"
                                            FontWeight="Bold"
-                                           Foreground="{DynamicResource ForegroundBrush}"/>
-                            </Border>
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center"/>
+                                <Border Background="#151924"
+                                        BorderBrush="#272D3D"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Padding="7,2"
+                                        Margin="10,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="IN-PLACE UPDATE"
+                                               FontSize="9.5"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="HZ Lua Manager "
+                                           FontSize="21"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="HeaderVersionText"
+                                           Text="v3.3.1"
+                                           FontSize="21"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Installed: "
+                                           FontSize="12"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="CurrentVersionText"
+                                           Text="v1.0.0"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="  •  Target: "
+                                           FontSize="12"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="LatestVersionText"
+                                           Text="Latest"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
                         </StackPanel>
-                        <TextBlock Text="A newer release of HZ Lua Manager is ready. Review the changes below before updating."
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource MutedForegroundBrush}"
-                                   Margin="0,2,0,0"/>
-                    </StackPanel>
 
-                    <Button Grid.Column="2"
-                            x:Name="CloseBtn"
-                            Style="{StaticResource CloseWindowButton}"
-                            Click="CloseButton_Click"
-                            ToolTip="Close (Esc)"
-                            AutomationProperties.Name="Close update dialog"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Button>
+                        <Button Grid.Column="1"
+                                x:Name="CloseBtn"
+                                Style="{StaticResource CloseWindowButton}"
+                                Click="CloseButton_Click"
+                                ToolTip="Close (Esc)"
+                                AutomationProperties.Name="Close update dialog"
+                                VerticalAlignment="Top">
+                            <ContentControl Style="{DynamicResource LucideIconStyle}"
+                                            Content="{DynamicResource IconGeometry.WindowClose}"
+                                            Width="13" Height="13"
+                                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                    </Grid>
                 </Grid>
             </Border>
 
-            <!-- 1: Compact Version Comparison Strip -->
-            <Border Grid.Row="1"
-                    Margin="22,16,22,12"
-                    Background="{DynamicResource CardBackgroundBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="18,14">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Installed Version -->
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                        <TextBlock Text="Installed Version"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource MutedForegroundBrush}"/>
-                        <TextBlock x:Name="CurrentVersionText"
-                                   Text="v1.0.0"
-                                   FontSize="16"
-                                   FontWeight="Bold"
-                                   Foreground="{DynamicResource ForegroundBrush}"
-                                   Margin="0,3,0,0"/>
-                    </StackPanel>
-
-                    <!-- Transition Indicator -->
-                    <Border Grid.Column="1"
-                            Width="32" Height="32"
-                            CornerRadius="16"
-                            Background="{DynamicResource BackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            Margin="14,0"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="&#xE72A;"
-                                   FontFamily="Segoe MDL2 Assets"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource AccentBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
-                    </Border>
-
-                    <!-- Target Update Version -->
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                        <TextBlock Text="New Release"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource AccentBrush}"/>
-                        <TextBlock x:Name="LatestVersionText"
-                                   Text="Latest"
-                                   FontSize="16"
-                                   FontWeight="Bold"
-                                   Foreground="{DynamicResource ForegroundBrush}"
-                                   Margin="0,3,0,0"/>
-                    </StackPanel>
-
-                    <!-- Source Label -->
-                    <Border Grid.Column="3"
-                            Background="{DynamicResource BackgroundBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="4"
-                            Padding="10,6"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="GitHub Release"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource MutedForegroundBrush}"/>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <!-- 2: Spacious Release Notes Viewer -->
-            <Grid Grid.Row="2" Margin="22,0,22,16">
+            <!-- 1: Patch Notes Body -->
+            <Grid Grid.Row="1" Margin="24,18,24,18">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,8" VerticalAlignment="Center">
-                    <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                    <TextBlock Text="What's Changed" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Center">
+                    <ContentControl Style="{DynamicResource LucideIconStyle}"
+                                    Content="{DynamicResource IconGeometry.FileText}"
+                                    Width="14" Height="14"
+                                    Foreground="{DynamicResource AccentBrush}"
+                                    Margin="0,0,7,0"/>
+                    <TextBlock Text="Patch Notes &amp; Highlights"
+                               FontSize="13"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource ForegroundBrush}"
+                               VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <Border Grid.Row="1"
-                        Background="{DynamicResource CardBackgroundBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
+                        Background="#0F1219"
+                        BorderBrush="#1E2330"
                         BorderThickness="1"
-                        CornerRadius="6"
+                        CornerRadius="8"
                         Padding="16,14">
                     <Grid>
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
@@ -296,13 +255,13 @@
                 </Border>
             </Grid>
 
-            <!-- 3: Action Footer Bar -->
-            <Border Grid.Row="3"
-                    Background="{DynamicResource HeaderBackgroundBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
+            <!-- 2: Footer Action Bar -->
+            <Border Grid.Row="2"
+                    Background="#0E1118"
+                    BorderBrush="#1E2330"
                     BorderThickness="0,1,0,0"
-                    CornerRadius="0,0,8,8"
-                    Padding="22,13">
+                    CornerRadius="0,0,12,12"
+                    Padding="24,14">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -310,17 +269,33 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                        <TextBlock Text="Ready to download and install this release." FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                    </StackPanel>
+                    <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ContentControl Grid.Column="0"
+                                        Style="{DynamicResource LucideIconStyle}"
+                                        Content="{DynamicResource IconGeometry.RefreshStroke}"
+                                        Width="13.5" Height="13.5"
+                                        Foreground="{DynamicResource MutedForegroundBrush}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,7,0"/>
+                        <TextBlock x:Name="FooterHintText"
+                                   Grid.Column="1"
+                                   Text="App will restart automatically after updating."
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
 
                     <Button Grid.Column="1"
                             x:Name="CancelButton"
                             Style="{StaticResource DialogButton}"
                             Margin="0,0,10,0"
                             Click="CancelButton_Click"
-                            Content="Remind Later"/>
+                            Content="Remind Me Later"/>
 
                     <Button Grid.Column="2"
                             x:Name="DownloadButton"
@@ -328,8 +303,16 @@
                             IsDefault="True"
                             Click="DownloadButton_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock Text="Download &amp; Install" FontSize="12" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                            <ContentControl Style="{DynamicResource LucideIconStyle}"
+                                            Content="{DynamicResource IconGeometry.Download}"
+                                            Width="14" Height="14"
+                                            Foreground="White"
+                                            Margin="0,0,8,0"/>
+                            <TextBlock Text="Download &amp; Restart"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       Foreground="White"
+                                       VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </Grid>

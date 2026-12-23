@@ -138,7 +138,9 @@ namespace SteamPluginManager.Views
         private ModGameOption? _selectedGame;
         private ThunderstorePackage? _selectedMod;
         private NexusMod? _selectedNexusMod;
+        private List<ThunderstorePackage> _allCatalog = new();
         private List<ThunderstorePackage> _currentCatalog = new();
+        private IReadOnlyList<ThunderstorePackage> ResolutionCatalog => _allCatalog.Count > 0 ? _allCatalog : _currentCatalog;
         private List<ThunderstorePackage> _filteredCatalog = new();
         private List<NexusMod> _currentNexusMods = new();
         private int _nexusTotalCount;
@@ -867,6 +869,7 @@ namespace SteamPluginManager.Views
                 if (cts.IsCancellationRequested)
                     return;
 
+                _allCatalog = packages;
                 _currentCatalog = packages.Where(p => !p.IsDeprecated).ToList();
                 _currentPage = 0;
                 ApplyModFilterAndSort();
@@ -1002,32 +1005,25 @@ namespace SteamPluginManager.Views
                 return;
             }
 
+            var plan = ThunderstoreService.ResolveInstallPlan(
+                vm.Package,
+                ResolutionCatalog,
+                ThunderstoreService.LoadInstalledMods(installDir));
+            if (!ConfirmRequiredModsForInstall(vm.Package, plan))
+                return;
+
             vm.IsInstalling = true;
             RenderCurrentPage();
 
             try
             {
-                LoadingStatusText.Text = $"Installing {vm.Name}...";
-                LoadingOverlay.Visibility = Visibility.Visible;
-
-                await ThunderstoreService.InstallPackageWithDependenciesAsync(
-                    vm.Package,
-                    _currentCatalog,
-                    installDir,
-                    status => Dispatcher.Invoke(() => LoadingStatusText.Text = status));
-
-                RefreshInstalledModsView();
-                RenderCurrentPage();
-            }
-            catch (Exception ex)
-            {
-                ModernMessageBox.Show($"Failed to install mod: {ex.Message}", "Install Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                vm.IsInstalling = false;
-                RenderCurrentPage();
+                await ExecuteThunderstoreInstallAsync(vm.Package, targetVersion: null, plan, installDir);
             }
             finally
             {
-                LoadingOverlay.Visibility = Visibility.Collapsed;
+                vm.IsInstalling = false;
+                RefreshInstalledModsView();
+                RenderCurrentPage();
             }
         }
 
@@ -1107,7 +1103,7 @@ namespace SteamPluginManager.Views
             BrowseScrollViewer.Visibility = Visibility.Visible;
             InstalledScrollViewer.Visibility = Visibility.Collapsed;
             PaginationFooter.Visibility = Visibility.Visible;
-            BrowseTabButton.SetResourceReference(BackgroundProperty, "AccentBrush");
+            BrowseTabButton.SetResourceReference(BackgroundProperty, "AccentCtaBrush");
             BrowseTabButton.Foreground = System.Windows.Media.Brushes.White;
             InstalledTabButton.SetResourceReference(BackgroundProperty, "CardBackgroundBrush");
             InstalledTabButton.SetResourceReference(ForegroundProperty, "ForegroundBrush");
@@ -1126,7 +1122,7 @@ namespace SteamPluginManager.Views
             BrowseScrollViewer.Visibility = Visibility.Collapsed;
             InstalledScrollViewer.Visibility = Visibility.Visible;
             PaginationFooter.Visibility = Visibility.Collapsed;
-            InstalledTabButton.SetResourceReference(BackgroundProperty, "AccentBrush");
+            InstalledTabButton.SetResourceReference(BackgroundProperty, "AccentCtaBrush");
             InstalledTabButton.Foreground = System.Windows.Media.Brushes.White;
             BrowseTabButton.SetResourceReference(BackgroundProperty, "CardBackgroundBrush");
             BrowseTabButton.SetResourceReference(ForegroundProperty, "ForegroundBrush");
@@ -1209,7 +1205,7 @@ namespace SteamPluginManager.Views
             RefreshInstalledModsView();
         }
 
-        private static string? TryReadSteamAppManifestName(int appId, string installDir)
+        internal static string? TryReadSteamAppManifestName(int appId, string installDir)
         {
             try
             {
@@ -1227,7 +1223,7 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private static string NormalizeName(string value)
+        internal static string NormalizeName(string value)
             => Regex.Replace(value.ToLowerInvariant(), @"[^a-z0-9]+", string.Empty);
 
         private async void GameCardBorder_Loaded(object sender, RoutedEventArgs e)
@@ -1545,27 +1541,7 @@ namespace SteamPluginManager.Views
             DetailCategoriesItemsControl.ItemsSource = categories;
             DetailCategoriesCard.Visibility = categories.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            var deps = (package.Latest?.Dependencies ?? new List<string>())
-                .Select(d =>
-                {
-                    var parts = d.Split('-');
-                    string fullName = parts.Length >= 2 ? $"{parts[0]}-{parts[1]}" : d;
-                    string name = parts.Length >= 2 ? $"{parts[0]} / {parts[1]}" : d;
-                    string ver = parts.Length >= 3 ? $"v{parts[2]}" : "Latest";
-                    var matchedPkg = _currentCatalog.FirstOrDefault(p =>
-                        string.Equals(p.FullName, fullName, StringComparison.OrdinalIgnoreCase));
-                    return new DependencyRowViewModel
-                    {
-                        FullDependency = d,
-                        Name = name,
-                        Version = ver,
-                        MatchedPackage = matchedPkg
-                    };
-                })
-                .ToList();
-            DetailDependenciesItemsControl.ItemsSource = deps;
-            DetailTabRequiredButton.Content = $"Required ({deps.Count})";
-
+            RefreshDetailDependenciesList(package);
             RefreshDetailVersionsList(package);
 
             RefreshDetailInstallState();
@@ -1617,14 +1593,56 @@ namespace SteamPluginManager.Views
             DetailTabVersionsButton.Content = $"Versions ({versions.Count})";
         }
 
+        private void RefreshDetailDependenciesList(ThunderstorePackage package)
+        {
+            var installedMods = ThunderstoreService.LoadInstalledMods(SelectedGameFolder);
+            var deps = (package.Latest?.Dependencies ?? new List<string>())
+                .Select(d =>
+                {
+                    var (fullName, minVer) = ThunderstoreService.ParseDependency(d);
+                    var parts = fullName.Split('-', 2);
+                    string name = parts.Length == 2 ? $"{parts[0]} / {parts[1]}" : fullName;
+                    var matchedPkg = ResolutionCatalog.FirstOrDefault(p =>
+                        string.Equals(p.FullName, fullName, StringComparison.OrdinalIgnoreCase));
+
+                    var installed = matchedPkg != null
+                        ? ThunderstoreService.FindInstalledMod(installedMods, matchedPkg)
+                        : ThunderstoreService.FindInstalledMod(installedMods, fullName, parts.Length == 2 ? parts[1] : fullName);
+
+                    string baseLabel = !string.IsNullOrWhiteSpace(minVer) ? $"Min v{minVer}" : "Latest";
+                    string statusSuffix;
+                    if (installed == null)
+                    {
+                        statusSuffix = "Missing";
+                    }
+                    else if (!ThunderstoreService.MeetsMinimumVersion(installed.Version, minVer))
+                    {
+                        statusSuffix = $"Update (v{installed.Version})";
+                    }
+                    else
+                    {
+                        statusSuffix = installed.IsEnabled ? "Installed" : "Disabled";
+                    }
+
+                    return new DependencyRowViewModel
+                    {
+                        FullDependency = d,
+                        Name = name,
+                        Version = $"{baseLabel} · {statusSuffix}",
+                        MatchedPackage = matchedPkg
+                    };
+                })
+                .ToList();
+
+            DetailDependenciesItemsControl.ItemsSource = deps;
+            DetailTabRequiredButton.Content = $"Required ({deps.Count})";
+        }
+
         private InstalledModEntry? FindInstalledEntryForPackage(ThunderstorePackage package)
         {
-            return ThunderstoreService.LoadInstalledMods(SelectedGameFolder)
-                .FirstOrDefault(m =>
-                    string.Equals(m.FullName, package.FullName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(NormalizeName(m.Name), NormalizeName(package.Name), StringComparison.OrdinalIgnoreCase) ||
-                    (string.Equals(m.FullName, "external:BepInEx", StringComparison.OrdinalIgnoreCase) &&
-                     package.FullName.Contains("BepInExPack", StringComparison.OrdinalIgnoreCase)));
+            return ThunderstoreService.FindInstalledMod(
+                ThunderstoreService.LoadInstalledMods(SelectedGameFolder),
+                package);
         }
 
         private static bool VersionsMatch(string? installedVersion, string? packageVersion)
@@ -2533,6 +2551,235 @@ namespace SteamPluginManager.Views
             prompt.ShowDialog();
         }
 
+        private bool ConfirmRequiredModsForInstall(ThunderstorePackage targetPackage, ThunderstoreInstallPlan plan)
+        {
+            var depSteps = plan.Steps.Where(s => s.IsDependency).ToList();
+            var depsToEnable = plan.DependenciesToEnable
+                .Where(fn => !string.Equals(fn, targetPackage.FullName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            bool hasMissing = plan.MissingDependencies.Count > 0;
+
+            if (!hasMissing && depSteps.Count == 0 && depsToEnable.Count == 0)
+                return true;
+
+            string title = hasMissing ? "Required Mods Unavailable" : "Install Required Mods First";
+            string subtitle = hasMissing
+                ? $"{targetPackage.Name} cannot be installed because some required mods are unavailable or do not meet the minimum version."
+                : $"{targetPackage.Name} requires the following mod(s) before it can be installed. If you cancel, {targetPackage.Name} will not be installed.";
+
+            var (prompt, root) = CreateStyledModalWindow(title, subtitle, 520);
+            prompt.KeyDown += (_, args) =>
+            {
+                if (args.Key == Key.Escape)
+                    prompt.Close();
+            };
+
+            var fg = FindResource("ForegroundBrush") as Brush ?? Brushes.White;
+            var muted = FindResource("MutedForegroundBrush") as Brush ?? Brushes.LightGray;
+            var accent = FindResource("AccentBrush") as Brush ?? Brushes.Orange;
+            var cardBg = FindResource("CardBackgroundBrush") as Brush ?? new SolidColorBrush(Color.FromRgb(26, 29, 38));
+            var borderBrush = FindResource("BorderBrush") as Brush ?? new SolidColorBrush(Color.FromRgb(50, 56, 70));
+            var danger = FindResource("DangerButtonBrush") as Brush ?? Brushes.IndianRed;
+
+            var listStack = new StackPanel();
+
+            Border CreateItemCard(UIElement child) => new()
+            {
+                Background = cardBg,
+                BorderBrush = borderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 9, 12, 9),
+                Margin = new Thickness(0, 0, 0, 8),
+                Child = child
+            };
+
+            foreach (var missing in plan.MissingDependencies)
+            {
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var textBlock = new TextBlock
+                {
+                    Text = missing,
+                    FontSize = 12.5,
+                    Foreground = fg,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 12, 0)
+                };
+                Grid.SetColumn(textBlock, 0);
+
+                var statusBlock = new TextBlock
+                {
+                    Text = "Unavailable",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = danger,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(statusBlock, 1);
+
+                row.Children.Add(textBlock);
+                row.Children.Add(statusBlock);
+                listStack.Children.Add(CreateItemCard(row));
+            }
+
+            foreach (var step in depSteps)
+            {
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var leftStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+                leftStack.Children.Add(new TextBlock
+                {
+                    Text = step.Package.Name,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = fg,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                leftStack.Children.Add(new TextBlock
+                {
+                    Text = $"by {step.Package.Owner}",
+                    FontSize = 11,
+                    Foreground = muted,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                Grid.SetColumn(leftStack, 0);
+
+                var rightStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+                rightStack.Children.Add(new TextBlock
+                {
+                    Text = !string.IsNullOrWhiteSpace(step.InstalledVersion)
+                        ? $"Update v{step.InstalledVersion} -> v{step.Version.VersionNumber}"
+                        : $"Install v{step.Version.VersionNumber}",
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = accent,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                });
+                if (!string.IsNullOrWhiteSpace(step.RequiredMinVersion))
+                {
+                    rightStack.Children.Add(new TextBlock
+                    {
+                        Text = $"Min required: v{step.RequiredMinVersion}",
+                        FontSize = 10.5,
+                        Foreground = muted,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Margin = new Thickness(0, 2, 0, 0)
+                    });
+                }
+                Grid.SetColumn(rightStack, 1);
+
+                row.Children.Add(leftStack);
+                row.Children.Add(rightStack);
+                listStack.Children.Add(CreateItemCard(row));
+            }
+
+            foreach (var fullName in depsToEnable)
+            {
+                var matchedPkg = ResolutionCatalog.FirstOrDefault(p =>
+                    string.Equals(p.FullName, fullName, StringComparison.OrdinalIgnoreCase));
+                string displayName = matchedPkg?.Name ?? fullName;
+
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var leftStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+                leftStack.Children.Add(new TextBlock
+                {
+                    Text = displayName,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = fg,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                leftStack.Children.Add(new TextBlock
+                {
+                    Text = fullName,
+                    FontSize = 11,
+                    Foreground = muted,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                Grid.SetColumn(leftStack, 0);
+
+                var statusBlock = new TextBlock
+                {
+                    Text = "Enable (currently disabled)",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = accent,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(statusBlock, 1);
+
+                row.Children.Add(leftStack);
+                row.Children.Add(statusBlock);
+                listStack.Children.Add(CreateItemCard(row));
+            }
+
+            root.Children.Add(new ScrollViewer
+            {
+                MaxHeight = 280,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Margin = new Thickness(0, 0, 0, 16),
+                Content = listStack
+            });
+
+            bool confirmed = false;
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+
+            if (hasMissing)
+            {
+                var closeBtn = new Button
+                {
+                    Content = "Close",
+                    IsCancel = true,
+                    IsDefault = true,
+                    Height = 36,
+                    Padding = new Thickness(18, 0, 18, 0),
+                    Style = FindResource("RoundedButtonStyle") as Style
+                };
+                closeBtn.Click += (_, _) => prompt.Close();
+                btnRow.Children.Add(closeBtn);
+            }
+            else
+            {
+                var cancelBtn = new Button
+                {
+                    Content = "Cancel",
+                    IsCancel = true,
+                    Height = 36,
+                    Padding = new Thickness(16, 0, 16, 0),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Style = FindResource("RoundedButtonStyle") as Style
+                };
+                cancelBtn.Click += (_, _) => prompt.Close();
+
+                var installBtn = new Button
+                {
+                    Content = "Install Required & Continue",
+                    IsDefault = true,
+                    Height = 36,
+                    Padding = new Thickness(18, 0, 18, 0),
+                    Style = FindResource("PrimaryActionButtonStyle") as Style
+                };
+                installBtn.Click += (_, _) => { confirmed = true; prompt.Close(); };
+
+                btnRow.Children.Add(cancelBtn);
+                btnRow.Children.Add(installBtn);
+            }
+
+            root.Children.Add(btnRow);
+            prompt.ShowDialog();
+            return confirmed;
+        }
+
         private async Task InstallPackageFromDetailAsync(ThunderstorePackage package, ThunderstoreVersion? targetVersion)
         {
             string installDir = SelectedGameFolder;
@@ -2546,29 +2793,195 @@ namespace SteamPluginManager.Views
                 return;
             }
 
+            var plan = ThunderstoreService.ResolveInstallPlan(
+                package,
+                ResolutionCatalog,
+                ThunderstoreService.LoadInstalledMods(installDir),
+                targetVersion);
+            if (!ConfirmRequiredModsForInstall(package, plan))
+                return;
+
             try
             {
                 DetailInstallButton.IsEnabled = false;
                 DetailInstallButton.Content = "Installing...";
-                LoadingStatusText.Text = $"Installing {package.Name} v{targetVersion?.VersionNumber ?? package.LatestVersion}...";
+
+                await ExecuteThunderstoreInstallAsync(package, targetVersion, plan, installDir);
+            }
+            finally
+            {
+                RefreshInstalledModsView();
+                RenderCurrentPage();
+                RefreshDetailInstallState();
+                RefreshDetailDependenciesList(package);
+                RefreshDetailVersionsList(package);
+            }
+        }
+
+        private async Task ExecuteThunderstoreInstallAsync(
+            ThunderstorePackage package,
+            ThunderstoreVersion? targetVersion,
+            ThunderstoreInstallPlan plan,
+            string installDir)
+        {
+            string targetVer = targetVersion?.VersionNumber ?? package.LatestVersion;
+            int depCount = plan.Steps.Count(s => s.IsDependency);
+            using var installCts = new CancellationTokenSource();
+            bool finished = false;
+
+            var modal = WindowNavigator.GetProgressModal();
+            if (modal != null)
+            {
+                modal.Configure(
+                    $"Installing {package.Name}",
+                    "Prepare",
+                    "Download",
+                    "Extract",
+                    "Finish",
+                    "\uE896",
+                    gameTitle: _selectedGame?.Name,
+                    appId: _selectedGame?.InstalledAppId > 0 ? _selectedGame.InstalledAppId.ToString() : null);
+
+                modal.ShowModal(
+                    $"Preparing {package.Name} v{targetVer}...",
+                    depCount > 0 ? $"{depCount} required mod(s) will be installed first" : string.Empty);
+                modal.UpdateProgressStep(1);
+                modal.SetControlButtons(true, onPauseResume: null, onCancel: () =>
+                {
+                    try
+                    {
+                        if (!Volatile.Read(ref finished))
+                        {
+                            modal.UpdateStatus("Cancelling...", "Stopping installation...");
+                            installCts.Cancel();
+                        }
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                });
+
+                void OnProgress(ThunderstoreInstallProgress p)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (Volatile.Read(ref finished))
+                            return;
+
+                        switch (p.Stage)
+                        {
+                            case ThunderstoreInstallStage.Preparing:
+                                modal.UpdateProgressStep(1);
+                                modal.UpdateStatus(p.StatusText, p.DetailText);
+                                modal.SetProgress(0, 100, isIndeterminate: true);
+                                break;
+
+                            case ThunderstoreInstallStage.Downloading:
+                                modal.UpdateProgressStep(2);
+                                modal.UpdateStatus(p.StatusText, p.DetailText);
+                                if (p.TotalBytes is > 0)
+                                {
+                                    double pct = Math.Clamp((double)p.BytesDownloaded / p.TotalBytes.Value * 100.0, 0, 100);
+                                    modal.SetProgress(pct, 100, isIndeterminate: false);
+                                }
+                                else
+                                {
+                                    modal.SetProgress(0, 100, isIndeterminate: true);
+                                }
+                                break;
+
+                            case ThunderstoreInstallStage.Extracting:
+                                modal.UpdateProgressStep(3);
+                                modal.UpdateStatus(p.StatusText, p.DetailText);
+                                if (p.TotalFiles > 0)
+                                {
+                                    double pct = Math.Clamp((double)p.ExtractedFiles / p.TotalFiles * 100.0, 0, 100);
+                                    modal.SetProgress(pct, 100, isIndeterminate: false);
+                                }
+                                else
+                                {
+                                    modal.SetProgress(0, 100, isIndeterminate: true);
+                                }
+                                break;
+
+                            case ThunderstoreInstallStage.Applying:
+                                modal.UpdateProgressStep(4);
+                                modal.UpdateStatus(p.StatusText, p.DetailText);
+                                modal.SetProgress(100, 100, isIndeterminate: false);
+                                break;
+                        }
+                    });
+                }
+
+                try
+                {
+                    await ThunderstoreService.InstallPackageWithDependenciesAsync(
+                        package,
+                        ResolutionCatalog,
+                        installDir,
+                        plan,
+                        statusCallback: null,
+                        targetVersion: targetVersion,
+                        progressCallback: OnProgress,
+                        cancellationToken: installCts.Token);
+
+                    Volatile.Write(ref finished, true);
+                    modal.UpdateProgressStep(4, completed: true);
+                    modal.SetProgress(100, 100, isIndeterminate: false);
+                    modal.ShowResultNotification(
+                        true,
+                        depCount > 0
+                            ? $"Installed {package.Name} v{targetVer} along with {depCount} required mod(s)."
+                            : $"Installed {package.Name} v{targetVer}.",
+                        autoCloseMs: 1600);
+                }
+                catch (OperationCanceledException)
+                {
+                    Volatile.Write(ref finished, true);
+                    modal.HideModal();
+                }
+                catch (Exception ex)
+                {
+                    Volatile.Write(ref finished, true);
+                    modal.UpdateProgressStep(2, failed: true);
+                    modal.ShowResultNotification(false, $"Failed to install {package.Name}: {ex.Message}");
+                }
+                return;
+            }
+
+            try
+            {
+                LoadingStatusText.Text = $"Installing {package.Name} v{targetVer}...";
                 LoadingOverlay.Visibility = Visibility.Visible;
 
                 await ThunderstoreService.InstallPackageWithDependenciesAsync(
                     package,
-                    _currentCatalog,
+                    ResolutionCatalog,
                     installDir,
-                    status => Dispatcher.Invoke(() => LoadingStatusText.Text = status),
-                    targetVersion: targetVersion);
+                    plan,
+                    statusCallback: null,
+                    targetVersion: targetVersion,
+                    progressCallback: p => Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!Volatile.Read(ref finished))
+                        {
+                            LoadingStatusText.Text = string.IsNullOrWhiteSpace(p.DetailText)
+                                ? p.StatusText
+                                : $"{p.StatusText}\n{p.DetailText}";
+                        }
+                    }),
+                    cancellationToken: installCts.Token);
 
-                RefreshInstalledModsView();
-                RenderCurrentPage();
-                RefreshDetailInstallState();
-                RefreshDetailVersionsList(package);
+                Volatile.Write(ref finished, true);
+            }
+            catch (OperationCanceledException)
+            {
+                Volatile.Write(ref finished, true);
             }
             catch (Exception ex)
             {
+                Volatile.Write(ref finished, true);
                 ModernMessageBox.Show($"Failed to install mod: {ex.Message}", "Install Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                RefreshDetailInstallState();
             }
             finally
             {
@@ -2582,16 +2995,14 @@ namespace SteamPluginManager.Views
                 return;
 
             string installDir = SelectedGameFolder;
-            var installedEntry = ThunderstoreService.LoadInstalledMods(installDir)
-                .FirstOrDefault(m =>
-                    string.Equals(m.FullName, _selectedMod.FullName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(NormalizeName(m.Name), NormalizeName(_selectedMod.Name), StringComparison.OrdinalIgnoreCase));
+            var installedEntry = FindInstalledEntryForPackage(_selectedMod);
             if (installedEntry == null)
                 return;
 
             ThunderstoreService.SetModEnabled(installDir, installedEntry.FullName, !installedEntry.IsEnabled);
             RefreshInstalledModsView();
             RefreshDetailInstallState();
+            RefreshDetailDependenciesList(_selectedMod);
         }
 
         private void DetailUninstallButton_Click(object sender, RoutedEventArgs e)
@@ -2600,10 +3011,7 @@ namespace SteamPluginManager.Views
                 return;
 
             string installDir = SelectedGameFolder;
-            var installedEntry = ThunderstoreService.LoadInstalledMods(installDir)
-                .FirstOrDefault(m =>
-                    string.Equals(m.FullName, _selectedMod.FullName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(NormalizeName(m.Name), NormalizeName(_selectedMod.Name), StringComparison.OrdinalIgnoreCase));
+            var installedEntry = FindInstalledEntryForPackage(_selectedMod);
             if (installedEntry == null)
                 return;
 
@@ -2611,6 +3019,7 @@ namespace SteamPluginManager.Views
             RefreshInstalledModsView();
             RenderCurrentPage();
             RefreshDetailInstallState();
+            RefreshDetailDependenciesList(_selectedMod);
             RefreshDetailVersionsList(_selectedMod);
         }
 
@@ -2751,7 +3160,7 @@ namespace SteamPluginManager.Views
                     string codeText = System.Net.WebUtility.HtmlDecode(Regex.Replace(inner, @"<[^>]+>", string.Empty)).Trim('\r', '\n');
                     var pre = new Paragraph(new Run(codeText))
                     {
-                        FontFamily = new FontFamily("Consolas"),
+                        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                         FontSize = 12.5,
                         Background = codeBg,
                         Padding = new Thickness(12, 10, 12, 10),
@@ -2845,7 +3254,7 @@ namespace SteamPluginManager.Views
                         string code = System.Net.WebUtility.HtmlDecode(Regex.Replace(inner, @"<[^>]+>", string.Empty));
                         target.Add(new Run($" {code} ")
                         {
-                            FontFamily = new FontFamily("Consolas"),
+                            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                             FontSize = 12.5,
                             Background = codeBg
                         });

@@ -274,11 +274,12 @@ namespace SteamPluginManager
             // Tampilkan versi aplikasi
             DisplayVersion();
 
-            // Start running gradient animation with delay to ensure UI is ready
-            Task.Delay(500).ContinueWith(_ => 
+            // Start gradient animation only when MainWindow itself is visible
+            Dispatcher.BeginInvoke(new Action(() =>
             {
-                Dispatcher.Invoke(() => StartRunningGradientAnimation());
-            });
+                if (IsVisible)
+                    StartRunningGradientAnimation();
+            }));
 
             // Apply the detected language
             ApplyLanguageResources(_currentLanguage);
@@ -880,26 +881,27 @@ namespace SteamPluginManager
             }
         }
 
-        public void ShowWelcomeScreenIfNeeded()
+        public async void ShowWelcomeScreenIfNeeded()
         {
             try
             {
-                if (WelcomeScreen.ShouldShowWelcome())
+                if (!WelcomeScreen.ShouldShowWelcome())
+                    return;
+
+                // Wait on the UI SynchronizationContext without cross-thread Dispatcher.Invoke re-entrancy
+                await Task.Delay(1000);
+
+                var welcomeScreen = new WelcomeScreen();
+                var activeOwner = Application.Current?.MainWindow;
+                if (activeOwner != null && activeOwner.IsVisible)
                 {
-                    // Show welcome screen with a small delay to ensure main window is ready
-                    Task.Delay(1000).ContinueWith(_ =>
-                    {
-                        Dispatcher.Invoke(() =>
-                        {
-                            var welcomeScreen = new WelcomeScreen();
-                            if (this.IsVisible)
-                            {
-                                welcomeScreen.Owner = this;
-                            }
-                            welcomeScreen.ShowDialog();
-                        });
-                    });
+                    welcomeScreen.Owner = activeOwner;
                 }
+                else if (this.IsVisible)
+                {
+                    welcomeScreen.Owner = this;
+                }
+                welcomeScreen.ShowDialog();
             }
             catch (Exception ex)
             {
@@ -1029,6 +1031,23 @@ namespace SteamPluginManager
                 _activeRefreshTask = ExecuteRefreshLoopAsync();
                 return _activeRefreshTask;
             }
+        }
+
+        public Task EnsureGamesLoadedAsync()
+        {
+            Task? inFlight;
+            lock (_refreshLock)
+            {
+                inFlight = _activeRefreshTask;
+            }
+
+            if (inFlight != null && !inFlight.IsCompleted)
+                return inFlight;
+
+            if (Games != null && Games.Count > 0)
+                return Task.CompletedTask;
+
+            return RefreshGameListAsync();
         }
 
         private async Task ExecuteRefreshLoopAsync()
@@ -1233,13 +1252,13 @@ namespace SteamPluginManager
                 if (cachedName != null)
                 {
                     // Game sudah di-cache, skip API call
-                    Dispatcher.Invoke(() => { 
+                    Dispatcher.BeginInvoke(new Action(() => {
                         game.Name = cachedName;
                         game.Genre = cachedGenre ?? "Cached";
                         if (!string.IsNullOrWhiteSpace(cachedScreenshot)) game.ScreenshotUrl = cachedScreenshot;
                         // Trigger property change notification for sorting
                         game.OnPropertyChanged(nameof(game.Name));
-                    });
+                    }), System.Windows.Threading.DispatcherPriority.Background);
                     continue;
                 }
                 
@@ -1267,11 +1286,11 @@ namespace SteamPluginManager
                             if (data.TryGetProperty("name", out var nameProp))
                             {
                                 gameName = nameProp.GetString() ?? $"Game {game.AppId}";
-                                Dispatcher.Invoke(() => { 
+                                Dispatcher.BeginInvoke(new Action(() => {
                                     game.Name = gameName;
                                     // Trigger property change notification for sorting
                                     game.OnPropertyChanged(nameof(game.Name));
-                                });
+                                }), System.Windows.Threading.DispatcherPriority.Background);
                             }
 
                             // Get screenshot/header image if available
@@ -1297,7 +1316,7 @@ namespace SteamPluginManager
                                         }
                                     }
                                     genre = string.Join(", ", names.Distinct());
-                                    Dispatcher.Invoke(() => { game.Genre = genre; });
+                                    Dispatcher.BeginInvoke(new Action(() => { game.Genre = genre; }), System.Windows.Threading.DispatcherPriority.Background);
                                 }
                                 else if (data.TryGetProperty("categories", out var categoriesArray) && categoriesArray.ValueKind == JsonValueKind.Array)
                                 {
@@ -1311,17 +1330,17 @@ namespace SteamPluginManager
                                         }
                                     }
                                     genre = string.Join(", ", names.Distinct());
-                                    Dispatcher.Invoke(() => { game.Genre = genre; });
+                                    Dispatcher.BeginInvoke(new Action(() => { game.Genre = genre; }), System.Windows.Threading.DispatcherPriority.Background);
                                 }
                                 else
                                 {
-                                    Dispatcher.Invoke(() => { game.Genre = genre; });
+                                    Dispatcher.BeginInvoke(new Action(() => { game.Genre = genre; }), System.Windows.Threading.DispatcherPriority.Background);
                                 }
                             }
                             catch (Exception ex)
                             {
                                 Logger.Log($"Error processing genre/categories for {game.AppId}: {ex.Message}");
-                                Dispatcher.Invoke(() => { game.Genre = "Error"; });
+                                Dispatcher.BeginInvoke(new Action(() => { game.Genre = "Error"; }), System.Windows.Threading.DispatcherPriority.Background);
                             }
 
                             // If no header_image provided, try CDN fallback
@@ -1350,13 +1369,13 @@ namespace SteamPluginManager
                                     {
                                         // Save to cache and update UI
                                         CacheManager.SaveGameDetails(game.AppId, "", localPath, "", "", "", "", _currentLanguage);
-                                        Dispatcher.Invoke(() => { game.ScreenshotUrl = localPath; });
+                                        Dispatcher.BeginInvoke(new Action(() => { game.ScreenshotUrl = localPath; }), System.Windows.Threading.DispatcherPriority.Background);
                                     }
                                     else
                                     {
                                         // Fallback to remote URL in cache for future attempts
                                         CacheManager.SaveGameDetails(game.AppId, "", screenshotUrl!, "", "", "", "", _currentLanguage);
-                                        Dispatcher.Invoke(() => { game.ScreenshotUrl = screenshotUrl; });
+                                        Dispatcher.BeginInvoke(new Action(() => { game.ScreenshotUrl = screenshotUrl; }), System.Windows.Threading.DispatcherPriority.Background);
                                     }
                                 }
                                 catch (Exception ex)
@@ -1370,13 +1389,13 @@ namespace SteamPluginManager
                         }
                         else
                         {
-                            Dispatcher.Invoke(() => { game.Genre = "API Error"; });
+                            Dispatcher.BeginInvoke(new Action(() => { game.Genre = "API Error"; }), System.Windows.Threading.DispatcherPriority.Background);
                         }
                     }
                     catch (Exception ex)
                     {
                         Log($"Failed to fetch data for {game.AppId}: {ex.Message}");
-                        Dispatcher.Invoke(() => { game.Genre = "Error"; });
+                        Dispatcher.BeginInvoke(new Action(() => { game.Genre = "Error"; }), System.Windows.Threading.DispatcherPriority.Background);
                     }
                     finally
                     {
@@ -1931,6 +1950,7 @@ namespace SteamPluginManager
 
                                     // Clean tracking records
                                     OnlineFixTrackerService.DeleteInstallRecord(game.AppId);
+                                    OnlineFixTrackerService.DeleteBypassRecord(game.AppId);
                                 }
                                 else
                                 {
@@ -1994,6 +2014,18 @@ namespace SteamPluginManager
                 return;
             }
 
+            await DeleteGamesCoreAsync(selected, action, onStatus: null, showErrorsInDialog: true);
+        }
+
+        internal async Task DeleteGamesCoreAsync(
+            IReadOnlyList<GameEntry> targets,
+            DeleteChoiceDialog.DeleteAction action,
+            Action<string>? onStatus = null,
+            bool showErrorsInDialog = true)
+        {
+            if (targets == null || targets.Count == 0)
+                return;
+
             try
             {
                 int totalManifestsDeleted = 0;
@@ -2003,16 +2035,19 @@ namespace SteamPluginManager
 
                 string? steamPath = SteamHelper.GetSteamPath();
 
-                foreach (var game in selected)
+                foreach (var game in targets)
                 {
                     try
                     {
+                        string displayName = string.IsNullOrWhiteSpace(game.Name) ? $"App {game.AppId}" : game.Name;
+
                         // Uninstall if requested
                         if ((action == DeleteChoiceDialog.DeleteAction.Uninstall || action == DeleteChoiceDialog.DeleteAction.Both) && (IsGameInstalled(game.AppId) || SteamHelper.IsSteamAppInstalled(game.AppId)))
                         {
                             // Get installation path before uninstall
                             string? installationPath = SteamHelper.GetGameInstallationPath(game.AppId, game.Name) ?? GetGameInstallationPath(game.AppId);
-                            
+                            onStatus?.Invoke($"Triggering Steam uninstall for {displayName}...");
+
                             if (TriggerSteamUninstall(game.AppId))
                             {
                                 totalUninstallTriggered++;
@@ -2020,6 +2055,7 @@ namespace SteamPluginManager
 
                                 // Wait for uninstall to complete before continuing
                                 Log($"Waiting for uninstall of {game.AppId} to complete...");
+                                onStatus?.Invoke($"Waiting for Steam to finish uninstalling {displayName}...");
                                 bool uninstalled = await WaitForGameUninstalledAsync(game.AppId, TimeSpan.FromMinutes(10));
                                 if (uninstalled)
                                 {
@@ -2029,6 +2065,7 @@ namespace SteamPluginManager
                                     if (!string.IsNullOrEmpty(installationPath) && Directory.Exists(installationPath))
                                     {
                                         Log($"Deleting installation folder for {game.AppId}: {installationPath}");
+                                        onStatus?.Invoke($"Cleaning installation folder for {displayName}...");
                                         bool folderDeleted = await Task.Run(() => DeleteGameFolder(installationPath));
                                         if (folderDeleted)
                                         {
@@ -2043,6 +2080,7 @@ namespace SteamPluginManager
 
                                     // Clean tracking records
                                     OnlineFixTrackerService.DeleteInstallRecord(game.AppId);
+                                    OnlineFixTrackerService.DeleteBypassRecord(game.AppId);
                                 }
                                 else
                                 {
@@ -2058,6 +2096,7 @@ namespace SteamPluginManager
                         // Delete manifests & lua if requested
                         if (action == DeleteChoiceDialog.DeleteAction.ManifestAndLua || action == DeleteChoiceDialog.DeleteAction.Both)
                         {
+                            onStatus?.Invoke($"Deleting Lua & Manifest files for {displayName}...");
                             var (mCount, lCount) = await Task.Run(() =>
                             {
                                 int manifestsDeleted = ProcessManifestFile(game.FilePath);
@@ -2105,13 +2144,17 @@ namespace SteamPluginManager
                 SteamHelper.InvalidateInstalledGamesMapCache();
 
                 // Refresh game list after deletion asynchronously
+                onStatus?.Invoke("Refreshing library...");
                 await RefreshGameListAsync();
                 UpdateStatus();
             }
             catch (Exception ex)
             {
                 Log($"Delete operation error: {ex.Message}");
-                ModernMessageBox.Show($"Delete operation failed: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (showErrorsInDialog)
+                    ModernMessageBox.Show($"Delete operation failed: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                else
+                    throw;
             }
         }
 
@@ -3208,68 +3251,8 @@ namespace SteamPluginManager
         {
             try
             {
-                // Create a simple progress window
-                var progressWindow = new Window
-                {
-                    Title = "Downloading Update",
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                    Width = 400,
-                    Height = 150,
-                    WindowStyle = WindowStyle.ToolWindow,
-                    ShowInTaskbar = false
-                };
-
-                var textBlock = new System.Windows.Controls.TextBlock
-                {
-                    Text = "Downloading update...",
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextAlignment = System.Windows.TextAlignment.Center,
-                    Foreground = System.Windows.Media.Brushes.White,
-                    Margin = new Thickness(20, 0, 20, 20)
-                };
-
-                var progressBar = new System.Windows.Controls.ProgressBar
-                {
-                    Height = 20,
-                    IsIndeterminate = true,
-                    Margin = new Thickness(20, 50, 20, 20)
-                };
-
-                var panel = new System.Windows.Controls.StackPanel
-                {
-                    Background = System.Windows.Media.Brushes.DarkGray,
-                    Margin = new Thickness(20, 0, 20, 20)
-                };
-
-                panel.Children.Add(textBlock);
-                panel.Children.Add(progressBar);
-                progressWindow.Content = panel;
-                progressWindow.Show();
-
-                void OnProgressChanged(long downloaded, long total)
-                {
-                    Application.Current.Dispatcher.Invoke(() =>
-                    {
-                        if (total > 0)
-                        {
-                            progressBar.IsIndeterminate = false;
-                            progressBar.Maximum = total;
-                            progressBar.Value = downloaded;
-                            textBlock.Text = $"Downloading update... ({((double)downloaded / total):P0})";
-                        }
-                    });
-                }
-
-                var (success, message) = await UpdateChecker.DownloadAndInstallUpdateAsync(downloadUrl, OnProgressChanged);
-
-                progressWindow.Close();
-
-                if (success)
-                {
-                    // Installer started and application will terminate silently.
-                    return;
-                }
-                else
+                var (success, message) = await UpdateProgressDialog.RunUpdateWithDialogAsync(IsVisible ? this : null, downloadUrl);
+                if (!success)
                 {
                     ModernMessageBox.Show(
                         $"Failed to download and install update:\n{message}",
@@ -3506,6 +3489,8 @@ namespace SteamPluginManager
         private bool _isSelected;
         private bool _isHeroSelected;
         private bool _isInstalled;
+        private SteamPluginManager.Services.Steam.SteamAppState _installState = SteamPluginManager.Services.Steam.SteamAppState.NotInstalled;
+        private bool _isRunning;
         private string? _installationPath;
         private string? _screenshotUrl;
         private string? _portraitUrl;
@@ -3547,13 +3532,44 @@ namespace SteamPluginManager
             get => _isInstalled;
             set { _isInstalled = value; OnPropertyChanged(nameof(IsInstalled)); OnPropertyChanged(nameof(InstallationStatus)); }
         }
+        public SteamPluginManager.Services.Steam.SteamAppState InstallState
+        {
+            get => _installState;
+            set
+            {
+                if (_installState == value) return;
+                _installState = value;
+                OnPropertyChanged(nameof(InstallState));
+                OnPropertyChanged(nameof(InstallationStatus));
+            }
+        }
+        public bool IsRunning
+        {
+            get => _isRunning;
+            set
+            {
+                if (_isRunning == value) return;
+                _isRunning = value;
+                OnPropertyChanged(nameof(IsRunning));
+                OnPropertyChanged(nameof(InstallationStatus));
+            }
+        }
         public string? InstallationPath
         {
             get => _installationPath;
             set { _installationPath = value; OnPropertyChanged(nameof(InstallationPath)); OnPropertyChanged(nameof(InstallationStatus)); }
         }
         public int? ParentAppId { get; set; }
-        public string InstallationStatus => IsInstalled ? "Installed" : "Not Installed";
+        public string InstallationStatus =>
+            IsRunning ? "Running" :
+            InstallState switch
+            {
+                SteamPluginManager.Services.Steam.SteamAppState.Downloading => "Installing",
+                SteamPluginManager.Services.Steam.SteamAppState.Paused => "Paused",
+                SteamPluginManager.Services.Steam.SteamAppState.Validating => "Validating",
+                SteamPluginManager.Services.Steam.SteamAppState.Installed => "Installed",
+                _ => IsInstalled ? "Installed" : "Not Installed"
+            };
 
         public event PropertyChangedEventHandler? PropertyChanged;
         public virtual void OnPropertyChanged(string propertyName)

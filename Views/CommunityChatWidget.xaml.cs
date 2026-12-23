@@ -269,6 +269,20 @@ namespace SteamPluginManager.Views
                 .ToList();
         }
 
+        private void UpdateDateSeparators()
+        {
+            DateTime? previousDate = null;
+            DateTime today = DateTime.Today;
+            foreach (var msg in _messages)
+            {
+                DateTime msgDate = msg.CreatedAt.ToLocalTime().Date;
+                bool show = !previousDate.HasValue || previousDate.Value != msgDate;
+                msg.ShowDateSeparator = show;
+                msg.DateSeparatorText = show ? ChatMessage.FormatDateSeparator(msgDate, today) : string.Empty;
+                previousDate = msgDate;
+            }
+        }
+
         private DateTime _lastHeartbeatSent = DateTime.MinValue;
 
         public bool IsExpanded => ExpandedDrawer.Visibility == Visibility.Visible;
@@ -278,6 +292,7 @@ namespace SteamPluginManager.Views
             InitializeComponent();
             CurrentInstance = this;
             MessagesItemsControl.ItemsSource = _messages;
+            _messages.CollectionChanged += (_, _) => UpdateDateSeparators();
             OnlineUsersItemsControl.ItemsSource = _onlineUsersList;
             OfflineUsersItemsControl.ItemsSource = _offlineUsersList;
             EmojiPickerTabControl.ItemsSource = CreateEmojiPickerCategories();

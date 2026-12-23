@@ -19,6 +19,7 @@ using System.Windows.Input;
 using Microsoft.Win32;
 
 using SteamPluginManager.Services.API;
+using SteamPluginManager.Services.Security;
 
 using SteamPluginManager;
 
@@ -89,6 +90,17 @@ namespace SteamPluginManager.UI.Dialogs
             InitializeComponent();
 
             _knownGames = knownGames?.ToList() ?? new List<DevManifestGame>();
+
+            try
+            {
+                string? savedToken = GitHubTokenVault.Load();
+                if (!string.IsNullOrWhiteSpace(savedToken))
+                    GitHubTokenPasswordBox.Password = savedToken;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[DevStorageUploadDialog] Could not load saved GitHub token: {ex.Message}");
+            }
 
 
 
@@ -258,6 +270,9 @@ namespace SteamPluginManager.UI.Dialogs
 
             }
 
+            if (GameBypassProviderPanel != null)
+                GameBypassProviderPanel.Visibility = isGameBypass ? Visibility.Visible : Visibility.Collapsed;
+
 
 
             string currentKey = RemoteKeyTextBox.Text.Trim();
@@ -304,6 +319,37 @@ namespace SteamPluginManager.UI.Dialogs
 
             ValidateForm();
 
+        }
+
+        private void GameBypassProvider_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            if (GitHubTokenPanel != null)
+                GitHubTokenPanel.Visibility = TargetGitHubReleaseRadio.IsChecked == true
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            ValidateForm();
+        }
+
+        private void GitHubTokenPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+        {
+            ValidateForm();
+        }
+
+        private void ClearSavedGitHubToken_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                GitHubTokenVault.Delete();
+                GitHubTokenPasswordBox.Clear();
+                RememberGitHubTokenCheckBox.IsChecked = true;
+                ErrorNoticeText.Text = "Saved GitHub token removed from Windows Credential Manager.";
+            }
+            catch (Exception ex)
+            {
+                ErrorNoticeText.Text = $"Could not remove saved token: {ex.Message}";
+            }
+            ValidateForm();
         }
 
 
@@ -724,6 +770,13 @@ namespace SteamPluginManager.UI.Dialogs
 
                 }
 
+                if (TargetGitHubReleaseRadio.IsChecked == true && string.IsNullOrWhiteSpace(GitHubTokenPasswordBox.Password))
+                {
+                    ErrorNoticeText.Text = "GitHub upload requires a token with Contents: write permission.";
+                    UploadNowButton.IsEnabled = false;
+                    return;
+                }
+
             }
 
 
@@ -752,7 +805,10 @@ namespace SteamPluginManager.UI.Dialogs
 
             bool isGameBypass = TargetGameBypassRadio.IsChecked == true;
 
-            string targetProvider = isGameBypass ? "Cloudflare R2 (GameBypass)" : "Cloudflare R2 (OnlineFix account)";
+            bool useGitHub = isGameBypass && TargetGitHubReleaseRadio.IsChecked == true;
+            string targetProvider = useGitHub
+                ? "GitHub Releases"
+                : (isGameBypass ? "Cloudflare R2 (GameBypass)" : "Cloudflare R2 (OnlineFix account)");
 
 
 
@@ -763,6 +819,9 @@ namespace SteamPluginManager.UI.Dialogs
             RemoteKeyTextBox.IsEnabled = false;
             TargetGameBypassRadio.IsEnabled = false;
             TargetOnlineFixRadio.IsEnabled = false;
+            TargetGameBypassR2Radio.IsEnabled = false;
+            TargetGitHubReleaseRadio.IsEnabled = false;
+            GitHubTokenPasswordBox.IsEnabled = false;
             if (CategoryComboBox != null) CategoryComboBox.IsEnabled = false;
 
 
@@ -805,7 +864,16 @@ namespace SteamPluginManager.UI.Dialogs
 
                 string uploadedUrl = string.Empty;
 
-                if (isGameBypass)
+                if (useGitHub)
+                {
+                    uploadedUrl = await GitHubReleaseStorageService.UploadGameBypassAssetAsync(
+                        _selectedFilePath,
+                        GetSelectedCategory(),
+                        GitHubTokenPasswordBox.Password,
+                        Path.GetFileName(key),
+                        progress);
+                }
+                else if (isGameBypass)
 
                 {
 
@@ -827,11 +895,19 @@ namespace SteamPluginManager.UI.Dialogs
 
                 {
 
+                    if (useGitHub)
+                    {
+                        if (RememberGitHubTokenCheckBox.IsChecked == true)
+                            GitHubTokenVault.Save(GitHubTokenPasswordBox.Password);
+                        else
+                            GitHubTokenVault.Delete();
+                    }
+
                     UploadSucceeded = true;
 
                     UploadedKey = key;
 
-                    UploadedStorageType = isGameBypass ? "gamebypass" : "onlinefix";
+                    UploadedStorageType = useGitHub ? "github" : (isGameBypass ? "gamebypass" : "onlinefix");
 
 
 
@@ -896,6 +972,9 @@ namespace SteamPluginManager.UI.Dialogs
                 RemoteKeyTextBox.IsEnabled = true;
                 TargetGameBypassRadio.IsEnabled = true;
                 TargetOnlineFixRadio.IsEnabled = true;
+                TargetGameBypassR2Radio.IsEnabled = true;
+                TargetGitHubReleaseRadio.IsEnabled = true;
+                GitHubTokenPasswordBox.IsEnabled = true;
                 if (CategoryComboBox != null) CategoryComboBox.IsEnabled = true;
                 ValidateForm();
 

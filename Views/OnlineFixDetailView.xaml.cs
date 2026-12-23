@@ -632,6 +632,9 @@ namespace SteamPluginManager.Views
         }
 
         private async void AddToLibrary_Click(object sender, RoutedEventArgs e)
+            => await ApplyOnlineFixAsync();
+
+        public async Task ApplyOnlineFixAsync()
         {
             string? tempZip = null;
             string? extractDir = null;
@@ -785,6 +788,8 @@ namespace SteamPluginManager.Views
                 UpdateProgressStep(4);
                 var allExtractedFiles = Directory.GetFiles(effectiveExtractDir, "*", SearchOption.AllDirectories);
                 var installedRelPaths = new List<string>();
+                var backedUpRelPaths = new List<string>();
+                int backupAppId = _currentFile?.AppId ?? 0;
                 int fileIndex = 0;
                 foreach (var file in allExtractedFiles)
                 {
@@ -803,6 +808,11 @@ namespace SteamPluginManager.Views
                     }
 
                     bool fileExists = File.Exists(targetPath);
+                    if (fileExists && backupAppId > 0 &&
+                        OnlineFixTrackerService.TryBackupOriginalFile(backupAppId, targetFolder, relPath))
+                    {
+                        backedUpRelPaths.Add(relPath);
+                    }
                     File.Copy(file, targetPath, true);
 
                     if (fileExists)
@@ -818,7 +828,7 @@ namespace SteamPluginManager.Views
                 // Save installation tracking manifest for 100% accurate restore
                 if (_currentFile != null && _currentFile.AppId.HasValue && !string.IsNullOrEmpty(targetFolder))
                 {
-                    OnlineFixTrackerService.SaveInstallRecord(_currentFile.AppId.Value, _currentFile.Name ?? "Steam Game", targetFolder, installedRelPaths);
+                    OnlineFixTrackerService.SaveInstallRecord(_currentFile.AppId.Value, _currentFile.Name ?? "Steam Game", targetFolder, installedRelPaths, backedUpRelPaths);
                 }
 
                 try { File.Delete(tempZip); } catch { }
@@ -903,6 +913,9 @@ namespace SteamPluginManager.Views
         }
 
         private async void RestoreGame_Click(object sender, RoutedEventArgs e)
+            => await RestoreGameAsync();
+
+        public async Task RestoreGameAsync()
         {
             try
             {
@@ -985,13 +998,18 @@ namespace SteamPluginManager.Views
                     return;
                 }
 
+                var existingBackups = OnlineFixTrackerService.GetBackedUpRelativePaths(appId);
+                string verifyBullet = existingBackups.Count > 0
+                    ? $"• Restore {existingBackups.Count} backed-up original game file(s)\n"
+                    : "• Open Steam to verify file integrity (may report 0 validated for games without an ownership ticket)\n";
+
                 // Confirmation dialog
                 var confirmResult = ModernMessageBox.Show(
                     $"Restore original game files for '{gameTitle}'?\n\n" +
                     "This operation will:\n" +
                     "• Remove all Online-Fix files and modifications from your game folder\n" +
                     "• Restore the original Steam launch options when applicable\n" +
-                    "• Open Steam to verify file integrity and re-acquire official clean files\n\n" +
+                    verifyBullet + "\n" +
                     "Do you want to proceed?",
                     "Restore Original Game",
                     MessageBoxButton.YesNo,
@@ -1014,7 +1032,7 @@ namespace SteamPluginManager.Views
                         "Locate Files",
                         "Scan Fix Files",
                         "Remove Fix Files",
-                        "Verify Integrity",
+                        existingBackups.Count > 0 ? "Restore Originals" : "Verify Integrity",
                         "\uE72C",
                         gameTitle: gameTitle,
                         appId: appId.ToString());
@@ -1136,6 +1154,7 @@ namespace SteamPluginManager.Views
 
                 int deletedCount = 0;
                 int totalFiles = filesToDelete.Count;
+                var deletedSteamApiFiles = new List<string>();
                 foreach (var filePath in filesToDelete)
                 {
                     try
@@ -1149,6 +1168,12 @@ namespace SteamPluginManager.Views
                             }
                             File.Delete(filePath);
                             deletedCount++;
+                            string deletedName = Path.GetFileName(filePath);
+                            if (deletedName.StartsWith("steam_api", StringComparison.OrdinalIgnoreCase) &&
+                                deletedName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                            {
+                                deletedSteamApiFiles.Add(Path.GetFullPath(filePath));
+                            }
                             Logger.Log($"[OnlineFixDetailView] Restored: Deleted {filePath}");
                         }
                     }
@@ -1184,9 +1209,24 @@ namespace SteamPluginManager.Views
                 // Clean empty directories in gameFolder
                 OnlineFixTrackerService.CleanEmptySubdirectories(gameFolder!);
 
+                // Restore any original files backed up before Online-Fix overwrote them
+                string backupTargetFolder = (!string.IsNullOrEmpty(targetFolder) && Directory.Exists(targetFolder))
+                    ? targetFolder
+                    : gameFolder!;
+                var (restoredCount, failedRestoreCount, restoredFullPaths) =
+                    OnlineFixTrackerService.RestoreOriginalBackups(appId, backupTargetFolder);
+
+                var unbackedSteamApi = deletedSteamApiFiles
+                    .Where(f => !restoredFullPaths.Contains(f))
+                    .Select(Path.GetFileName)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                bool needsSteamVerify = unbackedSteamApi.Count > 0;
+
                 if (SteamLaunchOptionsService.Shared.IsModified(appId))
                 {
-                    var restoreResult = await Task.Run(() => SteamLaunchOptionsService.Shared.Restore(appId));
+                    // Avoid restarting Steam twice (Restore + VerifyGame IPC collision causes stalled cross-thread pipe)
+                    var restoreResult = await Task.Run(() => SteamLaunchOptionsService.Shared.Restore(appId, restartSteam: !needsSteamVerify));
                     if (!restoreResult.Success)
                     {
                         ModernMessageBox.Show(
@@ -1197,26 +1237,45 @@ namespace SteamPluginManager.Views
                     }
                 }
 
-                // Clean tracking record
-                OnlineFixTrackerService.DeleteInstallRecord(appId, gameFolder);
+                // Keep backup folder if any restore failed so the user can retry
+                OnlineFixTrackerService.DeleteInstallRecord(appId, gameFolder, deleteBackups: failedRestoreCount == 0);
 
                 UpdateProgressStep(3, true);
 
-                // Step 4: Trigger Steam Verify Integrity
+                // Step 4: Restore verification / fallback Steam integrity verify
                 UpdateProgressStep(4);
-                if (modal != null)
+                if (failedRestoreCount > 0)
                 {
-                    modal.UpdateStatus("Triggering Steam file integrity verification...", "Opening Steam validate service...");
+                    UpdateProgressStep(4, false, true);
+                    ShowResultNotification(false, $"Removed {deletedCount} Online-Fix file(s), restored {restoredCount}, but {failedRestoreCount} backup file(s) failed to restore. Backups were kept for retry.");
+                    await Task.Delay(2500);
                 }
+                else if (needsSteamVerify)
+                {
+                    if (modal != null)
+                    {
+                        modal.UpdateStatus("Triggering Steam file integrity verification...", "No local backup found for overwritten Steam API file(s)...");
+                    }
 
-                await Task.Delay(500);
-                SteamHelper.VerifyGame(appId);
-                Logger.Log($"[OnlineFixDetailView] Triggered Steam integrity validation for AppID {appId}");
+                    await Task.Delay(500);
+                    SteamHelper.VerifyGame(appId);
+                    Logger.Log($"[OnlineFixDetailView] Triggered Steam integrity validation for AppID {appId} (missing local backup for: {string.Join(", ", unbackedSteamApi)})");
 
-                UpdateProgressStep(4, true);
-
-                ShowResultNotification(true, $"✓ Online-Fix files removed! Steam is now verifying game file integrity.");
-                await Task.Delay(2500);
+                    UpdateProgressStep(4, true);
+                    ShowResultNotification(
+                        true,
+                        $"✓ Removed {deletedCount} Online-Fix file(s). No local backup was found for {string.Join(", ", unbackedSteamApi)}, so Steam Verify Integrity was triggered (may report 0 validated if Steam lacks an ownership ticket).");
+                    await Task.Delay(2500);
+                }
+                else
+                {
+                    UpdateProgressStep(4, true);
+                    string doneMessage = restoredCount > 0
+                        ? $"✓ Restored {restoredCount} original file(s) and removed {deletedCount} Online-Fix file(s)!"
+                        : $"✓ Removed {deletedCount} Online-Fix file(s)!";
+                    ShowResultNotification(true, doneMessage);
+                    await Task.Delay(2000);
+                }
                 ShowLoadingState(false);
             }
             catch (Exception ex)
@@ -1260,10 +1319,14 @@ namespace SteamPluginManager.Views
                 if (cachedLogo != null)
                     ApplyHeroImageFromFile(cachedLogo, "GameLogo", showElement: true);
 
-                if (cachedHero != null && cachedLogo != null)
+                bool hasHighResHero = SharedHttpClient.IsHighResHeroCachePath(cachedHero);
+                if (hasHighResHero && cachedLogo != null)
                     return;
 
-                        var (heroPath, logoPath) = await SharedHttpClient.EnsureHeroAndLogoCachedAsync(appId, _thumbnailCacheFolder);
+                string? heroPath = hasHighResHero
+                    ? cachedHero
+                    : await SharedHttpClient.EnsureHeroCachedAsync(appId, _thumbnailCacheFolder);
+                string? logoPath = cachedLogo ?? await SharedHttpClient.EnsureLogoCachedAsync(appId, _thumbnailCacheFolder);
                         if (_currentFile?.AppId != appId)
                             return;
 

@@ -10,6 +10,9 @@
 				<ResourceDictionary Source="UI/Icons.xaml" />
 			</ResourceDictionary.MergedDictionaries>
 
+			<FontFamily x:Key="AppFontFamily">pack://application:,,,/Config/Fonts/#Plus Jakarta Sans, Segoe UI Variable Text, Segoe UI</FontFamily>
+			<FontFamily x:Key="AppMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
+
 			<Style TargetType="ToolTip">
 				<Setter Property="Visibility" Value="Collapsed"/>
 			</Style>

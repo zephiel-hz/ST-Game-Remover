@@ -121,8 +121,13 @@ namespace SteamPluginManager.Services.API
 
             if (!response.IsSuccessStatusCode)
             {
+                var content = await response.Content.ReadAsStringAsync();
+                var error = Deserialize<ErrorResponse>(content);
+                if (!string.IsNullOrWhiteSpace(error?.Error))
+                    Logger.Log($"[RequestSourceService] AppID {appId} error ({(int)response.StatusCode}): {error.Error}");
+                string detail = !string.IsNullOrWhiteSpace(error?.Error) ? $" {error.Error}" : string.Empty;
                 throw new HttpRequestException(
-                    $"Game source request failed (HTTP {(int)response.StatusCode}).");
+                    $"Game source request failed (HTTP {(int)response.StatusCode}).{detail}");
             }
 
             var contentType = response.Content.Headers.ContentType;

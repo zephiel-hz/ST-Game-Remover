@@ -6,16 +6,17 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SGR</AssemblyName>
     <RootNamespace>SteamPluginManager</RootNamespace>
     <Product>HZ Lua Manager</Product>
     <ApplicationManifest>Config\app.manifest</ApplicationManifest>
     <ApplicationIcon>Config\SGR.ico</ApplicationIcon>
     <!-- Version info -->
-    <Version>3.2.3</Version>
-    <AssemblyVersion>3.2.3.0</AssemblyVersion>
-    <FileVersion>3.2.3.0</FileVersion>
-    <InformationalVersion>3.2.3</InformationalVersion>
+    <Version>3.3.1</Version>
+    <AssemblyVersion>3.3.1.0</AssemblyVersion>
+    <FileVersion>3.3.1.0</FileVersion>
+    <InformationalVersion>3.3.1</InformationalVersion>
     <!-- Disable warnings for missing UI elements in XAML codebehind -->
     <NoWarn>$(NoWarn);CS0246;CS0103;CA2022;CS8603;CS0234</NoWarn>
     <!-- Performance optimizations (compatible with WPF) -->
@@ -71,6 +72,7 @@
       <Resource Include="Config\SGR.ico" />
       <Resource Include="Config\saweria-icon.png" />
       <Resource Include="Config\verify-hero.jpg" />
+      <Resource Include="Config\Fonts\*.ttf" />
     </ItemGroup>
 
   <ItemGroup>
@@ -78,6 +80,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="System.Management" Version="9.0.0" />
     <PackageReference Include="SharpCompress" Version="0.39.0" />
+    <PackageReference Include="Silk.NET.SDL" Version="2.23.0" />
   </ItemGroup>
 
 </Project>

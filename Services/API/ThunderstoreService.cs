@@ -147,6 +147,49 @@ namespace SteamPluginManager.Services.API
         public bool IsPreExisting { get; set; }
     }
 
+    public sealed class ThunderstoreInstallStep
+    {
+        public ThunderstorePackage Package { get; init; } = null!;
+        public ThunderstoreVersion Version { get; init; } = null!;
+        public bool IsDependency { get; init; }
+        public string? RequiredMinVersion { get; init; }
+        public string? InstalledVersion { get; init; }
+    }
+
+    public sealed class ThunderstoreInstallPlan
+    {
+        public List<ThunderstoreInstallStep> Steps { get; } = new();
+        public List<string> DependenciesToEnable { get; } = new();
+        public List<string> MissingDependencies { get; } = new();
+    }
+
+    public enum ThunderstoreInstallStage
+    {
+        Preparing,
+        Downloading,
+        Extracting,
+        Applying
+    }
+
+    public sealed class ThunderstoreInstallProgress
+    {
+        public ThunderstoreInstallStage Stage { get; init; }
+        public string PackageName { get; init; } = string.Empty;
+        public string Version { get; init; } = string.Empty;
+        public bool IsDependency { get; init; }
+        public int StepIndex { get; init; }
+        public int TotalSteps { get; init; }
+        public int DependencyIndex { get; init; }
+        public int TotalDependencies { get; init; }
+        public long BytesDownloaded { get; init; }
+        public long? TotalBytes { get; init; }
+        public double BytesPerSecond { get; init; }
+        public int ExtractedFiles { get; init; }
+        public int TotalFiles { get; init; }
+        public string StatusText { get; init; } = string.Empty;
+        public string DetailText { get; init; } = string.Empty;
+    }
+
     public static class ThunderstoreService
     {
         private const string CommunityEndpoint = "https://thunderstore.io/api/experimental/community/";
@@ -511,86 +554,642 @@ namespace SteamPluginManager.Services.API
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(entries, JsonOptions));
         }
 
-        public static async Task<int> InstallPackageWithDependenciesAsync(
+        public static (string FullName, string? MinVersion) ParseDependency(string dependencyString)
+        {
+            if (string.IsNullOrWhiteSpace(dependencyString))
+                return (string.Empty, null);
+
+            string trimmed = dependencyString.Trim();
+            var parts = trimmed.Split('-', 3, StringSplitOptions.TrimEntries);
+            if (parts.Length < 2)
+                return (trimmed, null);
+
+            string fullName = $"{parts[0]}-{parts[1]}";
+            string? minVersion = parts.Length == 3 && !string.IsNullOrWhiteSpace(parts[2]) ? parts[2] : null;
+            return (fullName, minVersion);
+        }
+
+        public static int? TryCompareVersions(string? left, string? right)
+        {
+            if (!TryParseVersion(left, out var leftCore, out var leftPre) ||
+                !TryParseVersion(right, out var rightCore, out var rightPre))
+            {
+                return null;
+            }
+
+            int maxLen = Math.Max(leftCore.Length, rightCore.Length);
+            for (int i = 0; i < maxLen; i++)
+            {
+                int l = i < leftCore.Length ? leftCore[i] : 0;
+                int r = i < rightCore.Length ? rightCore[i] : 0;
+                if (l != r)
+                    return l.CompareTo(r);
+            }
+
+            bool leftHasPre = !string.IsNullOrEmpty(leftPre);
+            bool rightHasPre = !string.IsNullOrEmpty(rightPre);
+            if (!leftHasPre && !rightHasPre)
+                return 0;
+            if (!leftHasPre)
+                return 1;
+            if (!rightHasPre)
+                return -1;
+            return StringComparer.OrdinalIgnoreCase.Compare(leftPre, rightPre);
+        }
+
+        public static bool MeetsMinimumVersion(string? installedVersion, string? minVersion)
+        {
+            if (string.IsNullOrWhiteSpace(minVersion))
+                return !string.IsNullOrWhiteSpace(installedVersion);
+
+            if (string.IsNullOrWhiteSpace(installedVersion))
+                return false;
+
+            string normLeft = installedVersion.Trim().TrimStart('v', 'V');
+            string normRight = minVersion.Trim().TrimStart('v', 'V');
+            if (string.Equals(normLeft, normRight, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            int? cmp = TryCompareVersions(installedVersion, minVersion);
+            return cmp.HasValue && cmp.Value >= 0;
+        }
+
+        public static InstalledModEntry? FindInstalledMod(
+            IReadOnlyList<InstalledModEntry> installedMods,
+            ThunderstorePackage package)
+            => FindInstalledMod(installedMods, package.FullName, package.Name);
+
+        public static InstalledModEntry? FindInstalledMod(
+            IReadOnlyList<InstalledModEntry> installedMods,
+            string fullName,
+            string? packageName = null)
+        {
+            if (installedMods.Count == 0)
+                return null;
+
+            if (!string.IsNullOrWhiteSpace(fullName))
+            {
+                var exactTracked = installedMods.FirstOrDefault(m =>
+                    !m.IsPreExisting &&
+                    string.Equals(m.FullName, fullName, StringComparison.OrdinalIgnoreCase));
+                if (exactTracked != null)
+                    return exactTracked;
+
+                var exactAny = installedMods.FirstOrDefault(m =>
+                    string.Equals(m.FullName, fullName, StringComparison.OrdinalIgnoreCase));
+                if (exactAny != null)
+                    return exactAny;
+
+                var preFolder = installedMods.FirstOrDefault(m =>
+                    m.IsPreExisting &&
+                    m.FullName.EndsWith("/" + fullName, StringComparison.OrdinalIgnoreCase));
+                if (preFolder != null)
+                    return preFolder;
+
+                if (fullName.Contains("BepInExPack", StringComparison.OrdinalIgnoreCase))
+                {
+                    var preBepInEx = installedMods.FirstOrDefault(m =>
+                        m.IsPreExisting &&
+                        string.Equals(m.FullName, "external:BepInEx", StringComparison.OrdinalIgnoreCase));
+                    if (preBepInEx != null)
+                        return preBepInEx;
+                }
+            }
+
+            string normTarget = NormalizePackageName(packageName);
+            if (!string.IsNullOrWhiteSpace(normTarget))
+            {
+                var preByName = installedMods.FirstOrDefault(m =>
+                    m.IsPreExisting &&
+                    string.Equals(NormalizePackageName(m.Name), normTarget, StringComparison.Ordinal));
+                if (preByName != null)
+                    return preByName;
+            }
+
+            return null;
+        }
+
+        public static ThunderstoreInstallPlan ResolveInstallPlan(
             ThunderstorePackage rootPackage,
             IReadOnlyList<ThunderstorePackage> catalog,
-            string gameInstallDir,
-            Action<string>? statusCallback = null,
-            ThunderstoreVersion? targetVersion = null,
-            CancellationToken cancellationToken = default)
+            IReadOnlyList<InstalledModEntry> installedMods,
+            ThunderstoreVersion? targetVersion = null)
         {
-            if (string.IsNullOrWhiteSpace(gameInstallDir) || !Directory.Exists(gameInstallDir))
-                throw new DirectoryNotFoundException("Game installation folder was not found.");
+            var plan = new ThunderstoreInstallPlan();
 
             var packageLookup = catalog
                 .Where(p => !string.IsNullOrWhiteSpace(p.FullName))
                 .GroupBy(p => p.FullName, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-            var installQueue = new List<(ThunderstorePackage Package, ThunderstoreVersion? Version)>();
-            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(rootPackage.FullName) && !packageLookup.ContainsKey(rootPackage.FullName))
+                packageLookup[rootPackage.FullName] = rootPackage;
 
-            void Collect(ThunderstorePackage pkg, ThunderstoreVersion? versionOverride)
+            var rootVersion = targetVersion ?? SelectBestVersion(rootPackage, minVersion: null) ?? rootPackage.Latest;
+            if (rootVersion == null)
+                return plan;
+
+            var requiredMinVersions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            var adjacency = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var expandedVersion = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var missingMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var queue = new Queue<(string FullName, ThunderstoreVersion Version)>();
+
+            queue.Enqueue((rootPackage.FullName, rootVersion));
+
+            while (queue.Count > 0)
             {
-                if (!visited.Add(pkg.FullName))
-                    return;
+                var (pkgFullName, version) = queue.Dequeue();
+                expandedVersion[pkgFullName] = version.VersionNumber;
 
-                var resolvedVersion = versionOverride ?? pkg.Latest;
-                foreach (var dep in resolvedVersion?.Dependencies ?? Enumerable.Empty<string>())
+                var depsList = new List<string>();
+                adjacency[pkgFullName] = depsList;
+
+                foreach (var dep in version.Dependencies ?? Enumerable.Empty<string>())
                 {
-                    string depFullName = ExtractDependencyFullName(dep);
+                    var (depFullName, minVer) = ParseDependency(dep);
                     if (string.IsNullOrWhiteSpace(depFullName) ||
-                        depFullName.Equals("ebkr-r2modman", StringComparison.OrdinalIgnoreCase))
+                        depFullName.Equals("ebkr-r2modman", StringComparison.OrdinalIgnoreCase) ||
+                        depFullName.Equals(rootPackage.FullName, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
 
-                    if (packageLookup.TryGetValue(depFullName, out var depPkg))
-                        Collect(depPkg, null);
-                }
+                    if (!depsList.Contains(depFullName, StringComparer.OrdinalIgnoreCase))
+                        depsList.Add(depFullName);
 
-                installQueue.Add((pkg, resolvedVersion));
+                    if (!requiredMinVersions.TryGetValue(depFullName, out var curMin))
+                    {
+                        requiredMinVersions[depFullName] = minVer;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(minVer))
+                    {
+                        if (string.IsNullOrWhiteSpace(curMin) ||
+                            (TryCompareVersions(minVer, curMin) is int cmp && cmp > 0))
+                        {
+                            requiredMinVersions[depFullName] = minVer;
+                        }
+                    }
+
+                    string? effectiveMin = requiredMinVersions[depFullName];
+
+                    if (!packageLookup.TryGetValue(depFullName, out var depPkg))
+                    {
+                        var existingUntracked = FindInstalledMod(installedMods, depFullName, ExtractNameFromFullName(depFullName));
+                        if (existingUntracked != null && MeetsMinimumVersion(existingUntracked.Version, effectiveMin))
+                        {
+                            missingMap.Remove(depFullName);
+                        }
+                        else
+                        {
+                            missingMap[depFullName] = string.IsNullOrWhiteSpace(effectiveMin)
+                                ? $"{depFullName} (not found in catalog)"
+                                : $"{depFullName} (requires >= v{effectiveMin}, not found in catalog)";
+                        }
+                        continue;
+                    }
+
+                    var existing = FindInstalledMod(installedMods, depPkg);
+                    if (existing != null && MeetsMinimumVersion(existing.Version, effectiveMin))
+                    {
+                        missingMap.Remove(depFullName);
+                        var matchedInstalledVer = depPkg.Versions.FirstOrDefault(v =>
+                            string.Equals(v.VersionNumber, existing.Version, StringComparison.OrdinalIgnoreCase) ||
+                            TryCompareVersions(v.VersionNumber, existing.Version) == 0);
+                        if (matchedInstalledVer != null &&
+                            (!expandedVersion.TryGetValue(depPkg.FullName, out var prevVer) ||
+                             !string.Equals(prevVer, matchedInstalledVer.VersionNumber, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            queue.Enqueue((depPkg.FullName, matchedInstalledVer));
+                        }
+                    }
+                    else
+                    {
+                        var chosen = SelectBestVersion(depPkg, effectiveMin);
+                        if (chosen == null)
+                        {
+                            missingMap[depFullName] = string.IsNullOrWhiteSpace(effectiveMin)
+                                ? $"{depPkg.Name} (no downloadable version available)"
+                                : $"{depPkg.Name} (requires >= v{effectiveMin}, latest available is v{depPkg.LatestVersion})";
+                            continue;
+                        }
+
+                        missingMap.Remove(depFullName);
+                        if (!expandedVersion.TryGetValue(depPkg.FullName, out var prevVer) ||
+                            !string.Equals(prevVer, chosen.VersionNumber, StringComparison.OrdinalIgnoreCase))
+                        {
+                            queue.Enqueue((depPkg.FullName, chosen));
+                        }
+                    }
+                }
             }
 
-            Collect(rootPackage, targetVersion);
+            var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var enableSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void Visit(string pkgFullName)
+            {
+                if (visited.Contains(pkgFullName) || !visiting.Add(pkgFullName))
+                    return;
+
+                if (adjacency.TryGetValue(pkgFullName, out var children))
+                {
+                    foreach (var child in children)
+                        Visit(child);
+                }
+
+                visiting.Remove(pkgFullName);
+                visited.Add(pkgFullName);
+
+                if (string.Equals(pkgFullName, rootPackage.FullName, StringComparison.OrdinalIgnoreCase))
+                {
+                    var existingRoot = FindInstalledMod(installedMods, rootPackage);
+                    bool rootSameVersion = existingRoot != null &&
+                        !existingRoot.IsPreExisting &&
+                        TryCompareVersions(existingRoot.Version, rootVersion.VersionNumber) == 0;
+
+                    if (rootSameVersion && !existingRoot!.IsEnabled)
+                    {
+                        if (enableSet.Add(existingRoot.FullName))
+                            plan.DependenciesToEnable.Add(existingRoot.FullName);
+                    }
+                    else if (!(rootSameVersion && existingRoot!.IsEnabled) &&
+                             !string.IsNullOrWhiteSpace(rootVersion.DownloadUrl))
+                    {
+                        plan.Steps.Add(new ThunderstoreInstallStep
+                        {
+                            Package = rootPackage,
+                            Version = rootVersion,
+                            IsDependency = false,
+                            InstalledVersion = existingRoot?.Version
+                        });
+                    }
+                    return;
+                }
+
+                if (!packageLookup.TryGetValue(pkgFullName, out var depPkg))
+                    return;
+
+                requiredMinVersions.TryGetValue(pkgFullName, out var reqMin);
+                var existing = FindInstalledMod(installedMods, depPkg);
+                if (existing != null && MeetsMinimumVersion(existing.Version, reqMin))
+                {
+                    if (!existing.IsPreExisting && !existing.IsEnabled && enableSet.Add(existing.FullName))
+                        plan.DependenciesToEnable.Add(existing.FullName);
+                }
+                else
+                {
+                    var chosen = SelectBestVersion(depPkg, reqMin);
+                    if (chosen != null)
+                    {
+                        plan.Steps.Add(new ThunderstoreInstallStep
+                        {
+                            Package = depPkg,
+                            Version = chosen,
+                            IsDependency = true,
+                            RequiredMinVersion = reqMin,
+                            InstalledVersion = existing?.Version
+                        });
+                    }
+                    else if (!missingMap.ContainsKey(pkgFullName))
+                    {
+                        missingMap[pkgFullName] = string.IsNullOrWhiteSpace(reqMin)
+                            ? $"{depPkg.Name} (no downloadable version available)"
+                            : $"{depPkg.Name} (requires >= v{reqMin}, latest available is v{depPkg.LatestVersion})";
+                    }
+                }
+            }
+
+            Visit(rootPackage.FullName);
+            plan.MissingDependencies.AddRange(missingMap.Values);
+            return plan;
+        }
+
+        public static Task<int> InstallPackageWithDependenciesAsync(
+            ThunderstorePackage rootPackage,
+            IReadOnlyList<ThunderstorePackage> catalog,
+            string gameInstallDir,
+            Action<string>? statusCallback = null,
+            ThunderstoreVersion? targetVersion = null,
+            CancellationToken cancellationToken = default)
+            => InstallPackageWithDependenciesAsync(
+                rootPackage,
+                catalog,
+                gameInstallDir,
+                precomputedPlan: null,
+                statusCallback,
+                targetVersion,
+                progressCallback: null,
+                downloadAndExtractOverride: null,
+                cancellationToken);
+
+        public static Task<int> InstallPackageWithDependenciesAsync(
+            ThunderstorePackage rootPackage,
+            IReadOnlyList<ThunderstorePackage> catalog,
+            string gameInstallDir,
+            ThunderstoreInstallPlan? precomputedPlan,
+            Action<string>? statusCallback = null,
+            ThunderstoreVersion? targetVersion = null,
+            Action<ThunderstoreInstallProgress>? progressCallback = null,
+            CancellationToken cancellationToken = default)
+            => InstallPackageWithDependenciesAsync(
+                rootPackage,
+                catalog,
+                gameInstallDir,
+                precomputedPlan,
+                statusCallback,
+                targetVersion,
+                progressCallback,
+                downloadAndExtractOverride: null,
+                cancellationToken);
+
+        internal static async Task<int> InstallPackageWithDependenciesAsync(
+            ThunderstorePackage rootPackage,
+            IReadOnlyList<ThunderstorePackage> catalog,
+            string gameInstallDir,
+            ThunderstoreInstallPlan? precomputedPlan,
+            Action<string>? statusCallback,
+            ThunderstoreVersion? targetVersion,
+            Action<ThunderstoreInstallProgress>? progressCallback,
+            Func<string, string, string, CancellationToken, Task<List<string>>>? downloadAndExtractOverride,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(gameInstallDir) || !Directory.Exists(gameInstallDir))
+                throw new DirectoryNotFoundException("Game installation folder was not found.");
+
+            var plan = precomputedPlan ?? ResolveInstallPlan(
+                rootPackage,
+                catalog,
+                LoadInstalledMods(gameInstallDir),
+                targetVersion);
+
+            int totalSteps = plan.Steps.Count;
+            int depTotal = plan.Steps.Count(s => s.IsDependency);
+
+            if (plan.DependenciesToEnable.Count > 0)
+            {
+                statusCallback?.Invoke("Enabling required mods...");
+                progressCallback?.Invoke(new ThunderstoreInstallProgress
+                {
+                    Stage = ThunderstoreInstallStage.Preparing,
+                    PackageName = rootPackage.Name,
+                    Version = targetVersion?.VersionNumber ?? rootPackage.LatestVersion,
+                    TotalSteps = totalSteps,
+                    TotalDependencies = depTotal,
+                    StatusText = "Enabling required mods...",
+                    DetailText = $"{plan.DependenciesToEnable.Count} required mod(s)"
+                });
+
+                foreach (var fullName in plan.DependenciesToEnable)
+                    SetModEnabled(gameInstallDir, fullName, true);
+            }
 
             var installed = LoadTrackedManifestOnly(gameInstallDir);
+            int depIndex = 0;
+            int stepIndex = 0;
             int installedCount = 0;
 
-            foreach (var (pkg, resolvedVersion) in installQueue)
+            foreach (var step in plan.Steps)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                string versionNumber = resolvedVersion?.VersionNumber ?? pkg.LatestVersion;
-                string downloadUrl = resolvedVersion?.DownloadUrl ?? pkg.DownloadUrl;
-
-                var existing = installed.FirstOrDefault(m =>
-                    string.Equals(m.FullName, pkg.FullName, StringComparison.OrdinalIgnoreCase));
-                if (existing != null && string.Equals(existing.Version, versionNumber, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
+                string versionNumber = step.Version.VersionNumber;
+                string downloadUrl = step.Version.DownloadUrl;
                 if (string.IsNullOrWhiteSpace(downloadUrl))
                     continue;
 
-                statusCallback?.Invoke($"Downloading {pkg.Name} v{versionNumber}...");
-                var trackedFiles = await DownloadAndExtractPackageAsync(pkg.FullName, downloadUrl, gameInstallDir, cancellationToken);
+                stepIndex++;
+                if (step.IsDependency)
+                    depIndex++;
 
+                string stepTitle = step.IsDependency
+                    ? (!string.IsNullOrWhiteSpace(step.InstalledVersion)
+                        ? $"Updating required mod ({depIndex}/{depTotal}): {step.Package.Name} v{step.InstalledVersion} -> v{versionNumber}"
+                        : $"Installing required mod ({depIndex}/{depTotal}): {step.Package.Name} v{versionNumber}")
+                    : $"Downloading {step.Package.Name} v{versionNumber}";
+
+                statusCallback?.Invoke($"{stepTitle}...");
+
+                List<string> trackedFiles;
+                if (downloadAndExtractOverride != null)
+                {
+                    progressCallback?.Invoke(new ThunderstoreInstallProgress
+                    {
+                        Stage = ThunderstoreInstallStage.Downloading,
+                        PackageName = step.Package.Name,
+                        Version = versionNumber,
+                        IsDependency = step.IsDependency,
+                        StepIndex = stepIndex,
+                        TotalSteps = totalSteps,
+                        DependencyIndex = step.IsDependency ? depIndex : 0,
+                        TotalDependencies = depTotal,
+                        TotalBytes = step.Version.FileSize > 0 ? step.Version.FileSize : null,
+                        StatusText = $"{stepTitle}...",
+                        DetailText = totalSteps > 1 ? $"Step {stepIndex}/{totalSteps}" : string.Empty
+                    });
+                    trackedFiles = await downloadAndExtractOverride(step.Package.FullName, downloadUrl, gameInstallDir, cancellationToken);
+                }
+                else
+                {
+                    long? expectedSize = step.Version.FileSize > 0 ? step.Version.FileSize : null;
+                    trackedFiles = await DownloadAndExtractPackageAsync(
+                        step.Package.FullName,
+                        downloadUrl,
+                        gameInstallDir,
+                        expectedSize,
+                        (bytes, total, speed) =>
+                        {
+                            string speedText = FormatTransferSpeed(speed);
+                            string sizeText = total is > 0
+                                ? $"{FormatByteSize(bytes)} / {FormatByteSize(total.Value)} · {Math.Clamp((double)bytes / total.Value * 100.0, 0, 100):F0}%"
+                                : FormatByteSize(bytes);
+                            string detail = string.IsNullOrEmpty(speedText) ? sizeText : $"{sizeText} · {speedText}";
+                            if (totalSteps > 1)
+                                detail = $"Step {stepIndex}/{totalSteps} · {detail}";
+
+                            progressCallback?.Invoke(new ThunderstoreInstallProgress
+                            {
+                                Stage = ThunderstoreInstallStage.Downloading,
+                                PackageName = step.Package.Name,
+                                Version = versionNumber,
+                                IsDependency = step.IsDependency,
+                                StepIndex = stepIndex,
+                                TotalSteps = totalSteps,
+                                DependencyIndex = step.IsDependency ? depIndex : 0,
+                                TotalDependencies = depTotal,
+                                BytesDownloaded = bytes,
+                                TotalBytes = total,
+                                BytesPerSecond = speed,
+                                StatusText = $"{stepTitle}...",
+                                DetailText = detail
+                            });
+                        },
+                        (done, totalFiles) =>
+                        {
+                            string detail = totalFiles > 0
+                                ? $"Extracting files ({done}/{totalFiles})..."
+                                : "Extracting files...";
+                            if (totalSteps > 1)
+                                detail = $"Step {stepIndex}/{totalSteps} · {detail}";
+
+                            progressCallback?.Invoke(new ThunderstoreInstallProgress
+                            {
+                                Stage = ThunderstoreInstallStage.Extracting,
+                                PackageName = step.Package.Name,
+                                Version = versionNumber,
+                                IsDependency = step.IsDependency,
+                                StepIndex = stepIndex,
+                                TotalSteps = totalSteps,
+                                DependencyIndex = step.IsDependency ? depIndex : 0,
+                                TotalDependencies = depTotal,
+                                ExtractedFiles = done,
+                                TotalFiles = totalFiles,
+                                StatusText = $"Extracting {step.Package.Name} v{versionNumber}...",
+                                DetailText = detail
+                            });
+                        },
+                        cancellationToken);
+                }
+
+                var existing = installed.FirstOrDefault(m =>
+                    string.Equals(m.FullName, step.Package.FullName, StringComparison.OrdinalIgnoreCase));
                 if (existing != null)
+                {
+                    var protectedFiles = new HashSet<string>(
+                        trackedFiles.Select(NormalizeRelPath),
+                        StringComparer.OrdinalIgnoreCase);
+                    foreach (var other in installed)
+                    {
+                        if (ReferenceEquals(other, existing))
+                            continue;
+                        foreach (var rel in other.Files)
+                            protectedFiles.Add(NormalizeRelPath(rel));
+                    }
+
+                    foreach (var oldRel in existing.Files)
+                    {
+                        if (protectedFiles.Contains(NormalizeRelPath(oldRel)))
+                            continue;
+                        try
+                        {
+                            string oldPath = Path.Combine(gameInstallDir, oldRel);
+                            if (File.Exists(oldPath))
+                                File.Delete(oldPath);
+                        }
+                        catch { }
+                    }
+
                     installed.Remove(existing);
+                }
 
                 installed.Add(new InstalledModEntry
                 {
-                    FullName = pkg.FullName,
-                    Name = pkg.Name,
+                    FullName = step.Package.FullName,
+                    Name = step.Package.Name,
                     Version = versionNumber,
                     IsEnabled = true,
                     Files = trackedFiles
                 });
+                SaveInstalledMods(gameInstallDir, installed);
                 installedCount++;
+
+                progressCallback?.Invoke(new ThunderstoreInstallProgress
+                {
+                    Stage = ThunderstoreInstallStage.Applying,
+                    PackageName = step.Package.Name,
+                    Version = versionNumber,
+                    IsDependency = step.IsDependency,
+                    StepIndex = stepIndex,
+                    TotalSteps = totalSteps,
+                    DependencyIndex = step.IsDependency ? depIndex : 0,
+                    TotalDependencies = depTotal,
+                    StatusText = $"Finalizing {step.Package.Name} v{versionNumber}...",
+                    DetailText = totalSteps > 1 ? $"Step {stepIndex}/{totalSteps} complete" : "Saved mod manifest"
+                });
             }
 
-            SaveInstalledMods(gameInstallDir, installed);
             return installedCount;
+        }
+
+        internal static string FormatByteSize(long bytes)
+        {
+            if (bytes >= 1024 * 1024)
+                return $"{bytes / (1024.0 * 1024.0):F1} MB";
+            if (bytes >= 1024)
+                return $"{bytes / 1024.0:F0} KB";
+            return $"{Math.Max(0, bytes)} B";
+        }
+
+        internal static string FormatTransferSpeed(double bytesPerSecond)
+        {
+            if (bytesPerSecond <= 0)
+                return string.Empty;
+            return $"{FormatByteSize((long)bytesPerSecond)}/s";
+        }
+
+        private static ThunderstoreVersion? SelectBestVersion(ThunderstorePackage package, string? minVersion)
+        {
+            ThunderstoreVersion? best = null;
+            foreach (var v in package.Versions)
+            {
+                if (string.IsNullOrWhiteSpace(v.DownloadUrl) || !MeetsMinimumVersion(v.VersionNumber, minVersion))
+                    continue;
+
+                if (best == null || (TryCompareVersions(v.VersionNumber, best.VersionNumber) is int cmp && cmp > 0))
+                    best = v;
+            }
+            return best;
+        }
+
+        private static bool TryParseVersion(string? raw, out int[] core, out string prerelease)
+        {
+            core = Array.Empty<int>();
+            prerelease = string.Empty;
+            if (string.IsNullOrWhiteSpace(raw))
+                return false;
+
+            string v = raw.Trim();
+            if (v.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+                v = v[1..].Trim();
+
+            int plusIdx = v.IndexOf('+');
+            if (plusIdx >= 0)
+                v = v[..plusIdx];
+
+            int dashIdx = v.IndexOf('-');
+            if (dashIdx >= 0)
+            {
+                prerelease = v[(dashIdx + 1)..].Trim();
+                v = v[..dashIdx];
+            }
+
+            var segments = v.Split('.');
+            if (segments.Length == 0)
+                return false;
+
+            var parsed = new int[segments.Length];
+            for (int i = 0; i < segments.Length; i++)
+            {
+                if (!int.TryParse(segments[i], out parsed[i]))
+                    return false;
+            }
+
+            core = parsed;
+            return true;
+        }
+
+        private static string NormalizePackageName(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+            return new string(value.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        }
+
+        private static string ExtractNameFromFullName(string fullName)
+        {
+            int dashIdx = fullName.IndexOf('-');
+            return dashIdx >= 0 && dashIdx + 1 < fullName.Length ? fullName[(dashIdx + 1)..] : fullName;
         }
 
         public static void SetModEnabled(string gameInstallDir, string fullName, bool enable)
@@ -660,59 +1259,121 @@ namespace SteamPluginManager.Services.API
             string packageFullName,
             string downloadUrl,
             string gameInstallDir,
-            CancellationToken cancellationToken)
+            long? expectedFileSize = null,
+            Action<long, long?, double>? onDownloadProgress = null,
+            Action<int, int>? onExtractProgress = null,
+            CancellationToken cancellationToken = default)
         {
             string tempZip = Path.Combine(Path.GetTempPath(), $"hz_mod_{Guid.NewGuid():N}.zip");
-            var extractedRelPaths = new List<string>();
 
             try
             {
-                using (var response = await Http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+                using (var response = await Http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                 {
                     response.EnsureSuccessStatusCode();
-                    await using var netStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                    long? totalBytes = response.Content.Headers.ContentLength is > 0
+                        ? response.Content.Headers.ContentLength
+                        : (expectedFileSize is > 0 ? expectedFileSize : null);
+
+                    onDownloadProgress?.Invoke(0, totalBytes, 0);
+
+                    await using var netStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                     await using var fs = File.Create(tempZip);
-                    await netStream.CopyToAsync(fs, cancellationToken);
+
+                    byte[] buffer = new byte[81920];
+                    long totalRead = 0;
+                    var sw = Stopwatch.StartNew();
+                    long lastReportMs = 0;
+
+                    while (true)
+                    {
+                        int read = await netStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+                        if (read <= 0)
+                            break;
+
+                        await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        totalRead += read;
+
+                        long elapsedMs = sw.ElapsedMilliseconds;
+                        if (elapsedMs - lastReportMs >= 100)
+                        {
+                            double speed = elapsedMs > 0 ? totalRead * 1000.0 / elapsedMs : 0;
+                            onDownloadProgress?.Invoke(totalRead, totalBytes, speed);
+                            lastReportMs = elapsedMs;
+                        }
+                    }
+
+                    double finalElapsedSec = sw.Elapsed.TotalSeconds;
+                    double finalSpeed = finalElapsedSec > 0 ? totalRead / finalElapsedSec : 0;
+                    onDownloadProgress?.Invoke(totalRead, totalBytes ?? totalRead, finalSpeed);
                 }
 
-                using var archive = ZipFile.OpenRead(tempZip);
-                bool isPackRoot = archive.Entries.Any(e =>
-                    e.FullName.StartsWith("BepInExPack/", StringComparison.OrdinalIgnoreCase) ||
-                    e.FullName.StartsWith("BepInEx/", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(e.Name, "winhttp.dll", StringComparison.OrdinalIgnoreCase));
-
-                string rootFull = Path.GetFullPath(gameInstallDir);
-
-                foreach (var entry in archive.Entries)
-                {
-                    if (string.IsNullOrEmpty(entry.Name))
-                        continue;
-
-                    string entryPath = entry.FullName.Replace('\\', '/').TrimStart('/');
-                    if (!entryPath.Contains('/') && MetadataOnlyFiles.Contains(entry.Name))
-                        continue;
-
-                    string relativeTarget = MapArchiveEntryTarget(entryPath, packageFullName, isPackRoot);
-                    if (string.IsNullOrWhiteSpace(relativeTarget))
-                        continue;
-
-                    string destPath = Path.GetFullPath(Path.Combine(rootFull, relativeTarget));
-                    if (!destPath.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    string? destDir = Path.GetDirectoryName(destPath);
-                    if (!string.IsNullOrWhiteSpace(destDir))
-                        Directory.CreateDirectory(destDir);
-
-                    entry.ExtractToFile(destPath, overwrite: true);
-                    extractedRelPaths.Add(Path.GetRelativePath(rootFull, destPath));
-                }
+                return ExtractArchiveToGameDir(tempZip, packageFullName, gameInstallDir, onExtractProgress, cancellationToken);
             }
             finally
             {
                 try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
             }
+        }
 
+        internal static List<string> ExtractArchiveToGameDir(
+            string zipPath,
+            string packageFullName,
+            string gameInstallDir,
+            Action<int, int>? onExtractProgress = null,
+            CancellationToken cancellationToken = default)
+        {
+            var extractedRelPaths = new List<string>();
+            using var archive = ZipFile.OpenRead(zipPath);
+            bool isPackRoot = archive.Entries.Any(e =>
+                e.FullName.StartsWith("BepInExPack/", StringComparison.OrdinalIgnoreCase) ||
+                e.FullName.StartsWith("BepInEx/", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(e.Name, "winhttp.dll", StringComparison.OrdinalIgnoreCase));
+
+            string rootFull = Path.GetFullPath(gameInstallDir);
+            int totalFiles = archive.Entries.Count(e => !string.IsNullOrEmpty(e.Name));
+            int processed = 0;
+            var sw = Stopwatch.StartNew();
+            long lastReportMs = 0;
+
+            onExtractProgress?.Invoke(0, totalFiles);
+
+            foreach (var entry in archive.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (string.IsNullOrEmpty(entry.Name))
+                    continue;
+
+                processed++;
+                string entryPath = entry.FullName.Replace('\\', '/').TrimStart('/');
+                if (!entryPath.Contains('/') && MetadataOnlyFiles.Contains(entry.Name))
+                    continue;
+
+                string relativeTarget = MapArchiveEntryTarget(entryPath, packageFullName, isPackRoot);
+                if (string.IsNullOrWhiteSpace(relativeTarget))
+                    continue;
+
+                string destPath = Path.GetFullPath(Path.Combine(rootFull, relativeTarget));
+                if (!destPath.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string? destDir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrWhiteSpace(destDir))
+                    Directory.CreateDirectory(destDir);
+
+                entry.ExtractToFile(destPath, overwrite: true);
+                extractedRelPaths.Add(Path.GetRelativePath(rootFull, destPath));
+
+                long elapsedMs = sw.ElapsedMilliseconds;
+                if (elapsedMs - lastReportMs >= 50)
+                {
+                    onExtractProgress?.Invoke(processed, totalFiles);
+                    lastReportMs = elapsedMs;
+                }
+            }
+
+            onExtractProgress?.Invoke(processed, totalFiles);
             return extractedRelPaths;
         }
 
@@ -766,10 +1427,6 @@ namespace SteamPluginManager.Services.API
             }
         }
 
-        private static string ExtractDependencyFullName(string dependencyString)
-        {
-            var parts = dependencyString.Split('-', StringSplitOptions.RemoveEmptyEntries);
-            return parts.Length >= 2 ? $"{parts[0]}-{parts[1]}" : dependencyString.Trim();
-        }
+
     }
 }

@@ -83,6 +83,11 @@ namespace SteamPluginManager.Views
         public string Description { get; set; } = "";
 
         public string Genre { get; set; } = "";
+        public string CardSubtitleDisplay => !string.IsNullOrWhiteSpace(Genre)
+            ? Genre
+            : (AppId.HasValue && AppId.Value > 0
+                ? $"AppID {AppId.Value}"
+                : (!string.IsNullOrWhiteSpace(FileSize) ? FileSize : "Online Fix"));
 
         public DateTime? CreatedAt { get; set; }
 
@@ -550,7 +555,7 @@ namespace SteamPluginManager.Views
 
         private static void ApplyThumbnailClip(Border border, double width, double height)
         {
-            border.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(0, 0, width, height), 11, 11);
+            border.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(0, 0, width, height), 10, 10);
         }
 
 
@@ -1033,6 +1038,7 @@ namespace SteamPluginManager.Views
 
         {
 
+            StartInlineListLoading();
             try
 
             {
@@ -1073,7 +1079,7 @@ namespace SteamPluginManager.Views
 
                 var debugInfo = FindName("DebugInfo") as TextBlock;
 
-                if (loadingOverlay != null) loadingOverlay.Visibility = Visibility.Visible;
+                if (loadingOverlay != null) loadingOverlay.Visibility = Visibility.Collapsed;
 
                 if (loadingStatusText != null) loadingStatusText.Text = "Fetching data from database...";
 
@@ -1201,6 +1207,29 @@ namespace SteamPluginManager.Views
 
             }
 
+            finally
+            {
+                StopInlineListLoading();
+            }
+
+        }
+
+        private void StartInlineListLoading()
+        {
+            if (InlineListLoadingPanel == null) return;
+            InlineListLoadingPanel.Visibility = Visibility.Visible;
+            var spin = new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+            {
+                RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever
+            };
+            InlineSpinnerRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, spin);
+        }
+
+        private void StopInlineListLoading()
+        {
+            InlineSpinnerRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, null);
+            if (InlineListLoadingPanel != null)
+                InlineListLoadingPanel.Visibility = Visibility.Collapsed;
         }
 
 
@@ -1257,7 +1286,7 @@ namespace SteamPluginManager.Views
 
 
 
-        private void OnlineFixView_Loaded(object sender, RoutedEventArgs e)
+        private async void OnlineFixView_Loaded(object sender, RoutedEventArgs e)
 
         {
 
@@ -1271,11 +1300,8 @@ namespace SteamPluginManager.Views
 
                 {
 
-                    loadingOverlay.Visibility = Visibility.Visible;
-
-                    StartContinuousLoadingAnimation();
-
-                    UpdateLoadingStatus("Loading files...");
+                    StopContinuousLoadingAnimation();
+                    loadingOverlay.Visibility = Visibility.Collapsed;
 
                 }
 
@@ -1285,6 +1311,7 @@ namespace SteamPluginManager.Views
 
                 {
 
+                    searchBox.TextChanged -= SearchBox_TextChanged;
                     searchBox.TextChanged += SearchBox_TextChanged;
 
                     searchBox.Foreground = Application.Current.FindResource("ForegroundBrush") as System.Windows.Media.Brush;
@@ -1331,7 +1358,7 @@ namespace SteamPluginManager.Views
 
                 _forceRefreshOnNextLoad = false;
 
-                _ = LoadFilesFromSource(forceRefresh);
+                await LoadFilesFromSource(forceRefresh);
 
             }
 
@@ -1587,31 +1614,26 @@ namespace SteamPluginManager.Views
 
 
 
-                double availableWidth = CardsScrollViewer.ViewportWidth > 0
-
-                    ? CardsScrollViewer.ViewportWidth
-
-                    : CardsScrollViewer.ActualWidth;
-
-                if (availableWidth <= 0)
-
+                double marginInset = (FileCards?.Margin.Left ?? 0) + (FileCards?.Margin.Right ?? 0);
+                double paddingInset = CardsScrollViewer.Padding.Left + CardsScrollViewer.Padding.Right;
+                double panelWidth = CardsScrollViewer.ViewportWidth > 0
+                    ? CardsScrollViewer.ViewportWidth - marginInset
+                    : CardsScrollViewer.ActualWidth - paddingInset - marginInset - 12;
+                if (panelWidth <= 0)
                     return;
-
-
 
                 const double cardMarginRight = 14;
                 const double targetCardWidth = 165;
-                const double rightClearance = 36; // Accounts for scrollbar, padding, and drop shadow projection
+                const double minSlotWidth = targetCardWidth + cardMarginRight;
 
-                double usableWidth = Math.Max(targetCardWidth + cardMarginRight, availableWidth - rightClearance);
-                int columns = Math.Max(1, (int)(usableWidth / (targetCardWidth + cardMarginRight)));
-                double computedWidth = Math.Floor(Math.Max(usableWidth, availableWidth) / columns);
+                int columns = Math.Max(1, (int)(panelWidth / minSlotWidth));
+                double computedWidth = Math.Max(1, Math.Floor((panelWidth - columns) / columns));
                 int pageSize = columns * ROWS_PER_PAGE;
                 bool pageSizeChanged = pageSize != _pageSize;
                 _pageSize = pageSize;
 
                 CardPanel.ItemWidth = computedWidth;
-                CardPanel.ItemHeight = 269; // 255 portrait card height + 14 bottom margin
+                CardPanel.ItemHeight = 300; // 284 Epic/Stardust portrait card height + 16 bottom margin
 
                 if (pageSizeChanged)
                 {

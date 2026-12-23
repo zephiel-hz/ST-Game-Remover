@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using SteamPluginManager.Helpers;
 using SteamPluginManager.Models;
 using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Steam;
@@ -32,6 +33,7 @@ namespace SteamPluginManager.Views
 
         private Process? _runningProcess;
         private bool _isGameRunning = false;
+        private bool _isPlayStopTransitioning = false;
         private DispatcherTimer? _gameRunningMonitorTimer;
         private HashSet<string>? _cachedGameExeNames;
 
@@ -76,8 +78,18 @@ namespace SteamPluginManager.Views
                 PopulateBasicInfo();
             }
 
+            var playnite = SteamHelper.GetPlayniteInstallStatus(_game.AppId, _game.ParentAppId);
+            if (progress.State == SteamAppState.NotInstalled && playnite.State != SteamAppState.NotInstalled)
+            {
+                progress.State = playnite.State;
+                if (string.IsNullOrWhiteSpace(progress.InstallPath))
+                    progress.InstallPath = playnite.InstallPath;
+            }
+
             bool hasInstallFolder = !string.IsNullOrWhiteSpace(progress.InstallPath) && Directory.Exists(progress.InstallPath);
             bool isManifestInstalled = (progress.StateFlags & 4) != 0;
+            _game.InstallState = progress.State;
+            _game.IsRunning = playnite.IsRunning;
 
             if (progress.State == SteamAppState.Installed || (hasInstallFolder && isManifestInstalled))
             {
@@ -499,8 +511,7 @@ namespace SteamPluginManager.Views
                     }
                 }
 
-                string expectedHighResHero = Path.Combine(thumbnailCacheFolder, $"{_game.AppId}_hero_detail.jpg");
-                if (string.Equals(cachedHero, expectedHighResHero, StringComparison.OrdinalIgnoreCase))
+                if (SharedHttpClient.IsHighResHeroCachePath(cachedHero))
                 {
                     Logger.Log($"[GameLibraryDetailView] Using cached hero artwork for '{_game.Name}' ({_game.AppId})");
                     return;
@@ -701,22 +712,25 @@ namespace SteamPluginManager.Views
             try
             {
                 // 1. INSTANT LOCAL CACHE DISPLAY (0ms)
-                var cachedDlc = CacheManager.GetCachedDlcItems(_game.AppId);
-                if ((cachedDlc == null || cachedDlc.Count == 0) && _game.ParentAppId.HasValue)
+                var rawCachedDlc = CacheManager.GetCachedDlcItems(_game.AppId);
+                if ((rawCachedDlc == null || rawCachedDlc.Count == 0) && _game.ParentAppId.HasValue)
                 {
-                    cachedDlc = CacheManager.GetCachedDlcItems(_game.ParentAppId.Value);
+                    rawCachedDlc = CacheManager.GetCachedDlcItems(_game.ParentAppId.Value);
                 }
+                var cachedDlc = rawCachedDlc != null
+                    ? SupabaseDlcService.FilterValidDlcItems(rawCachedDlc, _game.AppId, _game.Name)
+                    : null;
 
                 if (cachedDlc != null && cachedDlc.Count > 0)
                 {
                     ApplyDlcListUI(cachedDlc);
                 }
 
-                // 2. BACKGROUND FRESH FETCH FROM SUPABASE
-                var dlcItems = await SupabaseDlcService.GetDlcItemsAsync(_game.AppId);
+                // 2. BACKGROUND FRESH FETCH FROM SUPABASE (with lazy .lua storage fallback)
+                var dlcItems = await SupabaseDlcService.GetOrFetchDlcItemsAsync(_game.AppId, baseGameName: _game.Name);
                 if ((dlcItems == null || dlcItems.Count == 0) && _game.ParentAppId.HasValue)
                 {
-                    dlcItems = await SupabaseDlcService.GetDlcItemsAsync(_game.ParentAppId.Value);
+                    dlcItems = await SupabaseDlcService.GetOrFetchDlcItemsAsync(_game.ParentAppId.Value, baseGameName: _game.Name);
                 }
 
                 if (dlcItems != null && dlcItems.Count > 0)
@@ -785,6 +799,9 @@ namespace SteamPluginManager.Views
 
         private void CheckAndUpdateRunningState()
         {
+            if (_isPlayStopTransitioning)
+                return;
+
             if (!_game.IsInstalled)
             {
                 if (_isGameRunning) SetRunningVisualState(false);
@@ -877,53 +894,79 @@ namespace SteamPluginManager.Views
 
         private async void PlayButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_isGameRunning)
+            if (_isPlayStopTransitioning)
+                return;
+
+            _isPlayStopTransitioning = true;
+            PlayButton.IsEnabled = false;
+            BigPictureMotion.SetSpinning(PlayButtonSpinner, PlayButtonSpinnerRotate, true, PlayButtonIcon);
+            StopGameRunningMonitor();
+
+            try
             {
-                // Stop the game
-                PlayButton.IsEnabled = false;
-                PlayButtonText.Text = "Stopping...";
-
-                // Immediately stop background monitoring timer to prevent UI thread contention while killing processes
-                StopGameRunningMonitor();
-
-                await Task.Run(() =>
+                if (_isGameRunning)
                 {
-                    GameProcessService.StopGame(
+                    PlayButtonText.Text = "Stopping...";
+                    await Task.Run(() =>
+                    {
+                        GameProcessService.StopGame(
+                            _game.AppId,
+                            _game.ParentAppId,
+                            _game.InstallationPath,
+                            _runningProcess,
+                            _cachedGameExeNames
+                        );
+                        _runningProcess = null;
+                    });
+
+                    PlayButtonText.Text = "Waiting for exit...";
+                    await GameProcessService.WaitForRunningStateAsync(
                         _game.AppId,
                         _game.ParentAppId,
                         _game.InstallationPath,
-                        _runningProcess,
-                        _cachedGameExeNames
-                    );
-                    _runningProcess = null;
-                });
-
-                if (this.IsLoaded)
+                        expectedRunning: false,
+                        TimeSpan.FromSeconds(12),
+                        _cachedGameExeNames);
+                }
+                else
                 {
-                    SetRunningVisualState(false);
-                    StartGameRunningMonitor();
+                    PlayButtonText.Text = "Checking game folder...";
+                    var progress = new Progress<string>(status =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(status))
+                            PlayButtonText.Text = status;
+                    });
+
+                    var (success, msg) = await Task.Run(() =>
+                        GameProcessService.LaunchGame(_game.AppId, _game.ParentAppId, _game.InstallationPath, progress));
+
+                    if (!success)
+                    {
+                        ModernMessageBox.Show($"Failed to launch game: {msg}", "Launch Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+
+                    _runningProcess = null;
+                    PlayButtonText.Text = "Waiting for game...";
+                    await GameProcessService.WaitForRunningStateAsync(
+                        _game.AppId,
+                        _game.ParentAppId,
+                        _game.InstallationPath,
+                        expectedRunning: true,
+                        TimeSpan.FromSeconds(25),
+                        _cachedGameExeNames);
                 }
             }
-            else
+            finally
             {
-                // Launch the game
-                PlayButton.IsEnabled = false;
-                PlayButtonText.Text = "Launching...";
-
-                var (success, msg) = await Task.Run(() =>
-                    GameProcessService.LaunchGame(_game.AppId));
-
-                if (!success)
+                _isPlayStopTransitioning = false;
+                BigPictureMotion.SetSpinning(PlayButtonSpinner, PlayButtonSpinnerRotate, false, PlayButtonIcon);
+                if (this.IsLoaded)
                 {
-                    SetRunningVisualState(false);
-                    ModernMessageBox.Show($"Failed to launch game: {msg}", "Launch Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
+                    CheckAndUpdateRunningState();
+                    PlayButton.IsEnabled = true;
+                    StartGameRunningMonitor();
                 }
-
-                _runningProcess = null;
-
-                await Task.Delay(600);
-                CheckAndUpdateRunningState();
             }
         }
 
@@ -1094,6 +1137,7 @@ namespace SteamPluginManager.Views
 
                         // Clean tracking records
                         OnlineFixTrackerService.DeleteInstallRecord(appId);
+                        OnlineFixTrackerService.DeleteBypassRecord(appId);
 
                         Logger.Log($"[GameLibraryDetailView] Game {appId} uninstalled and folder cleaned.");
                     }
@@ -1114,7 +1158,7 @@ namespace SteamPluginManager.Views
         private void RemoveFromLibrary_Click(object sender, RoutedEventArgs e)
         {
             var result = ModernMessageBox.Show(
-                $"Are you sure you want to remove the unlocker Lua script for '{_game.Name}' from your library?\n\nFile: {_game.FilePath}",
+                $"Remove '{_game.Name}' from your Steam library?",
                 "Remove from Library",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
@@ -1137,7 +1181,7 @@ namespace SteamPluginManager.Views
                         }
                     }
 
-                    ModernMessageBox.Show($"Removed {_game.Name} unlocker script.", "Removed", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ModernMessageBox.Show($"Removed '{_game.Name}' from your library.", "Removed from Library", MessageBoxButton.OK, MessageBoxImage.Information);
 
                     WindowNavigator.RefreshGameLibraryView();
                     WindowNavigator.NavigateToGameLibrary();

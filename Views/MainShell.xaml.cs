@@ -53,6 +53,12 @@ namespace SteamPluginManager.Views
         // Theme switching cycle reuses ThemePreferences.AvailableThemes
         private int _currentThemeIndex = Math.Max(0, Array.IndexOf(ThemePreferences.AvailableThemes, ThemePreferences.GetSavedThemePreference() ?? "Dark"));
         private BroadcastAnnouncement? _activeMainShellBroadcast;
+        private BigPictureWindow? _bigPictureWindow;
+        private bool _isBigPictureActive;
+        private bool _isRuntimeInitialized;
+        private bool _isRecompMode;
+        private bool _hasCompletedStartupFlow;
+        private bool _isExitingFromTray;
         private static readonly Regex MainShellBroadcastUrlRegex = new(
             @"(https?://[^\s]+|www\.[^\s]+)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -63,9 +69,17 @@ namespace SteamPluginManager.Views
             VersionBadgeText.Text = AppInfo.FormattedVersion;
             ApplyThemeIcon();
             App.ThemeChanged += ThemeChanged_Handler;
+            if (GlobalSidebar != null)
+                GlobalSidebar.WorkspaceModeRequested += GlobalSidebar_WorkspaceModeRequested;
             _startupLicenseVerified = startupLicenseVerified;
             Closing += MainShell_Closing;
             Closed += MainShell_Closed;
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            Services.Diagnostics.RenderStabilityHelper.ApplyDesktopWindowRenderMode(this);
         }
 
         private bool _isClosingHandled = false;
@@ -102,6 +116,8 @@ namespace SteamPluginManager.Views
 
             e.Cancel = true;
             _isClosingHandled = true;
+            if (!_isExplicitExit)
+                BigPicturePreferences.SaveLastModeBigPicture(_isBigPictureActive || _bigPictureWindow != null);
 
             try
             {
@@ -129,6 +145,16 @@ namespace SteamPluginManager.Views
         {
             try
             {
+                if (_bigPictureWindow != null)
+                {
+                    if (_bigPictureWindow.WindowState == WindowState.Minimized)
+                        _bigPictureWindow.WindowState = WindowState.Maximized;
+                    _bigPictureWindow.Show();
+                    _bigPictureWindow.Activate();
+                    _bigPictureWindow.Focus();
+                    return;
+                }
+
                 if (Visibility != Visibility.Visible)
                 {
                     Show();
@@ -167,17 +193,33 @@ namespace SteamPluginManager.Views
 
         public void ExitApplication()
         {
+            bool wasBigPicture = _isBigPictureActive || _bigPictureWindow != null;
+            BigPicturePreferences.SaveLastModeBigPicture(wasBigPicture);
             _isExplicitExit = true;
+            if (_bigPictureWindow != null)
+            {
+                _isExitingFromTray = true;
+                _bigPictureWindow.Close();
+            }
             _systemTrayService?.RemoveTrayIcon();
+            if (!IsLoaded)
+            {
+                CleanupRuntimeResources();
+                Close();
+                try { Application.Current?.Shutdown(); } catch { }
+                return;
+            }
             Close();
         }
 
-        private void MainShell_Closed(object? sender, EventArgs e)
+        private void CleanupRuntimeResources()
         {
             try
             {
                 _systemTrayService?.Dispose();
                 _systemTrayService = null;
+                App.ThemeChanged -= ThemeChanged_Handler;
+                ProfilePictureCacheService.OnAvatarUpdated -= HandleAvatarUpdated;
                 CommunityChatRealtimeClient.OnMessageReceived -= HandleChatNotification;
                 CommunityChatRealtimeClient.OnMessageReceived -= HandleMainShellBroadcastReceived;
                 CommunityChatRealtimeClient.OnMessageDeleted -= HandleMainShellBroadcastDeleted;
@@ -188,8 +230,15 @@ namespace SteamPluginManager.Views
                 _unlockerWatcher?.Dispose();
                 _configLuaWatcher?.Dispose();
                 _depotcacheWatcher?.Dispose();
+                Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplayOrSessionChanged;
+                Microsoft.Win32.SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
             }
             catch { }
+        }
+
+        private void MainShell_Closed(object? sender, EventArgs e)
+        {
+            CleanupRuntimeResources();
 
             if (_isExplicitExit || !SystemTrayPreferences.IsCloseToTrayEnabled())
             {
@@ -218,11 +267,19 @@ namespace SteamPluginManager.Views
             catch { }
         }
 
-        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        private void EnsureRuntimeInitialized()
         {
+            if (_isRuntimeInitialized)
+                return;
+            _isRuntimeInitialized = true;
+
             _originalMainBorderEffect = MainShellBorder?.Effect;
             WindowNavigator.RegisterMainShell(this);
             this.StateChanged += (s, args) => UpdateMaximizeButton();
+            if (GlobalSidebar != null)
+                GlobalSidebar.SidebarWidthChanged += (_, _) => TriggerViewLayoutRecalculation(ContentArea?.Content);
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += SystemEvents_DisplayOrSessionChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch += SystemEvents_SessionSwitch;
 
             // Hidden MainWindow for legacy DataContext
             if (this.DataContext == null)
@@ -284,13 +341,43 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[MainShell] Failed to initialize SystemTrayService: {ex.Message}");
             }
+        }
 
-            await CheckStartupActivationAsync();
+        public void StartDirectlyInBigPicture()
+        {
+            EnsureRuntimeInitialized();
+            _hasCompletedStartupFlow = true;
+            UpdateHeaderProfileVisibility(true);
+            bool savedRecompMode = RecompService.GetSavedRecompMode();
+            ApplyAppMode(savedRecompMode, navigate: false);
+            _ = CheckForUpdatesOnStartupAsync();
+            OpenBigPictureMode();
+        }
+
+        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            EnsureRuntimeInitialized();
+
+            if (!_hasCompletedStartupFlow)
+            {
+                _hasCompletedStartupFlow = true;
+                await CheckStartupActivationAsync();
+            }
         }
 
         private void Window_Deactivated(object sender, EventArgs e)
         {
             GlobalChatWidget?.CloseEmojiPicker();
+        }
+
+        private void SystemEvents_DisplayOrSessionChanged(object? sender, EventArgs e)
+        {
+            try { Dispatcher.BeginInvoke(new Action(() => InvalidateVisual())); } catch { }
+        }
+
+        private void SystemEvents_SessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+        {
+            try { Dispatcher.BeginInvoke(new Action(() => InvalidateVisual())); } catch { }
         }
 
         public void UpdateHeaderProfileVisibility(bool isVisible)
@@ -310,6 +397,11 @@ namespace SteamPluginManager.Views
                 if (CommunityChatPod != null)
                 {
                     CommunityChatPod.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                if (BigPicturePod != null)
+                {
+                    BigPicturePod.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
                 }
 
                 if (GlobalChatWidget != null)
@@ -335,6 +427,8 @@ namespace SteamPluginManager.Views
 
         private void HandleMainShellBroadcastReceived(ChatMessage message)
         {
+            if (_isBigPictureActive)
+                return;
             if (!string.Equals(message.DeviceId, "SYSTEM_BROADCAST", StringComparison.OrdinalIgnoreCase))
                 return;
 
@@ -352,6 +446,8 @@ namespace SteamPluginManager.Views
                 MainShellBroadcastCard.Visibility = Visibility.Collapsed;
             }));
         }
+
+        public Task RefreshPinnedAnnouncementAsync() => RefreshMainShellBroadcastAsync();
 
         private async Task RefreshMainShellBroadcastAsync()
         {
@@ -483,6 +579,8 @@ namespace SteamPluginManager.Views
                 bool isVerified = _startupLicenseVerified ?? await DashboardView.CheckDeviceTokenAsync();
                 if (!isVerified)
                 {
+                    this.Opacity = 1.0;
+                    this.ShowInTaskbar = true;
                     UpdateHeaderProfileVisibility(false);
                     WindowNavigator.NextViewAfterVerify = "Dashboard";
                     WindowNavigator.NavigateToVerifyToken();
@@ -492,18 +590,31 @@ namespace SteamPluginManager.Views
 
                 UpdateHeaderProfileVisibility(true);
                 bool savedRecompMode = RecompService.GetSavedRecompMode();
+
+                if (BigPicturePreferences.IsLastModeBigPicture())
+                {
+                    ApplyAppMode(savedRecompMode, navigate: false);
+                    _ = CheckForUpdatesOnStartupAsync();
+                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(OpenBigPictureMode));
+                    return;
+                }
+
+                this.Opacity = 1.0;
+                this.ShowInTaskbar = true;
                 ApplyAppMode(savedRecompMode, navigate: true);
 
                 _ = CheckForUpdatesOnStartupAsync();
 
                 if (this.DataContext is MainWindow mw)
                 {
-                    Task.Delay(500).ContinueWith(_ => Dispatcher.Invoke(() => mw.ShowWelcomeScreenIfNeeded()));
+                    Dispatcher.BeginInvoke(new Action(() => mw.ShowWelcomeScreenIfNeeded()));
                 }
             }
             catch (Exception ex)
             {
                 try { Logger.Log($"[MainShell] Failed startup activation check: {ex.Message}"); } catch { }
+                this.Opacity = 1.0;
+                this.ShowInTaskbar = true;
                 UpdateHeaderProfileVisibility(false);
                 NavigateToDashboard();
                 _ = CheckForUpdatesOnStartupAsync();
@@ -514,12 +625,11 @@ namespace SteamPluginManager.Views
 
         private bool _isSyncingAppMode;
 
-        private void AppModeRadio_Checked(object sender, RoutedEventArgs e)
+        private void GlobalSidebar_WorkspaceModeRequested(object? sender, bool isRecomp)
         {
             if (_isSyncingAppMode || !IsInitialized || ContentArea == null)
                 return;
 
-            bool isRecomp = RecompModeRadioButton?.IsChecked == true;
             if (isRecomp && !EnsureRecompDisclaimerAccepted())
                 return;
 
@@ -573,17 +683,16 @@ namespace SteamPluginManager.Views
             _isSyncingAppMode = true;
             try
             {
-                if (LuaModeRadioButton != null)
-                    LuaModeRadioButton.IsChecked = !isRecomp;
-                if (RecompModeRadioButton != null)
-                    RecompModeRadioButton.IsChecked = isRecomp;
+                _isRecompMode = isRecomp;
+                if (WorkspaceBrandText != null)
+                    WorkspaceBrandText.Text = isRecomp ? "HZ Recomp" : "HZ Lua Manager";
+                GlobalSidebar?.SetAppMode(isRecomp);
             }
             finally
             {
                 _isSyncingAppMode = false;
             }
 
-            GlobalSidebar?.SetAppMode(isRecomp);
             if (!navigate)
                 return;
 
@@ -633,6 +742,17 @@ namespace SteamPluginManager.Views
                 _ => "recomp_home"
             };
             try { GlobalSidebar?.SetActiveMenu(activeKey); } catch { }
+        }
+
+        public void NavigateToRecompAppDetail(RecompApp app)
+        {
+            if (app == null) return;
+            ApplyAppMode(true, navigate: false);
+            NavigateToRecompSection("discover");
+            if (_viewCache.TryGetValue("Recomp", out var view) && view is RecompView rv)
+            {
+                Dispatcher.BeginInvoke(new Action(() => _ = rv.OpenDetailAsync(app)), DispatcherPriority.Loaded);
+            }
         }
 
         public void UpdateRecompDownloadsBadge(int count)
@@ -720,10 +840,13 @@ namespace SteamPluginManager.Views
             try { GlobalSidebar?.SetActiveMenu("Dev"); } catch { }
         }
 
+        public string? CurrentDisplayName => HeaderProfilePill?.Visibility == Visibility.Visible ? HeaderProfileName?.Text : null;
+        public int? CurrentUserId => _currentUserId;
+
         public void NavigateToSaweria()
         {
             TitleText.Text = "Saweria";
-            TransitionToView(new SaweriaView());
+            TransitionToView(new SaweriaView(CurrentDisplayName, _currentUserId));
             try { GlobalSidebar?.SetActiveMenu("Saweria"); } catch { }
         }
 
@@ -1087,9 +1210,12 @@ namespace SteamPluginManager.Views
                 InspectorDrawer.Width = _isInspectorMaximized ? double.NaN : 420;
                 InspectorDrawer.HorizontalAlignment = _isInspectorMaximized ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
             }
+            if (InspectorMaximizeIcon != null && TryFindResource(_isInspectorMaximized ? "IconGeometry.WindowRestore" : "IconGeometry.WindowMaximize") is Geometry iconGeom)
+            {
+                InspectorMaximizeIcon.Content = iconGeom;
+            }
             if (InspectorMaximizeBtn != null)
             {
-                InspectorMaximizeBtn.Content = _isInspectorMaximized ? "❐" : "⛶";
                 InspectorMaximizeBtn.ToolTip = _isInspectorMaximized ? "Restore Split View" : "Maximize to Full View";
             }
         }
@@ -1148,7 +1274,7 @@ namespace SteamPluginManager.Views
             try
             {
                 bool isRunning = await Task.Run(() => SteamHelper.IsSteamRunning());
-                Dispatcher.Invoke(() =>
+                Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (SteamStatusDot != null)
                     {
@@ -1162,7 +1288,7 @@ namespace SteamPluginManager.Views
                     {
                         SteamStatusPod.ToolTip = isRunning ? "Steam is running (Click to Restart)" : "Steam is not running (Click to Launch)";
                     }
-                });
+                }));
             }
             catch { }
         }
@@ -1420,7 +1546,8 @@ namespace SteamPluginManager.Views
         public void SetHeaderProfile(string displayName, System.Windows.Media.ImageSource? avatarImage = null, bool clearAvatar = false)
         {
             if (string.IsNullOrWhiteSpace(displayName)) return;
-            Dispatcher.Invoke(() =>
+
+            void ApplyProfileUI()
             {
                 if (HeaderProfileName != null) HeaderProfileName.Text = displayName;
                 if (HeaderAvatarText != null && displayName.Length > 0) HeaderAvatarText.Text = displayName[0].ToString().ToUpperInvariant();
@@ -1453,12 +1580,25 @@ namespace SteamPluginManager.Views
                         }
                     }
                 }
-            });
+
+                _bigPictureWindow?.UpdateProfileBadge(displayName, avatarImage, clearAvatar);
+                if (ContentArea?.Content is SaweriaView saweriaView)
+                    saweriaView.UpdateDonorProfile(displayName, _currentUserId);
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                ApplyProfileUI();
+            }
+            else
+            {
+                Dispatcher.BeginInvoke(new Action(ApplyProfileUI));
+            }
         }
 
         private void HandleAvatarUpdated(int userId, System.Windows.Media.ImageSource? newAvatar)
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
             {
                 try
                 {
@@ -1481,18 +1621,18 @@ namespace SteamPluginManager.Views
                             var profile = await DashboardView.LoadUserProfileForEditingAsync();
                             if (profile != null && profile.Id == userId)
                             {
-                                Dispatcher.Invoke(() =>
+                                Dispatcher.BeginInvoke(new Action(() =>
                                 {
                                     _currentUserId = profile.Id;
                                     SetHeaderProfile(profile.DisplayName, newAvatar, clearAvatar: newAvatar == null);
-                                });
+                                }));
                             }
                         }
                         catch { }
                     });
                 }
                 catch { }
-            });
+            }));
         }
 
         #endregion
@@ -1515,6 +1655,13 @@ namespace SteamPluginManager.Views
                 CloseInspector();
                 e.Handled = true;
                 return;
+            }
+
+            // F11 toggles Big Picture mode when verified and no blocking modal is open
+            if (e.Key == Key.F11 && _hasActiveDeviceToken && GlobalModalHost?.Visibility != Visibility.Visible)
+            {
+                OpenBigPictureMode();
+                e.Handled = true;
             }
         }
 
@@ -1584,6 +1731,9 @@ namespace SteamPluginManager.Views
             dialog.ShowDialog();
         }
 
+        private Window? GetActiveDialogOwner() =>
+            _bigPictureWindow is { IsVisible: true } bp ? bp : (IsVisible ? this : null);
+
         private async Task CheckForUpdatesAsync(bool isAutoUpdate = false)
         {
             try
@@ -1598,14 +1748,18 @@ namespace SteamPluginManager.Views
 
                 if (updateInfo.HasUpdate)
                 {
-                    bool shouldUpdate = UpdateAvailableDialog.ShowUpdate(this, updateInfo);
+                    bool shouldUpdate = UpdateAvailableDialog.ShowUpdate(GetActiveDialogOwner(), updateInfo);
                     if (shouldUpdate && !string.IsNullOrEmpty(updateInfo.DownloadUrl))
                         await DownloadAndInstallUpdateWithProgressAsync(updateInfo.DownloadUrl);
                 }
                 else if (!isAutoUpdate)
                 {
                     var dialog = new StyledMessageDialog("Up to Date", "You are already running the latest version.");
-                    dialog.Owner = this;
+                    var owner = GetActiveDialogOwner();
+                    if (owner != null)
+                        dialog.Owner = owner;
+                    else
+                        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                     dialog.ShowDialog();
                 }
             }
@@ -1618,61 +1772,14 @@ namespace SteamPluginManager.Views
 
         private async Task DownloadAndInstallUpdateWithProgressAsync(string downloadUrl)
         {
-            Window? progressWindow = null;
             try
             {
-                progressWindow = new Window
-                {
-                    Title = "Downloading Update",
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    Owner = this,
-                    Width = 400,
-                    Height = 150,
-                    WindowStyle = WindowStyle.ToolWindow,
-                    ShowInTaskbar = false,
-                    Background = Application.Current.Resources["CardBackgroundBrush"] as System.Windows.Media.Brush
-                };
-
-                var textBlock = new TextBlock
-                {
-                    Text = "Downloading update...",
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextAlignment = TextAlignment.Center,
-                    Foreground = Application.Current.Resources["ForegroundBrush"] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White,
-                    Margin = new Thickness(20, 0, 20, 20)
-                };
-
-                var progressBar = new ProgressBar { Height = 20, IsIndeterminate = true, Margin = new Thickness(20, 50, 20, 20) };
-                var panel = new StackPanel { Margin = new Thickness(20, 0, 20, 20) };
-                panel.Children.Add(textBlock);
-                panel.Children.Add(progressBar);
-                progressWindow.Content = panel;
-                progressWindow.Show();
-
-                void OnProgressChanged(long downloaded, long total)
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        if (total > 0)
-                        {
-                            progressBar.IsIndeterminate = false;
-                            progressBar.Maximum = total;
-                            progressBar.Value = downloaded;
-                            textBlock.Text = $"Downloading update... ({((double)downloaded / total):P0})";
-                        }
-                    });
-                }
-
-                var (success, message) = await UpdateChecker.DownloadAndInstallUpdateAsync(downloadUrl, OnProgressChanged);
-                progressWindow.Close();
-                progressWindow = null;
-
+                var (success, message) = await UpdateProgressDialog.RunUpdateWithDialogAsync(GetActiveDialogOwner(), downloadUrl);
                 if (!success)
                     ModernMessageBox.Show($"Failed to download and install update: {message}", "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             catch (Exception ex)
             {
-                try { progressWindow?.Close(); } catch { }
                 ModernMessageBox.Show($"Error during update: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -1685,6 +1792,7 @@ namespace SteamPluginManager.Views
         {
             if (_isTransitioning) return;
             _isTransitioning = true;
+            Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = newContent?.GetType().Name ?? "None";
 
             try
             {
@@ -1744,12 +1852,9 @@ namespace SteamPluginManager.Views
 
         private void SyncWorkspaceSwitcherVisibility(object? content = null)
         {
-            if (WorkspaceSwitcherBorder == null) return;
             object? effectiveContent = content ?? ContentArea?.Content;
             bool isTokenScreen = effectiveContent is VerifyTokenView or GenerateTokenView;
-            WorkspaceSwitcherBorder.Visibility = (_hasActiveDeviceToken && !isTokenScreen)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            GlobalSidebar?.SetWorkspaceSwitcherVisible(_hasActiveDeviceToken && !isTokenScreen);
         }
 
         private void ApplyLayoutForContent(object newContent)
@@ -1801,7 +1906,7 @@ namespace SteamPluginManager.Views
                 GlobalSidebar.Visibility = Visibility.Visible;
                 if (MainContentGrid != null)
                 {
-                    NavRailColumn.Width = new GridLength(74);
+                    NavRailColumn.Width = GridLength.Auto;
                     MainViewColumn.Width = new GridLength(1, GridUnitType.Star);
                 }
 
@@ -1820,9 +1925,11 @@ namespace SteamPluginManager.Views
             {
                 if (sender is Border border && border.ActualWidth > 0 && border.ActualHeight > 0)
                 {
+                    double cornerRadius = WindowState == WindowState.Maximized ? 0 : 10;
                     if (border.Clip is RectangleGeometry existing &&
                         Math.Abs(existing.Rect.Width - border.ActualWidth) < 0.1 &&
-                        Math.Abs(existing.Rect.Height - border.ActualHeight) < 0.1)
+                        Math.Abs(existing.Rect.Height - border.ActualHeight) < 0.1 &&
+                        Math.Abs(existing.RadiusX - cornerRadius) < 0.1)
                     {
                         return;
                     }
@@ -1830,8 +1937,8 @@ namespace SteamPluginManager.Views
                     var geom = new RectangleGeometry
                     {
                         Rect = new Rect(0, 0, border.ActualWidth, border.ActualHeight),
-                        RadiusX = 18,
-                        RadiusY = 18
+                        RadiusX = cornerRadius,
+                        RadiusY = cornerRadius
                     };
                     geom.Freeze();
                     border.Clip = geom;
@@ -1882,9 +1989,12 @@ namespace SteamPluginManager.Views
 
         private void UpdateMaximizeButton()
         {
+            if (MaximizeBtnIcon != null && TryFindResource(WindowState == WindowState.Maximized ? "IconGeometry.WindowRestore" : "IconGeometry.WindowMaximize") is Geometry maxGeom)
+            {
+                MaximizeBtnIcon.Content = maxGeom;
+            }
             if (MaximizeBtn != null)
             {
-                MaximizeBtn.Content = WindowState == WindowState.Maximized ? "🗗" : "🔲";
                 MaximizeBtn.ToolTip = WindowState == WindowState.Maximized ? "Restore" : "Maximize";
             }
 
@@ -1895,14 +2005,16 @@ namespace SteamPluginManager.Views
                     MainShellBorder.Effect = null;
                     MainShellBorder.Margin = new Thickness(0);
                     MainShellBorder.CornerRadius = new CornerRadius(0);
+                    MainShellBorder.BorderThickness = new Thickness(0);
                     if (TitleBar != null) TitleBar.CornerRadius = new CornerRadius(0);
                 }
                 else
                 {
                     MainShellBorder.Effect = _originalMainBorderEffect;
                     MainShellBorder.Margin = new Thickness(8);
-                    MainShellBorder.CornerRadius = new CornerRadius(18);
-                    if (TitleBar != null) TitleBar.CornerRadius = new CornerRadius(18, 18, 0, 0);
+                    MainShellBorder.CornerRadius = new CornerRadius(10);
+                    MainShellBorder.BorderThickness = new Thickness(1);
+                    if (TitleBar != null) TitleBar.CornerRadius = new CornerRadius(10, 10, 0, 0);
                 }
             }
 
@@ -1983,6 +2095,81 @@ namespace SteamPluginManager.Views
             ToggleCommunityChat();
         }
 
+        private void BigPicturePod_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            OpenBigPictureMode();
+        }
+
+        public void OpenBigPictureMode()
+        {
+            if (_bigPictureWindow != null)
+            {
+                _bigPictureWindow.Activate();
+                return;
+            }
+
+            var mainWindow = this.DataContext as MainWindow;
+            string? profileName = HeaderProfileName?.Text;
+            ImageSource? avatar = HeaderAvatarImage?.Visibility == Visibility.Visible ? HeaderAvatarImage.Source : null;
+            string? steamStatus = SteamStatusText?.Text;
+            bool isRecompWorkspace = _isRecompMode;
+
+            _isBigPictureActive = true;
+            BigPicturePreferences.SaveLastModeBigPicture(true);
+            _steamMonitorTimer?.Stop();
+            _notificationToastTimer?.Stop();
+            GlobalChatWidget?.Collapse();
+            DashboardView.SetBackgroundSuspended(true);
+
+            var bigPicture = new BigPictureWindow(this, mainWindow, profileName, avatar, steamStatus, isRecompWorkspace);
+            bigPicture.PrepareForEntryTransition();
+            _bigPictureWindow = bigPicture;
+            bigPicture.Closed += (_, _) =>
+            {
+                _bigPictureWindow = null;
+                _isBigPictureActive = false;
+                if (_isExitingFromTray)
+                    return;
+
+                if (!_isExplicitExit)
+                    BigPicturePreferences.SaveLastModeBigPicture(false);
+
+                this.ShowInTaskbar = true;
+                if (Application.Current != null)
+                {
+                    Application.Current.MainWindow = this;
+                    Application.Current.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                }
+                if (ContentArea?.Content == null)
+                    ApplyAppMode(_isRecompMode, navigate: true);
+                if (this.Content is UIElement rootContent)
+                    rootContent.Opacity = 0.0;
+                this.Opacity = 1.0;
+                if (!this.IsVisible)
+                    this.Show();
+                this.Activate();
+                if (this.Content is UIElement animatedRoot)
+                    SteamPluginManager.Helpers.BigPictureMotion.Fade(animatedRoot, 0.0, 1.0, 220);
+                _steamMonitorTimer?.Start();
+                UpdateSteamStatus();
+                DashboardView.SetBackgroundSuspended(false);
+            };
+
+            if (Application.Current != null)
+                Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            bigPicture.Show();
+            if (Application.Current != null)
+                Application.Current.MainWindow = bigPicture;
+            bigPicture.Activate();
+            if (this.IsVisible)
+            {
+                this.ShowInTaskbar = false;
+                this.Hide();
+            }
+        }
+
         #region In-App Chat Notification Toast
         private DispatcherTimer? _notificationToastTimer;
         private long? _lastNotificationTargetId;
@@ -1995,8 +2182,11 @@ namespace SteamPluginManager.Views
 
         private void HandleChatNotification(ChatMessage msg)
         {
+            if (_isBigPictureActive) return;
+
             Dispatcher.Invoke(async () =>
             {
+                if (_isBigPictureActive) return;
                 if (msg == null || msg.Id <= 0 || string.IsNullOrWhiteSpace(msg.Message)) return;
 
                 // Load current profile

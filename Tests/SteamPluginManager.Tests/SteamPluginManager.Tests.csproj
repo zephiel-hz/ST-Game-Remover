@@ -20,7 +20,20 @@
     <Compile Include="..\..\Services\Steam\OpenSteamToolDeploymentService.cs" Link="Services\Steam\OpenSteamToolDeploymentService.cs" />
     <Compile Include="..\..\Models\SteamLaunchOption.cs" Link="Models\SteamLaunchOption.cs" />
     <Compile Include="..\..\Services\API\ServiceConfiguration.cs" Link="Services\API\ServiceConfiguration.cs" />
+    <Compile Include="..\..\Services\API\ThunderstoreService.cs" Link="Services\API\ThunderstoreService.cs" />
     <Compile Include="..\..\Services\Security\BackupCryptoService.cs" Link="Services\Security\BackupCryptoService.cs" />
+    <Compile Include="..\..\Services\Security\DefenderExclusionHelper.cs" Link="Services\Security\DefenderExclusionHelper.cs" />
+    <Compile Include="..\..\Services\Diagnostics\RenderStabilityPolicy.cs" Link="RenderStabilityPolicy.cs" />
+    <Compile Include="..\..\Services\Input\GamepadNavigationEngine.cs" Link="Services\Input\GamepadNavigationEngine.cs" />
+    <Compile Include="..\..\Services\Input\SpatialFocusEngine.cs" Link="Services\Input\SpatialFocusEngine.cs" />
+    <Compile Include="..\..\Services\SystemCheck\SystemRequirementsEvaluator.cs" Link="Services\SystemCheck\SystemRequirementsEvaluator.cs" />
+    <Compile Include="..\..\Services\SystemCheck\SystemRequirementsEvaluator.Scoring.cs" Link="Services\SystemCheck\SystemRequirementsEvaluator.Scoring.cs" />
+    <Compile Include="..\..\Services\Parsing\LuaManifestParser.cs" Link="Services\Parsing\LuaManifestParser.cs" />
+    <Compile Include="..\..\Services\Steam\SteamInstallStateResolver.cs" Link="Services\Steam\SteamInstallStateResolver.cs" />
+    <Compile Include="..\..\Services\API\SteamTrendingMatcher.cs" Link="Services\API\SteamTrendingMatcher.cs" />
+    <Compile Include="..\..\Services\Updates\UpdatePackageHelper.cs" Link="Services\Updates\UpdatePackageHelper.cs" />
+    <Compile Include="..\..\Services\Steam\GameLaunchRouter.cs" Link="Services\Steam\GameLaunchRouter.cs" />
+    <Compile Include="..\..\Services\Steam\OnlineFixTrackerService.cs" Link="Services\Steam\OnlineFixTrackerService.cs" />
   </ItemGroup>
 
   <ItemGroup>

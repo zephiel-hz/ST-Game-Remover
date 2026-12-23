@@ -45,11 +45,12 @@
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                             <Image x:Name="LogoImage"
-                                   Width="32"
-                                   Height="32"
+                                   Width="48"
+                                   Height="48"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
-                                   Stretch="Uniform">
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality">
                                 <Image.Source>
                                     <BitmapImage UriSource="/Config/SGR.ico" CacheOption="OnLoad" />
                                 </Image.Source>
@@ -59,13 +60,13 @@
 
                     <!-- App Title Typography -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,4">
-                        <TextBlock Text="HZ " FontSize="17" FontWeight="Black" Foreground="{DynamicResource AccentBrush}"/>
-                        <TextBlock Text="LUA MANAGER" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
+                        <TextBlock Text="HZ " FontSize="18" FontWeight="ExtraBold" Foreground="{DynamicResource AccentBrush}"/>
+                        <TextBlock Text="LUA MANAGER" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}"/>
                     </StackPanel>
 
                     <!-- Subtitle / Status Text -->
                     <TextBlock Text="Starting application..."
-                               FontSize="11.5"
+                               FontSize="12"
                                FontWeight="Normal"
                                Foreground="{DynamicResource MutedForegroundBrush}"
                                HorizontalAlignment="Center"
@@ -93,7 +94,7 @@
                     <!-- Clean Version Footer -->
                     <TextBlock x:Name="SplashVersionText"
                                Text="Ready to Launch"
-                               FontSize="10"
+                               FontSize="10.5"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource MutedForegroundBrush}"
                                Opacity="0.6"

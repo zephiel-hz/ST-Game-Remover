@@ -1,0 +1,260 @@
+<UserControl x:Class="SteamPluginManager.Views.BigPicture.BigPictureRecompUtilityView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
+             FontFamily="{StaticResource AppFontFamily}"
+             Foreground="#FFFFFF"
+             Background="Transparent">
+    <UserControl.Resources>
+        <Style x:Key="BpRecompPillButton" TargetType="Button">
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="Background" Value="#1A1D24"/>
+            <Setter Property="BorderBrush" Value="#2EFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="21" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#262B36"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Selected">
+                                <Setter TargetName="Bd" Property="Background" Value="#FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFFFFF"/>
+                                <Setter Property="Foreground" Value="#0B0D12"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BpRecompRowBorder" TargetType="Border">
+            <Setter Property="Background" Value="#F20D0F14"/>
+            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="Padding" Value="20,16"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+
+        <Style x:Key="BpRecompToggleRowButtonStyle" TargetType="Button">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="#F20D0F14"/>
+            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="20,16"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="16"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#181C24"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#44FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid MaxWidth="1300" Margin="56,28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header & Pill Tabs -->
+        <Grid Grid.Row="0" Margin="0,0,0,22">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="SectionTitleText" Text="HZ Recomp Utility" FontSize="32" FontWeight="ExtraBold" Foreground="#FFFFFF"/>
+                <TextBlock x:Name="SectionSubtitleText" Text="Manage Recomp downloads, screenshots, save backups, and library folders." FontSize="13.5" Foreground="#A1A9B8" Margin="0,2,0,0"/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button x:Name="TabDownloadsButton" Content="Downloads" Style="{StaticResource BpRecompPillButton}" Margin="0,0,8,0" Click="SectionTab_Click"/>
+                <Button x:Name="TabScreenshotsButton" Content="Screenshots" Style="{StaticResource BpRecompPillButton}" Margin="0,0,8,0" Click="SectionTab_Click"/>
+                <Button x:Name="TabSavesButton" Content="Save Backups" Style="{StaticResource BpRecompPillButton}" Margin="0,0,8,0" Click="SectionTab_Click"/>
+                <Button x:Name="TabSettingsButton" Content="Settings" Style="{StaticResource BpRecompPillButton}" Click="SectionTab_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- SECTION CONTENT -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,6,18">
+                <!-- SECTION 1: DOWNLOADS -->
+                <StackPanel x:Name="DownloadsSectionPanel" Visibility="Visible">
+                    <Grid Margin="0,0,0,14">
+                        <TextBlock x:Name="DownloadsCountText" Text="0 completed entries" FontSize="13.5" FontWeight="SemiBold" Foreground="#A1A9B8" VerticalAlignment="Center"/>
+                        <Button x:Name="ClearHistoryButton" Content="Clear History" Style="{StaticResource BpRecompPillButton}" Height="38" Padding="16,0" HorizontalAlignment="Right" Click="ClearHistoryButton_Click"/>
+                    </Grid>
+
+                    <TextBlock x:Name="DownloadsEmptyText" Text="No Recomp download history recorded yet." FontSize="15" Foreground="#94A3B8" Margin="0,24,0,0" Visibility="Collapsed"/>
+
+                    <ItemsControl x:Name="DownloadsHistoryItems">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource BpRecompRowBorder}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="52"/>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="52" Height="68" CornerRadius="8" Background="#161922" ClipToBounds="True">
+                                            <Image Source="{Binding CoverUrl}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                            <TextBlock Text="{Binding Subline}" FontSize="12.5" Foreground="#A1A9B8" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="3" Background="#1E10B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="8" Padding="12,5" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Status}" FontSize="11.5" FontWeight="Bold" Foreground="#34D399"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- SECTION 2: SCREENSHOTS -->
+                <StackPanel x:Name="ScreenshotsSectionPanel" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,16">
+                        <TextBlock x:Name="ScreenshotsCountText" Text="0 saved screenshots" FontSize="13.5" FontWeight="SemiBold" Foreground="#A1A9B8" VerticalAlignment="Center"/>
+                        <Button x:Name="OpenShotsFolderButton" Content="Open Screenshots Folder" Style="{StaticResource BpRecompPillButton}" Height="38" Padding="18,0" HorizontalAlignment="Right" Click="OpenShotsFolderButton_Click"/>
+                    </Grid>
+
+                    <TextBlock x:Name="ScreenshotsEmptyText" Text="No Recomp screenshots saved yet." FontSize="15" Foreground="#94A3B8" Margin="0,24,0,0" Visibility="Collapsed"/>
+
+                    <ItemsControl x:Name="ScreenshotsGridItems">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="312"
+                                        Height="208"
+                                        Margin="0,0,16,16"
+                                        CornerRadius="14"
+                                        Background="#0D0F14"
+                                        BorderBrush="#24FFFFFF"
+                                        BorderThickness="1.5"
+                                        ClipToBounds="True"
+                                        Cursor="Hand"
+                                        helpers:GamepadFocus.IsFocusable="True"
+                                        MouseLeftButtonDown="ScreenshotCard_Click">
+                                    <Grid>
+                                        <Image Source="{Binding FilePath}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Linear"/>
+                                        <Border VerticalAlignment="Bottom" Padding="14,10" Background="#CC000000">
+                                            <TextBlock Text="{Binding FileName}" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- SECTION 3: SAVE BACKUPS -->
+                <StackPanel x:Name="SavesSectionPanel" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,16">
+                        <TextBlock x:Name="SavesFolderLabel" Text="Backups Folder" FontSize="13.5" FontWeight="SemiBold" Foreground="#A1A9B8" VerticalAlignment="Center"/>
+                        <Button x:Name="OpenSavesFolderButton" Content="Open Saves Folder" Style="{StaticResource BpRecompPillButton}" Height="38" Padding="18,0" HorizontalAlignment="Right" Click="OpenSavesFolderButton_Click"/>
+                    </Grid>
+
+                    <TextBlock Text="INSTALLED RECOMP GAMES" FontSize="11.5" FontWeight="Bold" Foreground="#CBD5E1" Margin="0,0,0,10"/>
+                    <TextBlock x:Name="NoInstalledRecompsText" Text="No installed HZ Recomp games found." FontSize="14" Foreground="#94A3B8" Margin="0,0,0,18" Visibility="Collapsed"/>
+                    <StackPanel x:Name="InstalledGamesSavesPanel" Margin="0,0,0,20"/>
+
+                    <TextBlock Text="AVAILABLE SAVE BACKUPS" FontSize="11.5" FontWeight="Bold" Foreground="#CBD5E1" Margin="0,4,0,10"/>
+                    <TextBlock x:Name="NoSaveBackupsText" Text="No save backups created yet." FontSize="14" Foreground="#94A3B8" Visibility="Collapsed"/>
+                    <StackPanel x:Name="SaveBackupsListPanel"/>
+                </StackPanel>
+
+                <!-- SECTION 4: RECOMP SETTINGS -->
+                <StackPanel x:Name="SettingsSectionPanel" Visibility="Collapsed">
+                    <TextBlock Text="BEHAVIOR" FontSize="11.5" FontWeight="Bold" Foreground="#CBD5E1" Margin="0,0,0,10"/>
+
+                    <Button x:Name="RowHideAi" Style="{StaticResource BpRecompToggleRowButtonStyle}" Click="RecompToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,100,0">
+                                <TextBlock Text="Hide AI-Assisted Ports" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Exclude AI-assisted recompilation builds from catalog listings." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ValHideAi" Text="OFF" FontSize="13" FontWeight="ExtraBold" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowAskInstallDir" Style="{StaticResource BpRecompToggleRowButtonStyle}" Click="RecompToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,100,0">
+                                <TextBlock Text="Ask Where to Install" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Prompt for a destination folder instead of using the default library directory." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ValAskInstallDir" Text="OFF" FontSize="13" FontWeight="ExtraBold" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowKeepDownloads" Style="{StaticResource BpRecompToggleRowButtonStyle}" Click="RecompToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,100,0">
+                                <TextBlock Text="Keep Downloaded Archives" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Preserve release ZIP files inside the .downloads folder after install." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ValKeepDownloads" Text="OFF" FontSize="13" FontWeight="ExtraBold" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RowShowFeaturedHero" Style="{StaticResource BpRecompToggleRowButtonStyle}" Click="RecompToggleRow_Click">
+                        <Grid>
+                            <StackPanel Margin="0,0,100,0">
+                                <TextBlock Text="Show Featured Hero" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Display the spotlight hero banner on HZ Recomp home." FontSize="12.5" Foreground="#A1A9B8" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ValShowFeaturedHero" Text="ON" FontSize="13" FontWeight="ExtraBold" Foreground="#34D399" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <Grid Margin="0,12,0,10">
+                        <TextBlock Text="LIBRARY FOLDERS" FontSize="11.5" FontWeight="Bold" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="AddFolderButton" Content="Add Folder" Style="{StaticResource BpRecompPillButton}" Height="38" Padding="16,0" Margin="0,0,8,0" Click="AddFolderButton_Click"/>
+                            <Button x:Name="ResetSettingsButton" Content="Reset Defaults" Style="{StaticResource BpRecompPillButton}" Height="38" Padding="16,0" Background="#2A1115" BorderBrush="#66EF4444" Foreground="#FCA5A5" Click="ResetSettingsButton_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="LibraryFoldersPanel"/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

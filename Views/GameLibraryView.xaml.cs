@@ -34,6 +34,7 @@ namespace SteamPluginManager.Views
         private string _selectedCategory = "All";
         private GameEntry? _selectedHeroGame;
         private bool _isHeroGameRunning = false;
+        private int _transitioningHeroAppId = 0;
         private HashSet<string>? _cachedHeroExeNames;
         private CancellationTokenSource? _heroLoadCts;
         private CancellationTokenSource? _portraitLoadCts;
@@ -139,53 +140,111 @@ namespace SteamPluginManager.Views
         }
 
         private long _installStatusGeneration;
+        private int _isPollingPlaynite;
 
         private async Task RefreshInstallationStatusAsync(bool forceRefresh = false, CancellationToken ct = default)
         {
+            if (Interlocked.CompareExchange(ref _isPollingPlaynite, 1, 0) != 0)
+            {
+                if (!forceRefresh) return;
+            }
+
             long generation = Interlocked.Increment(ref _installStatusGeneration);
 
             try
             {
                 if (_mainWindow?.Games == null) return;
 
-                var installedMap = await SteamHelper.GetInstalledGamesMapAsync(forceRefresh, ct);
+                var targets = _mainWindow.Games
+                    .Where(g => g.AppId > 0)
+                    .Select(g => (g.AppId, g.ParentAppId))
+                    .ToList();
+
+                var heroGame = _selectedHeroGame;
+                var cachedExes = _cachedHeroExeNames;
+
+                var snapshot = await Task.Run(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var statusMap = SteamHelper.GetPlayniteLibraryStatuses(targets);
+
+                    bool heroRunning = false;
+                    HashSet<string>? resolvedHeroExes = cachedExes;
+                    if (heroGame != null && statusMap.TryGetValue(heroGame.AppId, out var heroStatus))
+                    {
+                        bool heroInstalled = heroStatus.State == SteamAppState.Installed ||
+                                             (!string.IsNullOrWhiteSpace(heroStatus.InstallPath) && Directory.Exists(heroStatus.InstallPath));
+                        if (heroStatus.IsRunning)
+                        {
+                            heroRunning = true;
+                        }
+                        else if (heroInstalled)
+                        {
+                            string? path = !string.IsNullOrWhiteSpace(heroStatus.InstallPath) ? heroStatus.InstallPath : heroGame.InstallationPath;
+                            if (resolvedHeroExes == null && !string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                                resolvedHeroExes = GameProcessService.GetGameExecutableNames(path);
+                            heroRunning = GameProcessService.IsGameRunning(heroGame.AppId, heroGame.ParentAppId, path, null, resolvedHeroExes);
+                        }
+                    }
+
+                    return (statusMap, heroRunning, resolvedHeroExes);
+                }, ct);
 
                 if (generation != Volatile.Read(ref _installStatusGeneration))
                     return;
 
-                bool anyChanged = false;
+                if (heroGame != null && ReferenceEquals(_selectedHeroGame, heroGame) && snapshot.resolvedHeroExes != null && _cachedHeroExeNames == null)
+                    _cachedHeroExeNames = snapshot.resolvedHeroExes;
+
+                bool anyFilterStateChanged = false;
                 foreach (var game in _mainWindow.Games)
                 {
-                    if (generation != Volatile.Read(ref _installStatusGeneration))
-                        return;
+                    if (!snapshot.statusMap.TryGetValue(game.AppId, out var st))
+                        continue;
 
-                    bool isInstalled = installedMap.TryGetValue(game.AppId, out string? installPath);
-                    if (!isInstalled && game.ParentAppId.HasValue && installedMap.TryGetValue(game.ParentAppId.Value, out var parentPath))
+                    bool isInstalled = st.State == SteamAppState.Installed;
+                    bool effectiveRunning = (heroGame != null && ReferenceEquals(game, heroGame))
+                        ? (st.IsRunning || snapshot.heroRunning)
+                        : st.IsRunning;
+
+                    if (game.IsInstalled != isInstalled ||
+                        game.InstallState != st.State ||
+                        !string.Equals(game.InstallationPath, st.InstallPath, StringComparison.OrdinalIgnoreCase))
                     {
-                        isInstalled = true;
-                        installPath = parentPath;
+                        if (game.IsInstalled != isInstalled)
+                            anyFilterStateChanged = true;
+
+                        game.IsInstalled = isInstalled;
+                        game.InstallState = st.State;
+                        game.InstallationPath = st.InstallPath;
                     }
 
-                    if (game.IsInstalled != isInstalled || game.InstallationPath != installPath)
+                    if (game.IsRunning != effectiveRunning)
                     {
-                        game.IsInstalled = isInstalled;
-                        game.InstallationPath = installPath;
-                        anyChanged = true;
+                        game.IsRunning = effectiveRunning;
                     }
                 }
 
-                if (anyChanged)
+                if (anyFilterStateChanged)
                 {
                     ApplyCollectionFilters();
                     UpdateInfoPanel();
                 }
 
-                UpdateHeroActionState();
+                if (heroGame != null && ReferenceEquals(_selectedHeroGame, heroGame))
+                {
+                    snapshot.statusMap.TryGetValue(heroGame.AppId, out var heroStatus);
+                    ApplyHeroActionState(heroGame, heroStatus, snapshot.heroRunning || heroStatus.IsRunning);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 Logger.Log($"[GameLibraryView] Error in RefreshInstallationStatusAsync: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isPollingPlaynite, 0);
             }
         }
 
@@ -563,7 +622,11 @@ namespace SteamPluginManager.Views
             if (_heroStateTimer == null)
             {
                 _heroStateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.0) };
-                _heroStateTimer.Tick += (_, _) => UpdateHeroActionState();
+                _heroStateTimer.Tick += (_, _) =>
+                {
+                    if (IsVisible)
+                        _ = RefreshInstallationStatusAsync();
+                };
             }
 
             if (!_heroStateTimer.IsEnabled)
@@ -575,32 +638,42 @@ namespace SteamPluginManager.Views
             if (_selectedHeroGame == null) return;
 
             var game = _selectedHeroGame;
-            var progress = SteamHelper.GetGameDownloadProgress(game.AppId);
-            bool hasInstallFolder = !string.IsNullOrWhiteSpace(progress.InstallPath) && Directory.Exists(progress.InstallPath);
-            bool isManifestInstalled = (progress.StateFlags & 4) != 0;
+            var status = SteamHelper.GetPlayniteInstallStatus(game.AppId, game.ParentAppId);
 
-            if (progress.State == SteamAppState.Installed || (hasInstallFolder && isManifestInstalled))
+            if (_cachedHeroExeNames == null && !string.IsNullOrWhiteSpace(status.InstallPath) && Directory.Exists(status.InstallPath))
             {
-                if (!game.IsInstalled || game.InstallationPath != progress.InstallPath)
+                string installPath = status.InstallPath;
+                _ = Task.Run(() =>
                 {
-                    game.IsInstalled = true;
-                    game.InstallationPath = progress.InstallPath;
-                }
+                    var names = GameProcessService.GetGameExecutableNames(installPath);
+                    Dispatcher.InvokeAsync(() => _cachedHeroExeNames = names);
+                });
+            }
 
-                if (_cachedHeroExeNames == null && !string.IsNullOrWhiteSpace(game.InstallationPath))
-                {
-                    string installPath = game.InstallationPath;
-                    _ = Task.Run(() =>
-                    {
-                        var names = GameProcessService.GetGameExecutableNames(installPath);
-                        Dispatcher.InvokeAsync(() => _cachedHeroExeNames = names);
-                    });
-                }
+            bool isRunning = status.IsRunning ||
+                             (status.State == SteamAppState.Installed &&
+                              GameProcessService.IsGameRunning(game.AppId, game.ParentAppId, status.InstallPath ?? game.InstallationPath, null, _cachedHeroExeNames));
 
-                _isHeroGameRunning = GameProcessService.IsGameRunning(
-                    game.AppId, game.ParentAppId, game.InstallationPath, null, _cachedHeroExeNames);
+            ApplyHeroActionState(game, status, isRunning);
+        }
 
-                if (_isHeroGameRunning)
+        private void ApplyHeroActionState(GameEntry game, SteamInstallStatus status, bool isRunning)
+        {
+            if (_transitioningHeroAppId == game.AppId)
+                return;
+
+            BigPictureMotion.SetSpinning(HeroPrimarySpinner, HeroPrimarySpinnerRotate, false, HeroPrimaryIcon);
+            if (HeroPrimaryActionBtn != null) HeroPrimaryActionBtn.IsEnabled = true;
+
+            if (status.State == SteamAppState.Installed)
+            {
+                game.IsInstalled = true;
+                game.InstallState = SteamAppState.Installed;
+                game.InstallationPath = status.InstallPath ?? game.InstallationPath;
+                game.IsRunning = isRunning;
+                _isHeroGameRunning = isRunning;
+
+                if (isRunning)
                 {
                     SetHeroPrimaryButton("#EF4444", "#FFFFFF", "\uE71A", "STOP", "Stop running game");
                     HeroStatusIcon.Text = "\uE945";
@@ -617,9 +690,12 @@ namespace SteamPluginManager.Views
                     HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
                 }
             }
-            else if (progress.State is SteamAppState.Downloading or SteamAppState.Paused or SteamAppState.Validating)
+            else if (status.State is SteamAppState.Downloading or SteamAppState.Paused or SteamAppState.Validating)
             {
-                string label = progress.State switch
+                game.InstallState = status.State;
+                game.IsRunning = false;
+                _isHeroGameRunning = false;
+                string label = status.State switch
                 {
                     SteamAppState.Paused => "PAUSED",
                     SteamAppState.Validating => "VALIDATING",
@@ -633,19 +709,19 @@ namespace SteamPluginManager.Views
             }
             else
             {
-                if (game.IsInstalled && (string.IsNullOrWhiteSpace(game.InstallationPath) || !Directory.Exists(game.InstallationPath)))
-                {
-                    game.IsInstalled = false;
-                    game.InstallationPath = null;
-                }
+                game.IsInstalled = false;
+                game.InstallState = SteamAppState.NotInstalled;
+                game.InstallationPath = null;
+                game.IsRunning = isRunning;
+                _isHeroGameRunning = isRunning;
 
-                if (game.IsInstalled)
+                if (isRunning)
                 {
-                    SetHeroPrimaryButton("#FFFFFF", "#0B0D12", "\uE768", "PLAY", $"Play {game.Name}");
-                    HeroStatusIcon.Text = "\uE73E";
-                    HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
-                    HeroStatusText.Text = "Installed";
-                    HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                    SetHeroPrimaryButton("#EF4444", "#FFFFFF", "\uE71A", "STOP", "Stop running game");
+                    HeroStatusIcon.Text = "\uE945";
+                    HeroStatusIcon.Foreground = new SolidColorBrush(Color.FromRgb(96, 165, 250));
+                    HeroStatusText.Text = "Running";
+                    HeroStatusText.Foreground = new SolidColorBrush(Color.FromRgb(96, 165, 250));
                 }
                 else
                 {
@@ -672,42 +748,70 @@ namespace SteamPluginManager.Views
             HeroPrimaryActionBtn.ToolTip = tooltip;
         }
 
+        private void SetHeroTransitionLoading(bool isLoading, string? label = null)
+        {
+            if (HeroPrimaryActionBtn == null) return;
+            HeroPrimaryActionBtn.IsEnabled = !isLoading;
+            BigPictureMotion.SetSpinning(HeroPrimarySpinner, HeroPrimarySpinnerRotate, isLoading, HeroPrimaryIcon);
+            if (isLoading && !string.IsNullOrWhiteSpace(label))
+                HeroPrimaryText.Text = label;
+        }
+
         private async void HeroPrimaryActionBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (_selectedHeroGame == null) return;
+            if (_selectedHeroGame == null || _transitioningHeroAppId != 0) return;
             var game = _selectedHeroGame;
 
-            var progress = SteamHelper.GetGameDownloadProgress(game.AppId);
-            if (progress.State is SteamAppState.Downloading or SteamAppState.Paused or SteamAppState.Validating)
+            var status = SteamHelper.GetPlayniteInstallStatus(game.AppId, game.ParentAppId);
+            if (status.State is SteamAppState.Downloading or SteamAppState.Paused or SteamAppState.Validating)
             {
                 SteamHelper.OpenSteamDownloads();
                 return;
             }
 
-            if (game.IsInstalled)
+            if (game.IsInstalled || status.State == SteamAppState.Installed)
             {
-                if (_isHeroGameRunning)
+                _transitioningHeroAppId = game.AppId;
+                var cachedExes = _cachedHeroExeNames;
+                try
                 {
-                    HeroPrimaryActionBtn.IsEnabled = false;
-                    HeroPrimaryText.Text = "STOPPING...";
-                    await Task.Run(() =>
-                        GameProcessService.StopGame(game.AppId, game.ParentAppId, game.InstallationPath, null, _cachedHeroExeNames));
-                    HeroPrimaryActionBtn.IsEnabled = true;
-                    UpdateHeroActionState();
-                }
-                else
-                {
-                    HeroPrimaryActionBtn.IsEnabled = false;
-                    HeroPrimaryText.Text = "LAUNCHING...";
-                    var (success, msg) = await Task.Run(() => GameProcessService.LaunchGame(game.AppId));
-                    HeroPrimaryActionBtn.IsEnabled = true;
-                    if (!success)
+                    if (_isHeroGameRunning)
                     {
-                        UpdateHeroActionState();
-                        ModernMessageBox.Show($"Failed to launch game: {msg}", "Launch Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                        return;
+                        SetHeroTransitionLoading(true, "STOPPING...");
+                        await Task.Run(() =>
+                            GameProcessService.StopGame(game.AppId, game.ParentAppId, game.InstallationPath, null, cachedExes));
+                        if (_selectedHeroGame?.AppId == game.AppId)
+                            HeroPrimaryText.Text = "WAITING FOR EXIT...";
+                        await GameProcessService.WaitForRunningStateAsync(
+                            game.AppId, game.ParentAppId, game.InstallationPath,
+                            expectedRunning: false, TimeSpan.FromSeconds(12), cachedExes);
                     }
-                    await Task.Delay(600);
+                    else
+                    {
+                        SetHeroTransitionLoading(true, "CHECKING FOLDER...");
+                        var progress = new Progress<string>(statusMsg =>
+                        {
+                            if (_selectedHeroGame?.AppId == game.AppId && !string.IsNullOrWhiteSpace(statusMsg))
+                                HeroPrimaryText.Text = statusMsg.ToUpperInvariant();
+                        });
+                        var (success, msg) = await Task.Run(() =>
+                            GameProcessService.LaunchGame(game.AppId, game.ParentAppId, game.InstallationPath, progress));
+                        if (!success)
+                        {
+                            ModernMessageBox.Show($"Failed to launch game: {msg}", "Launch Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                            return;
+                        }
+                        if (_selectedHeroGame?.AppId == game.AppId)
+                            HeroPrimaryText.Text = "WAITING FOR GAME...";
+                        await GameProcessService.WaitForRunningStateAsync(
+                            game.AppId, game.ParentAppId, game.InstallationPath,
+                            expectedRunning: true, TimeSpan.FromSeconds(25), cachedExes);
+                    }
+                }
+                finally
+                {
+                    _transitioningHeroAppId = 0;
+                    SetHeroTransitionLoading(false);
                     UpdateHeroActionState();
                 }
             }
@@ -1077,17 +1181,17 @@ namespace SteamPluginManager.Views
 
                 string titleText = dlg.SelectedAction switch
                 {
-                    DeleteChoiceDialog.DeleteAction.ManifestAndLua => "Deleting Manifest & Lua",
+                    DeleteChoiceDialog.DeleteAction.ManifestAndLua => "Removing from Library",
                     DeleteChoiceDialog.DeleteAction.Uninstall => "Uninstalling Games",
-                    DeleteChoiceDialog.DeleteAction.Both => "Deleting & Uninstalling",
+                    DeleteChoiceDialog.DeleteAction.Both => "Removing & Uninstalling",
                     _ => "Processing"
                 };
 
                 string actionText = dlg.SelectedAction switch
                 {
-                    DeleteChoiceDialog.DeleteAction.ManifestAndLua => $"Deleting Lua & Manifest for {selected.Count} game(s)...",
+                    DeleteChoiceDialog.DeleteAction.ManifestAndLua => $"Removing {selected.Count} game(s) from library...",
                     DeleteChoiceDialog.DeleteAction.Uninstall => $"Triggering uninstall for {selected.Count} game(s)...",
-                    DeleteChoiceDialog.DeleteAction.Both => $"Deleting files and uninstalling {selected.Count} game(s)...",
+                    DeleteChoiceDialog.DeleteAction.Both => $"Removing from library and uninstalling {selected.Count} game(s)...",
                     _ => "Processing..."
                 };
 
@@ -1445,25 +1549,27 @@ namespace SteamPluginManager.Views
                     if (show)
                     {
                         string step1 = "Analyze Games";
-                        string step2 = "Delete Manifest";
-                        string step3 = "Remove Lua";
+                        string step2 = "Remove Entry";
+                        string step3 = "Clean Cache";
                         string step4 = "Update Library";
                         string glyph = "\uE74D";
 
-                        if (status.Contains("Uninstall", StringComparison.OrdinalIgnoreCase))
+                        if (status.Contains("Both", StringComparison.OrdinalIgnoreCase) ||
+                            status.Contains("&", StringComparison.OrdinalIgnoreCase) ||
+                            status.Contains("and uninstalling", StringComparison.OrdinalIgnoreCase))
+                        {
+                            title = "Remove & Uninstall";
+                            step1 = "Trigger Steam";
+                            step2 = "Remove Entry";
+                            step3 = "Clean Cache";
+                            step4 = "Update Library";
+                        }
+                        else if (status.Contains("Uninstall", StringComparison.OrdinalIgnoreCase))
                         {
                             title = "Uninstalling Games";
                             step1 = "Verify Install";
                             step2 = "Trigger Steam";
                             step3 = "Clean Directory";
-                            step4 = "Update Library";
-                        }
-                        else if (status.Contains("Both", StringComparison.OrdinalIgnoreCase) || status.Contains("&", StringComparison.OrdinalIgnoreCase))
-                        {
-                            title = "Uninstall & Delete";
-                            step1 = "Trigger Steam";
-                            step2 = "Delete Manifest";
-                            step3 = "Remove Lua";
                             step4 = "Update Library";
                         }
 

@@ -23,6 +23,8 @@ namespace SteamPluginManager.Views
         private bool _isMandatorySetup;
 
         public bool IsOpen { get; private set; }
+        public bool IsStandaloneHost { get; set; }
+        public event Action? ModalClosed;
 
         public CustomizeProfileModalView()
         {
@@ -127,15 +129,22 @@ namespace SteamPluginManager.Views
                 SaveButton.IsEnabled = true;
                 SaveButton.Content = "Save Changes";
 
-                // Host inside MainShell's global centered overlay
-                var mainShell = WindowNavigator.GetMainShell();
-                if (mainShell != null)
+                // Host inside MainShell's global centered overlay unless hosted standalone (e.g., Big Picture)
+                if (IsStandaloneHost)
                 {
-                    mainShell.ShowGlobalModal(this);
+                    this.Visibility = Visibility.Visible;
                 }
                 else
                 {
-                    this.Visibility = Visibility.Visible;
+                    var mainShell = WindowNavigator.GetMainShell();
+                    if (mainShell != null)
+                    {
+                        mainShell.ShowGlobalModal(this);
+                    }
+                    else
+                    {
+                        this.Visibility = Visibility.Visible;
+                    }
                 }
 
                 // Focus on DisplayName
@@ -153,14 +162,22 @@ namespace SteamPluginManager.Views
                 _photoRemoved = false;
                 HideValidation();
 
-                var mainShell = WindowNavigator.GetMainShell();
-                if (mainShell != null)
+                if (IsStandaloneHost)
                 {
-                    mainShell.HideGlobalModal();
+                    this.Visibility = Visibility.Collapsed;
+                    ModalClosed?.Invoke();
                 }
                 else
                 {
-                    this.Visibility = Visibility.Collapsed;
+                    var mainShell = WindowNavigator.GetMainShell();
+                    if (mainShell != null)
+                    {
+                        mainShell.HideGlobalModal();
+                    }
+                    else
+                    {
+                        this.Visibility = Visibility.Collapsed;
+                    }
                 }
             });
         }
@@ -180,21 +197,6 @@ namespace SteamPluginManager.Views
             {
                 if (AvatarPreviewName != null) AvatarPreviewName.Text = name;
                 if (AvatarPreviewInitial != null) AvatarPreviewInitial.Text = name[0].ToString().ToUpperInvariant();
-            }
-
-            // Update Avatar Bio
-            if (AvatarPreviewBio != null)
-            {
-                if (string.IsNullOrWhiteSpace(bio))
-                {
-                    AvatarPreviewBio.Text = "No bio provided.";
-                    AvatarPreviewBio.FontStyle = FontStyles.Italic;
-                }
-                else
-                {
-                    AvatarPreviewBio.Text = bio;
-                    AvatarPreviewBio.FontStyle = FontStyles.Normal;
-                }
             }
 
             // Update Character Counts

@@ -4,16 +4,13 @@
       xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
       x:Name="SettingsPanel"
       Margin="28,22,28,18">
-    <Grid.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </Grid.Resources>
 
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="*"/>
     </Grid.RowDefinitions>
 
-    <TextBlock Grid.Row="0" Text="Settings" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,18"/>
+    <TextBlock Grid.Row="0" Text="Settings" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,18"/>
 
     <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>

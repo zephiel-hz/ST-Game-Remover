@@ -3,15 +3,9 @@
   <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="Dark.xaml" />
   </ResourceDictionary.MergedDictionaries>
-  <SolidColorBrush x:Key="BackgroundBrush" Color="#0B1017"/>
   <SolidColorBrush x:Key="AccentBrush" Color="#3B82F6"/>
-  <SolidColorBrush x:Key="AccentCtaBrush" Color="#1D4ED8"/>
-  <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#1D4ED8"/>
-  <SolidColorBrush x:Key="HoverBrush" Color="#172B49"/>
-  <SolidColorBrush x:Key="SelectedBrush" Color="#102E5C"/>
-  <SolidColorBrush x:Key="HeaderBackgroundBrush" Color="#0D131A"/>
-  <SolidColorBrush x:Key="CardBackgroundBrush" Color="#141D27"/>
-  <SolidColorBrush x:Key="InputBackgroundBrush" Color="#0F1720"/>
-  <SolidColorBrush x:Key="ComboBoxBackgroundBrush" Color="#141D27"/>
+  <SolidColorBrush x:Key="AccentCtaBrush" Color="#1D56B8"/>
+  <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#1D56B8"/>
+  <SolidColorBrush x:Key="SelectedBrush" Color="#1B2433"/>
   <SolidColorBrush x:Key="ScrollBarThumbHoverBrush" Color="#3B82F6"/>
 </ResourceDictionary>

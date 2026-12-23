@@ -29,6 +29,12 @@ namespace SteamPluginManager.Views
             _progressTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, ProgressTimer_Tick, Dispatcher);
         }
 
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            Services.Diagnostics.RenderStabilityHelper.ApplyDesktopWindowRenderMode(this);
+        }
+
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             if (Resources["IntroStoryboard"] is Storyboard storyboard)

@@ -4,9 +4,6 @@
       xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
       xmlns:recomp="clr-namespace:SteamPluginManager.Views.Recomp"
       x:Name="DetailPanel">
-    <Grid.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </Grid.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
         <StackPanel>
@@ -53,7 +50,7 @@
                     </Border>
                     <StackPanel Grid.Column="1" Margin="24,0,24,4" VerticalAlignment="Bottom">
                         <TextBlock x:Name="DetailOriginText" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
-                        <TextBlock x:Name="DetailTitleText" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="DetailTitleText" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap"/>
                         <TextBlock x:Name="DetailGameText" FontSize="13.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,6,0,0"/>
 
                         <!-- Inline Download Progress -->

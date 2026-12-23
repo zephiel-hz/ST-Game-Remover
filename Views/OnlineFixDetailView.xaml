@@ -137,16 +137,6 @@
         <StackPanel>
             <!-- Full-Bleed Cinematic Hero Section -->
             <Grid x:Name="ThumbnailBorder" MinHeight="430" ClipToBounds="True" Background="{DynamicResource BackgroundBrush}">
-                <!-- Theme-Aware Radial Ambient Glow -->
-                <Border Background="{DynamicResource AccentBrush}" Opacity="0.14" IsHitTestVisible="False">
-                    <Border.OpacityMask>
-                        <RadialGradientBrush Center="0.6,0.35" GradientOrigin="0.6,0.35" RadiusX="0.7" RadiusY="0.8">
-                            <GradientStop Color="#FFFFFFFF" Offset="0"/>
-                            <GradientStop Color="#00FFFFFF" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Border.OpacityMask>
-                </Border>
-
                 <!-- Hero Artwork Background -->
                 <Image x:Name="GameThumbnail"
                        Stretch="UniformToFill"
@@ -213,7 +203,7 @@
                            HorizontalAlignment="Right"
                            VerticalAlignment="Top"
                            Margin="0,30,24,0"
-                           FontFamily="Consolas"
+                           FontFamily="{StaticResource AppMonoFontFamily}"
                            FontSize="9.5"
                            Foreground="White"
                            Opacity="0.36"
@@ -259,7 +249,7 @@
 
                         <!-- Huge Bold Uppercase Game Title -->
                         <TextBlock x:Name="GameNameDetail"
-                                   FontSize="44"
+                                   FontSize="36"
                                    FontWeight="Black"
                                    Foreground="{DynamicResource ForegroundBrush}"
                                    TextWrapping="Wrap"

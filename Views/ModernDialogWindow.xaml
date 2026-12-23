@@ -15,35 +15,49 @@
         KeyDown="Window_KeyDown">
 
     <Window.Resources>
-        <!-- Modern Dialog Button Base Style (Modeled from Request Modal) -->
+        <!-- Modern Dialog Button Base Style (Linear / Raycast) -->
         <Style x:Key="ModernDialogButton" TargetType="Button">
-            <Setter Property="MinWidth" Value="105"/>
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="Padding" Value="16,8"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="MinWidth" Value="88"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}"
+                        <Border x:Name="focusRing"
+                                BorderBrush="Transparent"
+                                BorderThickness="1.5"
+                                CornerRadius="8"
+                                Padding="2"
+                                Margin="-3"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border x:Name="border"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="7"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.9"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.88"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.8"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.74"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="border" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="focusRing" Property="BorderBrush" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="GamepadFocused">
+                                <Setter TargetName="focusRing" Property="BorderBrush" Value="#FFFFFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -85,13 +99,19 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="btnBorder" Background="Transparent" CornerRadius="4">
+                        <Border x:Name="btnBorder" Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" CornerRadius="5">
                             <TextBlock Text="✕" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="btnBorder" Property="Background" Value="#22EF4444"/>
                                 <Setter TargetName="btnBorder" Property="TextBlock.Foreground" Value="#EF4444"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="btnBorder" Property="BorderBrush" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="GamepadFocused">
+                                <Setter TargetName="btnBorder" Property="BorderBrush" Value="#FFFFFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -100,11 +120,13 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="16"
-            Background="{DynamicResource CardBackgroundBrush}"
+    <Border x:Name="DialogOuterBorder"
+            Margin="16"
+            Background="{DynamicResource BackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="8">
+            CornerRadius="12"
+            ClipToBounds="True">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/> <!-- Header -->
@@ -112,13 +134,13 @@
                 <RowDefinition Height="Auto"/> <!-- Footer / Action Buttons -->
             </Grid.RowDefinitions>
 
-            <!-- Header with Icon Badge, Title and Close Button -->
-            <Border Grid.Row="0"
-                    Background="{DynamicResource HeaderBackgroundBrush}"
+            <!-- Header with Compact Icon, Title and Close Button -->
+            <Border x:Name="DialogHeaderBorder"
+                    Grid.Row="0"
+                    Background="Transparent"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="0,0,0,1"
-                    CornerRadius="7,7,0,0"
-                    Padding="18,14"
+                    Padding="20,14"
                     MouseLeftButtonDown="Header_MouseLeftButtonDown">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -127,20 +149,20 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Icon Badge -->
+                    <!-- Compact Icon Indicator -->
                     <Border x:Name="IconBadgeBorder"
                             Grid.Column="0"
-                            Width="34" Height="34"
+                            Width="26" Height="26"
                             CornerRadius="6"
-                            Background="{DynamicResource ButtonBackgroundBrush}"
+                            Background="{DynamicResource CardBackgroundBrush}"
                             BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
-                            Margin="0,0,12,0"
+                            Margin="0,0,10,0"
                             VerticalAlignment="Center">
                         <TextBlock x:Name="IconGlyphText"
                                    Text="&#xE897;"
                                    FontFamily="Segoe MDL2 Assets"
-                                   FontSize="15"
+                                   FontSize="12.5"
                                    Foreground="{DynamicResource AccentBrush}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"/>
@@ -150,14 +172,15 @@
                     <TextBlock x:Name="TitleTextBlock"
                                Grid.Column="1"
                                Text="Confirm Delete"
-                               FontSize="14.5"
-                               FontWeight="Bold"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
                                Foreground="{DynamicResource ForegroundBrush}"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
 
                     <!-- Close Button -->
-                    <Button Grid.Column="2"
+                    <Button x:Name="DialogCloseButton"
+                            Grid.Column="2"
                             Style="{StaticResource DialogCloseButton}"
                             Click="CloseButton_Click"
                             ToolTip="Close (Esc)"/>
@@ -173,22 +196,34 @@
                           helpers:SmoothScrollViewerHelper.EnableSmoothScrolling="True">
                 <TextBlock x:Name="MessageTextBlock"
                            Text="Message details go here..."
-                           FontSize="13.5"
-                           LineHeight="21"
+                           FontSize="12.5"
+                           LineHeight="20"
                            Foreground="{DynamicResource ForegroundBrush}"
                            TextWrapping="Wrap"/>
             </ScrollViewer>
 
-            <!-- Footer / Action Buttons -->
-            <Border Grid.Row="2"
-                    Background="{DynamicResource HeaderBackgroundBrush}"
+            <!-- Elevated Footer Strip / Action Buttons -->
+            <Border x:Name="DialogFooterBorder"
+                    Grid.Row="2"
+                    Background="{DynamicResource CardBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="0,1,0,0"
-                    CornerRadius="0,0,7,7"
-                    Padding="20,16">
-                <StackPanel x:Name="ButtonsPanel"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Right">
+                    Padding="20,12">
+                <DockPanel>
+                    <TextBlock x:Name="BigPicturePromptStrip"
+                               DockPanel.Dock="Left"
+                               Text="Confirm: Select   ·   Back: Cancel"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#94A3B8"
+                               VerticalAlignment="Center"
+                               Margin="0,0,18,0"
+                               Visibility="Collapsed"/>
+
+                    <StackPanel x:Name="ButtonsPanel"
+                                DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right">
                     <!-- Cancel Button -->
                     <Button x:Name="CancelButton"
                             Content="Cancel"
@@ -210,7 +245,8 @@
                             Content="Yes"
                             Style="{StaticResource PrimaryDialogButton}"
                             Click="PrimaryButton_Click"/>
-                </StackPanel>
+                    </StackPanel>
+                </DockPanel>
             </Border>
         </Grid>
     </Border>

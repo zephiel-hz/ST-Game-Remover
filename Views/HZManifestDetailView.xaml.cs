@@ -1,16 +1,17 @@
 #pragma warning disable CS0103 // The name does not exist
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.IO.Compression;
-using System.Management;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Diagnostics;
 using Microsoft.Web.WebView2.Core;
@@ -18,6 +19,7 @@ using Microsoft.Web.WebView2.Wpf;
 using SteamPluginManager.Models;
 using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Parsing;
+using SteamPluginManager.Services.SystemCheck;
 
 namespace SteamPluginManager.Views
 {
@@ -28,286 +30,98 @@ namespace SteamPluginManager.Views
             "SteamPluginManager", "ThumbnailCache");
 
         private ManifestFile? _currentFile;
-        private FlingTrainerInfo? _currentTrainer;
+        private List<TrainerSourceMatch> _currentTrainers = new();
         private CancellationTokenSource? _trainerCheckCts;
-        private UserSystemSpecs? _localSystemSpecs;
         private static IReadOnlyList<ManifestFile>? _similarGamesCatalog;
         public ObservableCollection<DLCItem> DLCList { get; } = new ObservableCollection<DLCItem>();
 
         private sealed record DownloadResult(string Path, bool DirectToLibrary, IEnumerable<string> DownloadedFiles);
 
-        private class UserSystemSpecs
+        internal sealed class RequirementComponentDisplayRow
         {
-            public string CpuName { get; init; } = "";
-            public long RamGb { get; init; }
-            public string GpuName { get; init; } = "";
-            public string OsName { get; init; } = "";
+            public string Component { get; init; } = string.Empty;
+            public string RequiredText { get; init; } = string.Empty;
+            public string UserSpecText { get; init; } = string.Empty;
+            public string Summary { get; init; } = string.Empty;
+            public string StatusGlyph { get; init; } = "\uE9CE";
+            public Brush StatusBrush { get; init; } = Brushes.Gray;
+            public Brush StatusBgBrush { get; init; } = Brushes.Transparent;
+            public Brush StatusBorderBrush { get; init; } = Brushes.Gray;
         }
 
-        private UserSystemSpecs GetLocalSystemSpecs()
+        private static (string Glyph, Brush TextBrush, Brush BgBrush, Brush BorderBrush) GetStatusVisualPalette(RequirementStatus status)
         {
-            if (_localSystemSpecs is not null)
-                return _localSystemSpecs;
-
-            try
+            return status switch
             {
-                string cpu = "";
-                long ramGb = 0;
-                string gpu = "";
-                string os = "";
+                RequirementStatus.Pass => (
+                    "\uE73E",
+                    CreateFrozenBrush(0x34, 0xD3, 0x99),
+                    CreateFrozenBrush(0x28, 0x10, 0xB9, 0x81),
+                    CreateFrozenBrush(0x55, 0x10, 0xB9, 0x81)),
+                RequirementStatus.Warning => (
+                    "\uE7BA",
+                    CreateFrozenBrush(0xFB, 0xBF, 0x24),
+                    CreateFrozenBrush(0x28, 0xF5, 0x9E, 0x0B),
+                    CreateFrozenBrush(0x55, 0xF5, 0x9E, 0x0B)),
+                RequirementStatus.Fail => (
+                    "\uE711",
+                    CreateFrozenBrush(0xF8, 0x71, 0x71),
+                    CreateFrozenBrush(0x28, 0xEF, 0x44, 0x44),
+                    CreateFrozenBrush(0x55, 0xEF, 0x44, 0x44)),
+                _ => (
+                    "\uE9CE",
+                    CreateFrozenBrush(0x94, 0xA3, 0xB8),
+                    CreateFrozenBrush(0x22, 0x47, 0x55, 0x69),
+                    CreateFrozenBrush(0x44, 0x47, 0x55, 0x69))
+            };
+        }
 
-                using (var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor"))
-                {
-                    foreach (ManagementObject item in searcher.Get())
-                    {
-                        cpu = item["Name"]?.ToString() ?? cpu;
-                        break;
-                    }
-                }
+        private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
 
-                using (var searcher = new ManagementObjectSearcher("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem"))
-                {
-                    foreach (ManagementObject item in searcher.Get())
-                    {
-                        if (long.TryParse(item["TotalPhysicalMemory"]?.ToString(), out var total))
-                            ramGb = total / 1024 / 1024 / 1024;
-                        break;
-                    }
-                }
+        private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            return brush;
+        }
 
-                using (var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController"))
+        internal static IReadOnlyList<RequirementComponentDisplayRow> BuildDisplayRows(RequirementTierEvaluation tier)
+        {
+            return tier.Components.Select(c =>
+            {
+                var (glyph, fg, bg, border) = GetStatusVisualPalette(c.Status);
+                return new RequirementComponentDisplayRow
                 {
-                    foreach (ManagementObject item in searcher.Get())
-                    {
-                        var name = item["Name"]?.ToString();
-                        if (!string.IsNullOrWhiteSpace(name))
-                        {
-                            gpu = name;
-                            break;
-                        }
-                    }
-                }
-
-                using (var searcher = new ManagementObjectSearcher("SELECT Caption FROM Win32_OperatingSystem"))
-                {
-                    foreach (ManagementObject item in searcher.Get())
-                    {
-                        os = item["Caption"]?.ToString() ?? os;
-                        break;
-                    }
-                }
-
-                _localSystemSpecs = new UserSystemSpecs
-                {
-                    CpuName = cpu,
-                    RamGb = ramGb,
-                    GpuName = gpu,
-                    OsName = os
+                    Component = c.Component,
+                    RequiredText = c.RequiredText,
+                    UserSpecText = c.UserSpecText,
+                    Summary = c.Summary,
+                    StatusGlyph = glyph,
+                    StatusBrush = fg,
+                    StatusBgBrush = bg,
+                    StatusBorderBrush = border
                 };
-
-                return _localSystemSpecs;
-            }
-            catch
-            {
-                _localSystemSpecs = new UserSystemSpecs();
-                return _localSystemSpecs;
-            }
+            }).ToList();
         }
 
-        private bool MatchesRam(string text, long ramGb)
+        internal static void ApplyStatusVisuals(RequirementStatus status, TextBlock icon, TextBlock label, string text, Border? badge = null)
         {
-            var gbMatch = Regex.Match(text, @"(\d+)\s*GB", RegexOptions.IgnoreCase);
-            if (gbMatch.Success && int.TryParse(gbMatch.Groups[1].Value, out var reqGb))
-                return ramGb >= reqGb;
-
-            var mbMatch = Regex.Match(text, @"(\d+)\s*MB", RegexOptions.IgnoreCase);
-            if (mbMatch.Success && int.TryParse(mbMatch.Groups[1].Value, out var reqMb))
-                return ramGb * 1024 >= reqMb;
-
-            return false;
-        }
-
-        private bool MatchesCpu(string text, string cpu)
-        {
-            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(cpu))
-                return false;
-
-            var normalizedCpu = cpu.ToLowerInvariant();
-            var requirement = text.ToLowerInvariant();
-
-            if (requirement.Contains("intel") && normalizedCpu.Contains("intel"))
+            var (glyph, fg, bg, border) = GetStatusVisualPalette(status);
+            icon.Text = glyph;
+            icon.Foreground = fg;
+            label.Text = text;
+            label.Foreground = fg;
+            if (badge != null)
             {
-                if (TryExtractCpuSeries(requirement, out var requiredSeries) && TryExtractCpuSeries(normalizedCpu, out var localSeries))
-                    return localSeries >= requiredSeries;
-                return true;
+                badge.Background = bg;
+                badge.BorderBrush = border;
+                badge.Visibility = Visibility.Visible;
             }
-
-            if (requirement.Contains("amd") && normalizedCpu.Contains("amd"))
-            {
-                if (TryExtractCpuSeries(requirement, out var requiredSeries) && TryExtractCpuSeries(normalizedCpu, out var localSeries))
-                    return localSeries >= requiredSeries;
-                return true;
-            }
-
-            if (requirement.Contains("ryzen") && normalizedCpu.Contains("ryzen"))
-            {
-                if (TryExtractCpuSeries(requirement, out var requiredSeries) && TryExtractCpuSeries(normalizedCpu, out var localSeries))
-                    return localSeries >= requiredSeries;
-                return true;
-            }
-
-            if (requirement.Contains("ghz") || requirement.Contains("mhz"))
-                return !string.IsNullOrWhiteSpace(normalizedCpu);
-
-            if (TryExtractCpuSeries(requirement, out var cpuRequirementSeries) && TryExtractCpuSeries(normalizedCpu, out var cpuLocalSeries))
-                return cpuLocalSeries >= cpuRequirementSeries;
-
-            return false;
-        }
-
-        private bool TryExtractCpuSeries(string text, out int series)
-        {
-            series = 0;
-            var match = Regex.Match(text, @"i([3579])", RegexOptions.IgnoreCase);
-            if (match.Success && int.TryParse(match.Groups[1].Value, out series))
-                return true;
-
-            match = Regex.Match(text, @"ryzen\s*([3579])", RegexOptions.IgnoreCase);
-            if (match.Success && int.TryParse(match.Groups[1].Value, out series))
-                return true;
-
-            match = Regex.Match(text, @"core\s*2", RegexOptions.IgnoreCase);
-            if (match.Success)
-            {
-                series = 2;
-                return true;
-            }
-
-            return false;
-        }
-
-        private bool MatchesGpu(string text, string gpu)
-        {
-            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(gpu))
-                return false;
-
-            var normalizedGpu = gpu.ToLowerInvariant();
-            var requirement = text.ToLowerInvariant();
-
-            if (TryExtractGpuSeries(requirement, out var requiredSeries, out var requiredBrand) && TryExtractGpuSeries(normalizedGpu, out var localSeries, out var localBrand))
-            {
-                if (!string.IsNullOrWhiteSpace(requiredBrand) && requiredBrand == localBrand)
-                    return localSeries >= requiredSeries;
-                return false;
-            }
-
-            if (requirement.Contains("directx") && !string.IsNullOrWhiteSpace(normalizedGpu))
-                return true;
-            if (requirement.Contains("compatible video card") && !string.IsNullOrWhiteSpace(normalizedGpu))
-                return true;
-            if (requirement.Contains("graphics card") && !string.IsNullOrWhiteSpace(normalizedGpu))
-                return true;
-            if (requirement.Contains("video card") && !string.IsNullOrWhiteSpace(normalizedGpu))
-                return true;
-
-            if (requirement.Contains("geforce") && normalizedGpu.Contains("geforce"))
-                return true;
-            if (requirement.Contains("radeon") && normalizedGpu.Contains("radeon"))
-                return true;
-            if (requirement.Contains("intel") && normalizedGpu.Contains("intel"))
-                return true;
-            if (requirement.Contains("nvidia") && normalizedGpu.Contains("nvidia"))
-                return true;
-
-            return false;
-        }
-
-        private bool TryExtractGpuSeries(string text, out int series, out string brand)
-        {
-            series = 0;
-            brand = string.Empty;
-            var normalizedText = text.ToLowerInvariant();
-
-            var match = Regex.Match(normalizedText, @"(gtx|rtx|nvidia)\s*([0-9]{3,4})", RegexOptions.IgnoreCase);
-            if (match.Success && int.TryParse(match.Groups[2].Value, out series))
-            {
-                brand = "nvidia";
-                return true;
-            }
-
-            match = Regex.Match(normalizedText, @"(rx|radeon)\s*([0-9]{3,4})", RegexOptions.IgnoreCase);
-            if (match.Success && int.TryParse(match.Groups[2].Value, out series))
-            {
-                brand = "amd";
-                return true;
-            }
-
-            match = Regex.Match(normalizedText, @"vega\s*(\d+)", RegexOptions.IgnoreCase);
-            if (match.Success && int.TryParse(match.Groups[1].Value, out series))
-            {
-                brand = "amd";
-                return true;
-            }
-
-            if (normalizedText.Contains("geforce") || normalizedText.Contains("nvidia"))
-            {
-                brand = "nvidia";
-                return false;
-            }
-
-            if (normalizedText.Contains("radeon") || normalizedText.Contains("rx") || normalizedText.Contains("vega"))
-            {
-                brand = "amd";
-                return false;
-            }
-
-            if (normalizedText.Contains("intel"))
-            {
-                brand = "intel";
-                return false;
-            }
-
-            return false;
-        }
-
-        private bool MatchesOs(string text, string osName)
-        {
-            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(osName))
-                return false;
-
-            return text.Contains("windows", StringComparison.OrdinalIgnoreCase) && osName.Contains("windows", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private bool HasRequirement(string text, string pattern)
-        {
-            return Regex.IsMatch(text ?? string.Empty, pattern, RegexOptions.IgnoreCase);
-        }
-
-        private void UpdateRequirementStatus(string requirementText, TextBlock icon, TextBlock label, bool isRecommended)
-        {
-            if (string.IsNullOrWhiteSpace(requirementText))
-            {
-                icon.Text = "\uE711";
-                icon.Foreground = System.Windows.Media.Brushes.Gray;
-                label.Text = isRecommended ? "No recommended requirements available" : "No minimum requirements available";
-                return;
-            }
-
-            var specs = GetLocalSystemSpecs();
-            bool ramMatch = !HasRequirement(requirementText, @"ram|memory|\d+\s*gb") || MatchesRam(requirementText, specs.RamGb);
-            bool cpuMatch = !HasRequirement(requirementText, @"cpu|processor|intel|amd|ryzen|core") || MatchesCpu(requirementText, specs.CpuName);
-            bool gpuMatch = !HasRequirement(requirementText, @"gpu|graphics|video|geforce|radeon|nvidia|intel") || MatchesGpu(requirementText, specs.GpuName);
-            bool osMatch = !HasRequirement(requirementText, @"os|operating|windows|linux|mac") || MatchesOs(requirementText, specs.OsName);
-
-            bool meets = ramMatch && cpuMatch && gpuMatch && osMatch;
-
-            Logger.Log($"[HZManifestDetailView] Requirement debug: CPU='{specs.CpuName}' RAM='{specs.RamGb}GB' GPU='{specs.GpuName}' OS='{specs.OsName}' | ram={ramMatch} cpu={cpuMatch} gpu={gpuMatch} os={osMatch} | text='{requirementText.Replace("\r", "").Replace("\n", " ")}'");
-
-            icon.Text = meets ? "\uE73E" : "\uE711";
-            icon.Foreground = meets ? System.Windows.Media.Brushes.Green : System.Windows.Media.Brushes.Red;
-            label.Text = meets
-                ? (isRecommended ? "Likely meets recommended specs" : "Meets minimum requirements")
-                : (isRecommended ? "May not meet recommended specs" : "Does not meet minimum requirements");
         }
 
         private void ShowMoreDlcButton_Click(object sender, RoutedEventArgs e)
@@ -353,7 +167,7 @@ namespace SteamPluginManager.Views
             {
                 RegisterTextElements();
                 DisplayFileDetails();
-                UpdateLayoutMode(ActualWidth < 680);
+                UpdateLayoutMode(ActualWidth);
             }
             catch (Exception ex)
             {
@@ -363,14 +177,41 @@ namespace SteamPluginManager.Views
 
         private void HZManifestDetailView_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            bool isCompact = e.NewSize.Width < 680;
-            UpdateLayoutMode(isCompact);
+            UpdateLayoutMode(e.NewSize.Width);
         }
 
-        private void UpdateLayoutMode(bool isCompact)
+        private void UpdateLayoutMode(double availableWidth)
         {
+            bool isCompact = availableWidth > 0 && availableWidth < 680;
+            bool isNarrowStore = availableWidth > 0 && availableWidth < 920;
+
             try
             {
+                if (FindName("StoreBodyGrid") is Grid storeGrid &&
+                    FindName("StoreSidebarColumn") is ColumnDefinition sidebarCol &&
+                    FindName("LeftShowcaseStack") is FrameworkElement leftStack &&
+                    FindName("RightDetailsCard") is Border rightCard)
+                {
+                    if (isNarrowStore)
+                    {
+                        sidebarCol.Width = new GridLength(0);
+                        Grid.SetColumn(rightCard, 0);
+                        Grid.SetRow(rightCard, 0);
+                        rightCard.Margin = new Thickness(0, 0, 0, 16);
+                        Grid.SetColumn(leftStack, 0);
+                        Grid.SetRow(leftStack, 1);
+                    }
+                    else
+                    {
+                        sidebarCol.Width = new GridLength(320);
+                        Grid.SetColumn(leftStack, 0);
+                        Grid.SetRow(leftStack, 0);
+                        Grid.SetColumn(rightCard, 1);
+                        Grid.SetRow(rightCard, 0);
+                        rightCard.Margin = new Thickness(24, 0, 0, 0);
+                    }
+                }
+
                 if (FindName("SystemRequirementsGrid") is Grid sysGrid)
                 {
                     var minCard = FindName("MinRequirementsCard") as Border;
@@ -391,7 +232,7 @@ namespace SteamPluginManager.Views
                         {
                             Grid.SetColumn(minCard, 0);
                             Grid.SetRow(minCard, 0);
-                            minCard.Margin = new Thickness(0, 0, 0, 8);
+                            minCard.Margin = new Thickness(0, 0, 0, 12);
                         }
                         if (recCard != null)
                         {
@@ -422,12 +263,49 @@ namespace SteamPluginManager.Views
                     }
                 }
 
+                if (FindName("HeroForegroundGrid") is Grid heroGrid)
+                {
+                    heroGrid.Margin = isCompact ? new Thickness(20, 16, 20, 20) : new Thickness(44, 24, 44, 26);
+                }
+
                 if (FindName("MainContentStackPanel") is StackPanel mainStack)
                 {
-                    mainStack.Margin = isCompact ? new Thickness(20, 16, 20, 24) : new Thickness(44, 24, 44, 48);
+                    mainStack.Margin = isCompact ? new Thickness(20, 8, 20, 24) : new Thickness(44, 8, 44, 48);
                 }
             }
             catch { }
+        }
+
+        private void DetailSectionTab_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded)
+                return;
+
+            var overview = FindName("OverviewAndMediaBlock") as FrameworkElement;
+            var moreInfo = FindName("MoreInfoSection") as FrameworkElement;
+            var dlcCard = FindName("DlcSectionCard") as FrameworkElement;
+            var specsBlock = FindName("SystemRequirementsBlock") as FrameworkElement;
+            if (overview == null || moreInfo == null || dlcCard == null || specsBlock == null)
+                return;
+
+            bool showAll = ReferenceEquals(sender, FindName("TabAllRadio"));
+            bool showMedia = ReferenceEquals(sender, FindName("TabMediaRadio"));
+            bool showDlc = ReferenceEquals(sender, FindName("TabDlcRadio"));
+            bool showSpecs = ReferenceEquals(sender, FindName("TabSpecsRadio"));
+
+            overview.Visibility = (showAll || showMedia) ? Visibility.Visible : Visibility.Collapsed;
+            dlcCard.Visibility = (showAll || showDlc) ? Visibility.Visible : Visibility.Collapsed;
+            specsBlock.Visibility = (showAll || showSpecs) ? Visibility.Visible : Visibility.Collapsed;
+            moreInfo.Visibility = (showAll || showDlc || showSpecs) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void MainScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            if (FindName("ThumbnailBorder") is FrameworkElement backdrop)
+            {
+                double fade = Math.Clamp(1.0 - (e.VerticalOffset / 520.0) * 0.62, 0.38, 1.0);
+                backdrop.Opacity = fade;
+            }
         }
 
         public void SetFile(ManifestFile file)
@@ -711,38 +589,15 @@ namespace SteamPluginManager.Views
                 }
 
                 string luaContent = await File.ReadAllTextAsync(luaFiles[0]);
-                var dlcEntries = LuaManifestParser.ExtractDlcEntries(luaContent);
-                if (dlcEntries.Count == 0)
+                var dlcItems = await SupabaseDlcService.SyncDlcItemsFromLuaContentAsync(gameAppId, luaContent, baseGameName: _currentFile?.Name);
+                if (dlcItems.Count == 0)
                 {
                     Logger.Log("[HZManifestDetailView] No DLC app IDs found in lua file");
                     return;
                 }
 
-                var dlcAppIds = dlcEntries.Select(e => e.AppId).ToList();
-                var dlcNames = await SteamDlcNameFetcher.FetchDlcNamesAsync(dlcAppIds);
-                var dlcItems = new List<DLCItem>();
-                foreach (var entry in dlcEntries)
-                {
-                    var dlcName = !string.IsNullOrWhiteSpace(entry.Name)
-                        ? entry.Name
-                        : dlcNames.ContainsKey(entry.AppId)
-                            ? dlcNames[entry.AppId]
-                            : $"DLC {entry.AppId}";
-
-                    dlcItems.Add(new DLCItem
-                    {
-                        AppId = entry.AppId,
-                        Name = dlcName,
-                        FetchDate = DateTime.UtcNow
-                    });
-                }
-
-                if (dlcItems.Count > 0)
-                {
-                    await SupabaseDlcService.UpsertDlcItemsAsync(gameAppId, dlcItems);
-                    Logger.Log($"[HZManifestDetailView] Stored {dlcItems.Count} DLC items for game {gameAppId}");
-                    await LoadDlcListAsync();
-                }
+                Logger.Log($"[HZManifestDetailView] Stored {dlcItems.Count} DLC items for game {gameAppId}");
+                await LoadDlcListAsync();
             }
             catch (Exception ex)
             {
@@ -754,7 +609,8 @@ namespace SteamPluginManager.Views
         {
             try
             {
-                if (_currentFile?.AppId == null)
+                var targetFile = _currentFile;
+                if (targetFile?.AppId is not int appId || appId <= 0)
                     return;
 
                 var statusText = FindName("DlcStatusText") as TextBlock;
@@ -762,36 +618,65 @@ namespace SteamPluginManager.Views
                 var previewItemsControl = FindName("DlcPreviewItemsControl") as ItemsControl;
                 var showMoreButton = FindName("ShowMoreDlcButton") as Button;
 
-                if (statusText != null)
+                void ApplyDlcItemsToUi(IReadOnlyList<DLCItem> items)
                 {
-                    statusText.Text = "Loading DLC list...";
-                    statusText.Visibility = Visibility.Visible;
-                }
+                    if (_currentFile != targetFile)
+                        return;
 
-                if (emptyText != null)
-                    emptyText.Visibility = Visibility.Collapsed;
+                    DLCList.Clear();
+                    foreach (var item in items)
+                        DLCList.Add(item);
 
-                var dlcItems = await SupabaseDlcService.GetDlcItemsAsync(_currentFile.AppId.Value);
-                DLCList.Clear();
+                    if (previewItemsControl != null)
+                        previewItemsControl.ItemsSource = DLCList.Take(3).ToList();
 
-                foreach (var item in dlcItems)
-                    DLCList.Add(item);
+                    if (showMoreButton != null)
+                        showMoreButton.Visibility = items.Count > 3 ? Visibility.Visible : Visibility.Collapsed;
 
-                if (previewItemsControl != null)
-                {
-                    previewItemsControl.ItemsSource = DLCList.Take(3).ToList();
-                }
-
-                if (showMoreButton != null)
-                {
-                    showMoreButton.Visibility = dlcItems.Count > 3 ? Visibility.Visible : Visibility.Collapsed;
-                }
-
-                if (dlcItems.Count == 0)
-                {
                     if (emptyText != null)
-                        emptyText.Visibility = Visibility.Visible;
+                        emptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 }
+
+                var rawCachedDlc = CacheManager.GetCachedDlcItems(appId);
+                var cachedDlc = rawCachedDlc != null
+                    ? SupabaseDlcService.FilterValidDlcItems(rawCachedDlc, appId, targetFile.Name)
+                    : null;
+                if (cachedDlc != null && cachedDlc.Count > 0)
+                {
+                    ApplyDlcItemsToUi(cachedDlc);
+                    if (statusText != null) statusText.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    DLCList.Clear();
+                    if (previewItemsControl != null) previewItemsControl.ItemsSource = null;
+                    if (showMoreButton != null) showMoreButton.Visibility = Visibility.Collapsed;
+                    if (emptyText != null) emptyText.Visibility = Visibility.Collapsed;
+                    if (statusText != null)
+                    {
+                        statusText.Text = "Loading DLC list...";
+                        statusText.Visibility = Visibility.Visible;
+                    }
+                }
+
+                bool allowLuaFallback = targetFile.IsFolderStorage ||
+                                        string.IsNullOrWhiteSpace(targetFile.FileUrl) ||
+                                        targetFile.FileUrl.EndsWith(".lua", StringComparison.OrdinalIgnoreCase);
+
+                var dlcItems = await SupabaseDlcService.GetOrFetchDlcItemsAsync(
+                    appId,
+                    ResolveFolderPath(),
+                    allowLuaFallback,
+                    baseGameName: targetFile.Name);
+
+                if (_currentFile != targetFile)
+                    return;
+
+                var effectiveDlc = dlcItems.Count > 0
+                    ? dlcItems
+                    : (cachedDlc ?? new List<DLCItem>());
+
+                ApplyDlcItemsToUi(effectiveDlc);
 
                 if (statusText != null)
                     statusText.Visibility = Visibility.Collapsed;
@@ -937,6 +822,20 @@ namespace SteamPluginManager.Views
                     return;
                 }
 
+                if (FindName("TabAllRadio") is RadioButton tabAll)
+                    tabAll.IsChecked = true;
+                if (FindName("MainScrollViewer") is ScrollViewer sv)
+                    sv.ScrollToVerticalOffset(0);
+                if (FindName("ThumbnailBorder") is FrameworkElement backdrop)
+                    backdrop.Opacity = 1.0;
+                if (FindName("GameThumbnail") is Image heroImg)
+                    heroImg.Source = null;
+                if (FindName("GameLogoWatermark") is Image logoImg)
+                {
+                    logoImg.Source = null;
+                    logoImg.Visibility = Visibility.Collapsed;
+                }
+
                 _ = LoadBannerAsync();
                 _ = LoadSteamRichMetadataAsync();
                 _ = LoadRelatedAvailabilityAsync();
@@ -985,41 +884,7 @@ namespace SteamPluginManager.Views
                 if (FindName("DescriptionDetail") is TextBlock descriptionDetail)
                     descriptionDetail.Text = desc;
 
-                if (!string.IsNullOrWhiteSpace(_currentFile.MinimumRequirements))
-                {
-                    if (FindName("MinimumRequirementsDetail") is TextBlock minReqDetail)
-                        minReqDetail.Text = _currentFile.MinimumRequirements;
-                    if (FindName("MinRequirementsBorder") is Border minReqBorder)
-                        minReqBorder.Visibility = Visibility.Visible;
-                    if (FindName("MinRequirementsEmpty") is TextBlock minReqEmpty)
-                        minReqEmpty.Visibility = Visibility.Collapsed;
-                }
-
-
-                if (FindName("MinRequirementsStatusIcon") is TextBlock minStatusIcon &&
-                    FindName("MinRequirementsStatusText") is TextBlock minStatusText)
-                {
-                    UpdateRequirementStatus(_currentFile.MinimumRequirements, minStatusIcon, minStatusText, false);
-                }
-
-                // Display Recommended Requirements
-
-                if (!string.IsNullOrWhiteSpace(_currentFile.RecommendedRequirements))
-                {
-                    if (FindName("RecommendedRequirementsDetail") is TextBlock recReqDetail)
-                        recReqDetail.Text = _currentFile.RecommendedRequirements;
-                    if (FindName("RecRequirementsBorder") is Border recReqBorder)
-                        recReqBorder.Visibility = Visibility.Visible;
-                    if (FindName("RecRequirementsEmpty") is TextBlock recReqEmpty)
-                        recReqEmpty.Visibility = Visibility.Collapsed;
-                }
-
-
-                if (FindName("RecRequirementsStatusIcon") is TextBlock recStatusIcon &&
-                    FindName("RecRequirementsStatusText") is TextBlock recStatusText)
-                {
-                    UpdateRequirementStatus(_currentFile.RecommendedRequirements, recStatusIcon, recStatusText, true);
-                }
+                _ = EvaluateAndRenderCompatibilityAsync(_currentFile, forceRefreshSpecs: false);
 
                 UpdateAddToLibraryButton();
             }
@@ -1027,6 +892,141 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[HZManifestDetailView] Error displaying details: {ex.Message}");
                 ModernMessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void RefreshSpecsButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentFile != null)
+                await EvaluateAndRenderCompatibilityAsync(_currentFile, forceRefreshSpecs: true);
+        }
+
+        private async Task EvaluateAndRenderCompatibilityAsync(ManifestFile targetFile, bool forceRefreshSpecs)
+        {
+            try
+            {
+                var specs = await LocalSystemSpecsService.GetSpecsAsync(forceRefreshSpecs);
+                var report = SystemRequirementsEvaluator.Evaluate(
+                    targetFile.MinimumRequirements,
+                    targetFile.RecommendedRequirements,
+                    specs);
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_currentFile != targetFile)
+                        return;
+
+                    if (FindName("YourPcSpecsBanner") is Border banner)
+                        banner.Visibility = Visibility.Visible;
+                    if (FindName("YourPcSpecsSummaryText") is TextBlock summaryText)
+                        summaryText.Text = specs.FormatCompactSummary();
+
+                    var (_, fg, bg, border) = GetStatusVisualPalette(report.OverallStatus);
+                    if (FindName("YourPcVerdictPill") is Border pill &&
+                        FindName("YourPcVerdictText") is TextBlock pillText)
+                    {
+                        pill.Background = bg;
+                        pill.BorderBrush = border;
+                        pillText.Text = report.OverallBadgeText;
+                        pillText.Foreground = fg;
+                    }
+
+                    if (FindName("CompatVerdictBadge") is Border topBadge &&
+                        FindName("CompatVerdictIcon") is TextBlock topIcon &&
+                        FindName("CompatVerdictText") is TextBlock topText)
+                    {
+                        if (report.OverallStatus == RequirementStatus.Unknown)
+                        {
+                            topBadge.Visibility = Visibility.Collapsed;
+                        }
+                        else
+                        {
+                            ApplyStatusVisuals(report.OverallStatus, topIcon, topText, report.OverallBadgeText, topBadge);
+                        }
+                    }
+
+                    RenderTierCard(
+                        report.Minimum,
+                        "MinRequirementsRows",
+                        "MinRequirementsBorder",
+                        "MinimumRequirementsDetail",
+                        "MinRequirementsEmpty",
+                        "MinRequirementsStatusIcon",
+                        "MinRequirementsStatusText",
+                        "MinRequirementsStatusBadge");
+
+                    RenderTierCard(
+                        report.Recommended,
+                        "RecRequirementsRows",
+                        "RecRequirementsBorder",
+                        "RecommendedRequirementsDetail",
+                        "RecRequirementsEmpty",
+                        "RecRequirementsStatusIcon",
+                        "RecRequirementsStatusText",
+                        "RecRequirementsStatusBadge");
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[HZManifestDetailView] EvaluateAndRenderCompatibilityAsync error: {ex.Message}");
+            }
+        }
+
+        private void RenderTierCard(
+            RequirementTierEvaluation tier,
+            string rowsName,
+            string notesBorderName,
+            string notesTextName,
+            string emptyName,
+            string iconName,
+            string statusTextName,
+            string statusBadgeName)
+        {
+            var rowsControl = FindName(rowsName) as ItemsControl;
+            var notesBorder = FindName(notesBorderName) as Border;
+            var notesText = FindName(notesTextName) as TextBlock;
+            var emptyText = FindName(emptyName) as TextBlock;
+            var statusIcon = FindName(iconName) as TextBlock;
+            var statusLabel = FindName(statusTextName) as TextBlock;
+            var statusBadge = FindName(statusBadgeName) as Border;
+
+            if (!tier.HasRequirements)
+            {
+                if (rowsControl != null)
+                {
+                    rowsControl.ItemsSource = null;
+                    rowsControl.Visibility = Visibility.Collapsed;
+                }
+                if (notesBorder != null) notesBorder.Visibility = Visibility.Collapsed;
+                if (emptyText != null) emptyText.Visibility = Visibility.Visible;
+                if (statusBadge != null) statusBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (emptyText != null) emptyText.Visibility = Visibility.Collapsed;
+
+            if (statusIcon != null && statusLabel != null)
+                ApplyStatusVisuals(tier.OverallStatus, statusIcon, statusLabel, tier.Headline, statusBadge);
+
+            var displayRows = BuildDisplayRows(tier);
+            if (rowsControl != null)
+            {
+                rowsControl.ItemsSource = displayRows;
+                rowsControl.Visibility = displayRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            string? fallbackNotes = displayRows.Count > 0 ? tier.AdditionalNotes : tier.FormattedRawText;
+            if (notesBorder != null && notesText != null)
+            {
+                if (!string.IsNullOrWhiteSpace(fallbackNotes))
+                {
+                    notesText.Text = fallbackNotes;
+                    notesBorder.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    notesBorder.Visibility = Visibility.Collapsed;
+                }
             }
         }
 
@@ -1449,6 +1449,17 @@ namespace SteamPluginManager.Views
                             }
                         }
 
+                        string? fetchedMinReq = null;
+                        string? fetchedRecReq = null;
+                        if (dataEl.TryGetProperty("pc_requirements", out var pcReqEl) && pcReqEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+                        {
+                            if (pcReqEl.TryGetProperty("minimum", out var minEl))
+                                fetchedMinReq = SystemRequirementsEvaluator.CleanAndFormatRequirements(minEl.GetString());
+                            if (pcReqEl.TryGetProperty("recommended", out var recEl))
+                                fetchedRecReq = SystemRequirementsEvaluator.CleanAndFormatRequirements(recEl.GetString());
+                        }
+
+                        bool reqUpdated = false;
                         await Dispatcher.InvokeAsync(() =>
                         {
                             if (_currentFile?.AppId != appId) return;
@@ -1488,7 +1499,22 @@ namespace SteamPluginManager.Views
                                 mgItems.ItemsSource = mediaItems;
                                 mgSection.Visibility = Visibility.Visible;
                             }
+
+                            if (_currentFile != null &&
+                                string.IsNullOrWhiteSpace(_currentFile.MinimumRequirements) &&
+                                string.IsNullOrWhiteSpace(_currentFile.RecommendedRequirements) &&
+                                (!string.IsNullOrWhiteSpace(fetchedMinReq) || !string.IsNullOrWhiteSpace(fetchedRecReq)))
+                            {
+                                _currentFile.MinimumRequirements = fetchedMinReq;
+                                _currentFile.RecommendedRequirements = fetchedRecReq;
+                                reqUpdated = true;
+                            }
                         });
+
+                        if (reqUpdated && _currentFile != null)
+                        {
+                            _ = EvaluateAndRenderCompatibilityAsync(_currentFile, forceRefreshSpecs: false);
+                        }
                     }
                 }
 
@@ -1581,32 +1607,65 @@ namespace SteamPluginManager.Views
             _trainerCheckCts?.Dispose();
             var cts = new CancellationTokenSource();
             _trainerCheckCts = cts;
-            _currentTrainer = null;
+            _currentTrainers = new();
 
             if (FindName("TrainerButton") is Button trainerButton)
+            {
                 trainerButton.Visibility = Visibility.Collapsed;
+                if (!string.IsNullOrWhiteSpace(gameName) && !string.Equals(gameName, "Unknown Game", StringComparison.OrdinalIgnoreCase))
+                {
+                    trainerButton.Content = "CHECKING TRAINER...";
+                    trainerButton.IsEnabled = false;
+                    trainerButton.ToolTip = "Checking FLiNG & H4xMod for available trainers...";
+                    trainerButton.Visibility = Visibility.Visible;
+                }
+            }
 
             if (string.IsNullOrWhiteSpace(gameName) || string.Equals(gameName, "Unknown Game", StringComparison.OrdinalIgnoreCase))
                 return;
 
-            var trainer = await FlingTrainerService.FindTrainerForGameAsync(gameName, cts.Token);
+            var flingTask = FlingTrainerService.FindTrainerForGameAsync(gameName, cts.Token);
+            var h4xTask = H4xModTrainerService.FindTrainersForGameAsync(gameName, cts.Token);
+            await Task.WhenAll(flingTask, h4xTask);
+
             if (cts.IsCancellationRequested || _currentFile?.AppId != appId)
                 return;
 
-            if (trainer != null && FindName("TrainerButton") is Button btn)
+            var matches = new List<TrainerSourceMatch>();
+            if (flingTask.Result != null)
             {
-                _currentTrainer = trainer;
-                btn.ToolTip = string.IsNullOrWhiteSpace(trainer.Summary)
-                    ? $"{trainer.Title} (FLiNG)"
-                    : $"{trainer.Title}\n{trainer.Summary}";
-                btn.Visibility = Visibility.Visible;
+                matches.Add(new TrainerSourceMatch
+                {
+                    SourceName = "FLiNG",
+                    Title = flingTask.Result.Title,
+                    PostUrl = flingTask.Result.PostUrl,
+                    Summary = flingTask.Result.Summary
+                });
+            }
+            matches.AddRange(h4xTask.Result);
+
+            if (FindName("TrainerButton") is Button btn)
+            {
+                if (matches.Count > 0)
+                {
+                    _currentTrainers = matches;
+                    var sources = string.Join(", ", matches.Select(m => m.SourceName).Distinct(StringComparer.OrdinalIgnoreCase));
+                    btn.Content = "TRAINER";
+                    btn.IsEnabled = true;
+                    btn.ToolTip = $"Download Trainer ({sources})";
+                    btn.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    btn.Visibility = Visibility.Collapsed;
+                }
             }
         }
 
         private async void TrainerButton_Click(object sender, RoutedEventArgs e)
         {
-            var trainer = _currentTrainer;
-            if (trainer == null)
+            var trainers = _currentTrainers;
+            if (trainers == null || trainers.Count == 0)
                 return;
 
             var btn = FindName("TrainerButton") as Button;
@@ -1618,24 +1677,42 @@ namespace SteamPluginManager.Views
 
             try
             {
-                string? downloadUrl = await FlingTrainerService.ResolveDownloadUrlAsync(trainer.PostUrl);
-                if (string.IsNullOrWhiteSpace(downloadUrl))
+                var resolveTasks = trainers.Select(t =>
+                    string.Equals(t.SourceName, "H4xMod", StringComparison.OrdinalIgnoreCase)
+                        ? H4xModTrainerService.ResolveVersionsAsync(t.PostUrl, t.Title)
+                        : FlingTrainerService.ResolveAllVersionsAsync(t.PostUrl)).ToList();
+
+                var resolvedGroups = await Task.WhenAll(resolveTasks);
+                var allVersions = resolvedGroups.SelectMany(g => g).ToList();
+
+                if (allVersions.Count == 0)
                 {
-                    Process.Start(new ProcessStartInfo(trainer.PostUrl) { UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo(trainers[0].PostUrl) { UseShellExecute = true });
                     return;
                 }
 
-                string suggestedFileName = await FlingTrainerService.GetSuggestedFileNameAsync(
-                    downloadUrl,
-                    trainer.Title,
-                    trainer.PostUrl);
+                var picker = new SteamPluginManager.UI.Dialogs.TrainerPickerDialog(_currentFile?.Name ?? trainers[0].Title, allVersions)
+                {
+                    Owner = Window.GetWindow(this)
+                };
+
+                if (picker.ShowDialog() != true || picker.SelectedVersion == null)
+                    return;
+
+                var chosen = picker.SelectedVersion;
+                string suggestedFileName = !string.IsNullOrWhiteSpace(chosen.FileNameHint)
+                    ? chosen.FileNameHint
+                    : await FlingTrainerService.GetSuggestedFileNameAsync(
+                        chosen.DownloadUrl,
+                        chosen.Title,
+                        chosen.RefererUrl);
 
                 var saveDialog = new Microsoft.Win32.SaveFileDialog
                 {
-                    Title = "Save FLiNG Trainer",
+                    Title = $"Save {chosen.SourceName} Trainer",
                     FileName = suggestedFileName,
                     DefaultExt = Path.GetExtension(suggestedFileName),
-                    Filter = "Trainer Files (*.exe;*.zip)|*.exe;*.zip|All Files (*.*)|*.*",
+                    Filter = "Trainer Files (*.exe;*.zip;*.rar;*.7z)|*.exe;*.zip;*.rar;*.7z|All Files (*.*)|*.*",
                     InitialDirectory = Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                         "Downloads")
@@ -1648,9 +1725,9 @@ namespace SteamPluginManager.Views
                     btn.Content = "DOWNLOADING...";
 
                 await FlingTrainerService.DownloadTrainerToFileAsync(
-                    downloadUrl,
+                    chosen.DownloadUrl,
                     saveDialog.FileName,
-                    trainer.PostUrl);
+                    chosen.RefererUrl);
 
                 Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{saveDialog.FileName}\"") { UseShellExecute = true });
                 ModernMessageBox.Show(
@@ -1663,11 +1740,11 @@ namespace SteamPluginManager.Views
             {
                 Logger.Log($"[HZManifestDetailView] Trainer download failed: {ex.Message}");
                 ModernMessageBox.Show(
-                    $"Failed to download trainer directly ({ex.Message}). Opening FLiNG Trainer page in browser.",
+                    $"Failed to download trainer directly ({ex.Message}). Opening trainer page in browser.",
                     "Trainer Download",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
-                Process.Start(new ProcessStartInfo(trainer.PostUrl) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(trainers[0].PostUrl) { UseShellExecute = true });
             }
             finally
             {
@@ -1694,10 +1771,14 @@ namespace SteamPluginManager.Views
                 if (cachedLogo != null)
                     ApplyHeroImageFromFile(cachedLogo, "GameLogoWatermark", showElement: true);
 
-                if (cachedHero != null && cachedLogo != null)
+                bool hasHighResHero = SharedHttpClient.IsHighResHeroCachePath(cachedHero);
+                if (hasHighResHero && cachedLogo != null)
                     return;
 
-                var (heroPath, logoPath) = await SharedHttpClient.EnsureHeroAndLogoCachedAsync(appId, _thumbnailCacheFolder);
+                string? heroPath = hasHighResHero
+                    ? cachedHero
+                    : await SharedHttpClient.EnsureHeroCachedAsync(appId, _thumbnailCacheFolder);
+                string? logoPath = cachedLogo ?? await SharedHttpClient.EnsureLogoCachedAsync(appId, _thumbnailCacheFolder);
                 if (_currentFile?.AppId != appId)
                     return;
 
@@ -1801,6 +1882,9 @@ namespace SteamPluginManager.Views
         }
 
         private async void AddToLibrary_Click(object sender, RoutedEventArgs e)
+            => await ApplyManifestAsync();
+
+        public async Task ApplyManifestAsync()
         {
             try
             {
@@ -2140,6 +2224,7 @@ namespace SteamPluginManager.Views
 
                     // Method 1: Try to get from Application.Current.MainWindow
                     var mainWindow = Application.Current.MainWindow as MainWindow;
+                    mainWindow ??= DataContext as MainWindow;
                     Logger.Log($"[HZManifestDetailView] MainWindow from Application.Current.MainWindow: {(mainWindow != null ? "FOUND" : "NULL")}");
 
                     if (mainWindow == null)
@@ -2685,6 +2770,9 @@ namespace SteamPluginManager.Views
         }
 
         private async void DeleteFiles_Click(object sender, RoutedEventArgs e)
+            => await DeleteFilesAsync();
+
+        public async Task DeleteFilesAsync()
         {
             try
             {
@@ -2695,15 +2783,13 @@ namespace SteamPluginManager.Views
                 }
 
                 int appId = _currentFile.AppId.Value;
+                string gameName = string.IsNullOrWhiteSpace(_currentFile.Name) ? "This game" : _currentFile.Name;
 
-                // Confirm deletion
+                // Confirm removal from library
                 var result = ModernMessageBox.Show(
-                    $"Delete lua and manifest files for {_currentFile.Name}?\n\n" +
-                    "This will remove:\n" +
-                    $"• Lua file: {appId}.lua\n" +
-                    $"• All related manifest files\n\n" +
-                    "You can apply the manifest again after deletion.",
-                    "Confirm Delete",
+                    $"Remove {gameName} from your Steam library?\n\n" +
+                    "You can add it back to your library anytime.",
+                    "Remove from Library",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
 
@@ -2711,7 +2797,16 @@ namespace SteamPluginManager.Views
                     return;
 
                 // Show loading state
-                ShowLoadingState(true, "Deleting files...");
+                WindowNavigator.GetProgressModal()?.Configure(
+                    "Removing from Library",
+                    "Locate Game Data",
+                    "Remove Library Entry",
+                    "Clean Cache Files",
+                    "Finish",
+                    "\uE74D",
+                    gameTitle: _currentFile?.Name,
+                    appId: _currentFile?.AppId?.ToString());
+                ShowLoadingState(true, "Removing from library...");
                 if (FindName("DeleteFilesButton") is Button deleteBtn)
                     deleteBtn.IsEnabled = false;
 
@@ -2838,34 +2933,17 @@ namespace SteamPluginManager.Views
                             // Refresh button to show "Add to Library" again
                             UpdateAddToLibraryButton();
 
-                            if (relatedManifestFiles.Count == 0)
-                            {
-                                ModernMessageBox.Show(
-                                    $"Files deleted successfully!\n\n" +
-                                    $"• Lua file deleted (1)\n" +
-                                    $"• No related manifest files found\n\n" +
-                                    "You can now apply the manifest again from scratch.",
-                                    "Delete Complete",
-                                    MessageBoxButton.OK,
-                                    MessageBoxImage.Information);
-                            }
-                            else
-                            {
-                                ModernMessageBox.Show(
-                                    $"Files deleted successfully!\n\n" +
-                                    $"Lua file: 1\n" +
-                                    $"Manifest files: {filesDeleted - 1}\n" +
-                                    $"Total: {filesDeleted} file(s) removed\n\n" +
-                                    "You can now apply the manifest again from scratch.",
-                                    "Delete Complete",
-                                    MessageBoxButton.OK,
-                                    MessageBoxImage.Information);
-                            }
+                            ModernMessageBox.Show(
+                                $"{gameName} has been removed from your Steam library.\n\n" +
+                                "You can add it back to your library anytime.",
+                                "Removed from Library",
+                                MessageBoxButton.OK,
+                                MessageBoxImage.Information);
                         });
                     }
                     catch (Exception ex)
                     {
-                        Logger.Log($"[HZManifestDetailView] Error deleting files: {ex.Message}");
+                        Logger.Log($"[HZManifestDetailView] Error removing from library: {ex.Message}");
                         Dispatcher.Invoke(() =>
                         {
                             ShowLoadingState(false);
@@ -2873,8 +2951,8 @@ namespace SteamPluginManager.Views
                                 btn.IsEnabled = true;
 
                             ModernMessageBox.Show(
-                                $"Error deleting files:\n{ex.Message}",
-                                "Delete Error",
+                                $"Failed to remove game from library:\n{ex.Message}",
+                                "Remove Error",
                                 MessageBoxButton.OK,
                                 MessageBoxImage.Error);
                         });

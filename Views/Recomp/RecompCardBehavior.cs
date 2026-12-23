@@ -8,6 +8,24 @@ namespace SteamPluginManager.Views.Recomp
 {
     public static class RecompCardBehavior
     {
+        private static readonly Uri SharedResourcesUri = new("pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml", UriKind.Absolute);
+
+        internal static void EnsureSharedResourcesLoaded()
+        {
+            var merged = Application.Current?.Resources?.MergedDictionaries;
+            if (merged == null)
+                return;
+
+            foreach (var dict in merged)
+            {
+                if (dict.Source != null &&
+                    dict.Source.OriginalString.EndsWith("RecompSharedResources.xaml", StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+
+            merged.Add(new ResourceDictionary { Source = SharedResourcesUri });
+        }
+
         public static readonly DependencyProperty RoundedClipProperty =
             DependencyProperty.RegisterAttached(
                 "RoundedClip",

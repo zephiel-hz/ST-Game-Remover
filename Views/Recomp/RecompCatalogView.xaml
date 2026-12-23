@@ -3,9 +3,6 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:helpers="clr-namespace:SteamPluginManager.Helpers"
       x:Name="CatalogPanel">
-    <Grid.Resources>
-        <ResourceDictionary Source="pack://application:,,,/SGR;component/Views/Recomp/RecompSharedResources.xaml"/>
-    </Grid.Resources>
 
     <Grid.RowDefinitions>
         <RowDefinition Height="*"/>
@@ -23,7 +20,7 @@
         <StackPanel Margin="6,6,6,0">
             <!-- Centered Header + Large Pill Search (.dhead + .bigsearch) -->
             <StackPanel HorizontalAlignment="Center" Margin="0,4,0,20">
-                <TextBlock x:Name="CatalogHeaderTitle" Text="Catalog" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="CatalogHeaderTitle" Text="Catalog" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center"/>
                 <TextBlock Text="Every recomp comes straight from its developer's GitHub. You bring your own copy of the game."
                            FontSize="13.5"
                            Foreground="{DynamicResource MutedForegroundBrush}"

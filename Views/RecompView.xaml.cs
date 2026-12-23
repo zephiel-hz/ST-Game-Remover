@@ -46,6 +46,7 @@ namespace SteamPluginManager.Views
 
         public RecompView()
         {
+            RecompCardBehavior.EnsureSharedResourcesLoaded();
             InitializeComponent();
             HomeView.Bind(this);
             CatalogView.Bind(this);

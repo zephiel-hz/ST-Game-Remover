@@ -384,9 +384,6 @@
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                </Trigger>
                 <EventTrigger RoutedEvent="MouseEnter">
                     <BeginStoryboard>
                         <Storyboard>
@@ -512,7 +509,7 @@
                         <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="40"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="#2D3748" Margin="0,0,0,22"/>
-                        <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
                                    Foreground="#CBD5E1" TextWrapping="Wrap" TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis" MaxHeight="44"
                                    VerticalAlignment="Bottom" Margin="10,0,10,32"/>
@@ -538,11 +535,23 @@
                                         <DataTrigger Binding="{Binding IsInstalled}" Value="True">
                                             <Setter Property="Fill" Value="#10B981"/>
                                         </DataTrigger>
+                                        <DataTrigger Binding="{Binding InstallState}" Value="Paused">
+                                            <Setter Property="Fill" Value="#FACC15"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding InstallState}" Value="Validating">
+                                            <Setter Property="Fill" Value="#A855F7"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding InstallState}" Value="Downloading">
+                                            <Setter Property="Fill" Value="#38BDF8"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                            <Setter Property="Fill" Value="#60A5FA"/>
+                                        </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Ellipse.Style>
                         </Ellipse>
-                        <TextBlock Text="{Binding InstallationStatus}" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding InstallationStatus}" FontSize="10.5" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
                     </StackPanel>
 
                     <!-- Top-Right Multi-Select Checkbox -->
@@ -746,7 +755,7 @@
                 <!-- Fallback Game Title when no logo.png is available -->
                 <TextBlock x:Name="HeroTitleText"
                            Text="Select a Game"
-                           FontSize="34"
+                           FontSize="32"
                            FontWeight="ExtraBold"
                            Foreground="White"
                            TextWrapping="Wrap"
@@ -829,6 +838,21 @@
                             </ControlTemplate>
                         </Button.Template>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path x:Name="HeroPrimarySpinner"
+                                  Width="14" Height="14"
+                                  Margin="0,0,9,0"
+                                  VerticalAlignment="Center"
+                                  Visibility="Collapsed"
+                                  Stroke="{Binding Foreground, ElementName=HeroPrimaryText}"
+                                  StrokeThickness="2.2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Data="M 7,1.5 A 5.5,5.5 0 1 1 2.2,9.8"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <RotateTransform x:Name="HeroPrimarySpinnerRotate" Angle="0"/>
+                                </Path.RenderTransform>
+                            </Path>
                             <TextBlock x:Name="HeroPrimaryIcon" Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,9,0" VerticalAlignment="Center"/>
                             <TextBlock x:Name="HeroPrimaryText" Text="INSTALL" FontSize="13" FontWeight="ExtraBold" VerticalAlignment="Center"/>
                         </StackPanel>
@@ -873,7 +897,7 @@
                         HorizontalAlignment="Left"
                         Margin="44,18,44,6"
                         MaxWidth="480">
-                <TextBlock Text="No Games Found" FontSize="30" FontWeight="ExtraBold" Foreground="White" Margin="0,0,0,8"/>
+                <TextBlock Text="No Games Found" FontSize="28" FontWeight="ExtraBold" Foreground="White" Margin="0,0,0,8"/>
                 <TextBlock x:Name="EmptyLibrarySubtitle" Text="Your library is empty or no games match the active search filter. Import Lua/manifest files or add a game from the catalog."
                            FontSize="13" Foreground="#94A3B8" TextWrapping="Wrap" LineHeight="20" Margin="0,0,0,18"/>
                 <Button Height="40" Padding="18,0" HorizontalAlignment="Left" Background="White" Foreground="#0B0D12" BorderThickness="0" Cursor="Hand" Click="ImportButton_Click">
@@ -920,6 +944,7 @@
             <!-- Horizontal Portrait Cover Strip -->
             <ListBox x:Name="GameCards"
                      Grid.Row="1"
+                     Margin="-8,-2,-8,0"
                      ItemsSource="{Binding FilteredGames, ElementName=ThisLibraryControl}"
                      ItemTemplate="{StaticResource PortraitCardTemplate}"
                      Background="Transparent"
@@ -932,7 +957,7 @@
                      PreviewMouseWheel="GameCards_PreviewMouseWheel">
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <VirtualizingStackPanel Orientation="Horizontal" IsVirtualizing="True" VirtualizationMode="Recycling"/>
+                        <VirtualizingStackPanel Orientation="Horizontal" Margin="8,2,8,0" IsVirtualizing="True" VirtualizationMode="Recycling"/>
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
                 <ListBox.ItemContainerStyle>
@@ -955,68 +980,94 @@
             </ListBox>
         </Grid>
 
-        <!-- Modern Delete Progress Overlay (covers entire GameLibraryView) -->
+        <!-- Linear / Raycast Delete Progress Overlay (covers entire GameLibraryView) -->
         <Grid x:Name="DeleteProgressOverlay" Visibility="Collapsed" Background="#B8000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="1000">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="380">
-                <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="8" Padding="22,18" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                    <StackPanel>
-                        <Border Width="40" Height="40" CornerRadius="6" Background="#26EF4444" BorderBrush="#55EF4444" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,12">
-                            <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource DangerButtonBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-
-                        <TextBlock x:Name="DeleteProgressTitle"
-                                   Text="Deleting Games..."
-                                   FontSize="16" FontWeight="Bold"
-                                   Foreground="{DynamicResource ForegroundBrush}"
-                                   TextAlignment="Center" Margin="0,0,0,14"/>
-
-                        <ProgressBar x:Name="DeleteProgressBar" Height="4"
-                                     Background="{DynamicResource ButtonBackgroundBrush}"
-                                     Foreground="{DynamicResource DangerButtonBrush}"
-                                     BorderThickness="0"
-                                     IsIndeterminate="True" Margin="0,0,0,14"/>
-
-                        <TextBlock x:Name="DeleteProgressStatus"
-                                   Text="Processing..."
-                                   FontSize="12"
-                                   Foreground="{DynamicResource MutedForegroundBrush}"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="400"
+                    Background="{DynamicResource BackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+                <StackPanel>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="13.5"
+                                           Foreground="{DynamicResource DangerButtonBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="DeleteProgressTitle"
+                                           Text="Deleting Games..."
+                                           FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Border Grid.Column="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" VerticalAlignment="Center">
+                                <TextBlock Text="RUN" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerButtonBrush}"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" Padding="20,14">
+                        <StackPanel>
+                            <TextBlock x:Name="DeleteProgressStatus"
+                                       Text="Processing..."
+                                       FontSize="12"
+                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                       TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <ProgressBar x:Name="DeleteProgressBar" Height="4"
+                                         Background="{DynamicResource ButtonBackgroundBrush}"
+                                         Foreground="{DynamicResource DangerButtonBrush}"
+                                         BorderThickness="0"
+                                         IsIndeterminate="True"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
         </Grid>
 
-        <!-- Modern Import Progress Overlay (covers entire GameLibraryView) -->
+        <!-- Linear / Raycast Import Progress Overlay (covers entire GameLibraryView) -->
         <Grid x:Name="ImportProgressOverlay" Visibility="Collapsed" Background="#B8000000" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="1000">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="380">
-                <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="8" Padding="22,18" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                    <StackPanel>
-                        <Border Width="40" Height="40" CornerRadius="6" Background="#2610B981" BorderBrush="#5510B981" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,12">
-                            <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource SuccessButtonBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-
-                        <TextBlock x:Name="ImportProgressTitle"
-                                   Text="Importing Games..."
-                                   FontSize="16" FontWeight="Bold"
-                                   Foreground="{DynamicResource ForegroundBrush}"
-                                   TextAlignment="Center" Margin="0,0,0,14"/>
-
-                        <ProgressBar x:Name="ImportProgressBar" Height="4"
-                                     Background="{DynamicResource ButtonBackgroundBrush}"
-                                     Foreground="{DynamicResource SuccessButtonBrush}"
-                                     BorderThickness="0"
-                                     IsIndeterminate="True" Margin="0,0,0,14"/>
-
-                        <TextBlock x:Name="ImportProgressStatus"
-                                   Text="Processing..."
-                                   FontSize="12"
-                                   Foreground="{DynamicResource MutedForegroundBrush}"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="400"
+                    Background="{DynamicResource BackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+                <StackPanel>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="13.5"
+                                           Foreground="{DynamicResource SuccessButtonBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="ImportProgressTitle"
+                                           Text="Importing Games..."
+                                           FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Border Grid.Column="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" VerticalAlignment="Center">
+                                <TextBlock Text="RUN" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessButtonBrush}"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" Padding="20,14">
+                        <StackPanel>
+                            <TextBlock x:Name="ImportProgressStatus"
+                                       Text="Processing..."
+                                       FontSize="12"
+                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                       TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <ProgressBar x:Name="ImportProgressBar" Height="4"
+                                         Background="{DynamicResource ButtonBackgroundBrush}"
+                                         Foreground="{DynamicResource SuccessButtonBrush}"
+                                         BorderThickness="0"
+                                         IsIndeterminate="True"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

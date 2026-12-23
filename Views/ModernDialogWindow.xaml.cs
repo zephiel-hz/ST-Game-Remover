@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using SteamPluginManager.Services.Input;
 
 namespace SteamPluginManager.Views
 {
@@ -10,6 +12,7 @@ namespace SteamPluginManager.Views
     {
         public MessageBoxResult Result { get; private set; } = MessageBoxResult.None;
         private MessageBoxButton _buttons = MessageBoxButton.OK;
+        private Button? _focusedDialogButton;
 
         public ModernDialogWindow()
         {
@@ -29,7 +32,50 @@ namespace SteamPluginManager.Views
             MessageTextBlock.Text = message ?? string.Empty;
 
             ConfigureIcon(icon, caption, message);
-            ConfigureButtons(buttons, caption, message);
+            ConfigureButtons(buttons, caption, message, defaultResult);
+            ApplyBigPictureConsolePresentation();
+        }
+
+        private void ApplyBigPictureConsolePresentation()
+        {
+            if (WindowNavigator.GetBigPicture() == null)
+                return;
+
+            MinWidth = 540;
+            MaxWidth = 660;
+
+            var consoleSurface = new SolidColorBrush(Color.FromArgb(0xF5, 0x0D, 0x0F, 0x14));
+            consoleSurface.Freeze();
+            var consoleBorder = new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
+            consoleBorder.Freeze();
+            var consoleStrip = new SolidColorBrush(Color.FromArgb(0xFF, 0x08, 0x09, 0x0C));
+            consoleStrip.Freeze();
+
+            DialogOuterBorder.Background = consoleSurface;
+            DialogOuterBorder.BorderBrush = consoleBorder;
+            DialogOuterBorder.CornerRadius = new CornerRadius(18);
+
+            DialogHeaderBorder.Background = consoleStrip;
+            DialogHeaderBorder.CornerRadius = new CornerRadius(17, 17, 0, 0);
+            DialogHeaderBorder.Padding = new Thickness(24, 18, 24, 18);
+
+            DialogFooterBorder.Background = consoleStrip;
+            DialogFooterBorder.CornerRadius = new CornerRadius(0, 0, 17, 17);
+            DialogFooterBorder.Padding = new Thickness(24, 18, 24, 18);
+
+            TitleTextBlock.FontSize = 19;
+            MessageTextBlock.FontSize = 14.5;
+            MessageTextBlock.LineHeight = 23;
+            DialogCloseButton.Visibility = Visibility.Collapsed;
+            BigPicturePromptStrip.Visibility = Visibility.Visible;
+
+            foreach (var btn in new[] { PrimaryButton, CancelButton, NoButton })
+            {
+                btn.Height = 44;
+                btn.MinWidth = 124;
+                btn.Padding = new Thickness(22, 0, 22, 0);
+                btn.FontSize = 13.5;
+            }
         }
 
         private void ConfigureIcon(MessageBoxImage icon, string? caption, string? message)
@@ -94,7 +140,7 @@ namespace SteamPluginManager.Views
             catch { }
         }
 
-        private void ConfigureButtons(MessageBoxButton buttons, string? caption, string? message)
+        private void ConfigureButtons(MessageBoxButton buttons, string? caption, string? message, MessageBoxResult defaultResult = MessageBoxResult.None)
         {
             bool isDestructive = IsDestructiveAction(caption, message);
 
@@ -133,7 +179,86 @@ namespace SteamPluginManager.Views
                     break;
             }
 
-            PrimaryButton.Focus();
+            Button initialFocus = PrimaryButton;
+            if (defaultResult == MessageBoxResult.Cancel && CancelButton.Visibility == Visibility.Visible)
+                initialFocus = CancelButton;
+            else if (defaultResult == MessageBoxResult.No && NoButton.Visibility == Visibility.Visible)
+                initialFocus = NoButton;
+
+            SetFocusedDialogButton(initialFocus);
+        }
+
+        private List<Button> GetVisibleFooterButtons()
+        {
+            var list = new List<Button>(3);
+            if (CancelButton.Visibility == Visibility.Visible) list.Add(CancelButton);
+            if (NoButton.Visibility == Visibility.Visible) list.Add(NoButton);
+            if (PrimaryButton.Visibility == Visibility.Visible) list.Add(PrimaryButton);
+            return list;
+        }
+
+        private void SetFocusedDialogButton(Button? target)
+        {
+            CancelButton.Tag = null;
+            NoButton.Tag = null;
+            PrimaryButton.Tag = null;
+            DialogCloseButton.Tag = null;
+
+            _focusedDialogButton = target;
+            if (target != null && target.IsVisible && target.IsEnabled)
+            {
+                target.Tag = "GamepadFocused";
+                target.Focus();
+            }
+        }
+
+        public void HandleGamepadAction(GamepadAction action)
+        {
+            var footerButtons = GetVisibleFooterButtons();
+            switch (action)
+            {
+                case GamepadAction.Left:
+                case GamepadAction.Right:
+                    if (footerButtons.Count == 0) return;
+                    if (_focusedDialogButton == DialogCloseButton)
+                    {
+                        SetFocusedDialogButton(footerButtons[^1]);
+                        return;
+                    }
+                    int idx = _focusedDialogButton != null ? footerButtons.IndexOf(_focusedDialogButton) : footerButtons.Count - 1;
+                    if (idx < 0) idx = footerButtons.Count - 1;
+                    int next = action == GamepadAction.Left
+                        ? Math.Max(0, idx - 1)
+                        : Math.Min(footerButtons.Count - 1, idx + 1);
+                    SetFocusedDialogButton(footerButtons[next]);
+                    break;
+
+                case GamepadAction.Up:
+                    SetFocusedDialogButton(DialogCloseButton);
+                    break;
+
+                case GamepadAction.Down:
+                    if (_focusedDialogButton == DialogCloseButton && footerButtons.Count > 0)
+                        SetFocusedDialogButton(footerButtons[^1]);
+                    break;
+
+                case GamepadAction.Confirm:
+                    if (_focusedDialogButton == CancelButton)
+                        CancelButton_Click(this, new RoutedEventArgs());
+                    else if (_focusedDialogButton == NoButton)
+                        NoButton_Click(this, new RoutedEventArgs());
+                    else if (_focusedDialogButton == DialogCloseButton)
+                        CloseButton_Click(this, new RoutedEventArgs());
+                    else
+                        PrimaryButton_Click(this, new RoutedEventArgs());
+                    break;
+
+                case GamepadAction.Back:
+                case GamepadAction.Menu:
+                case GamepadAction.Guide:
+                    CloseButton_Click(this, new RoutedEventArgs());
+                    break;
+            }
         }
 
         private void ApplyButtonStyle(Button button, string styleKey)
@@ -198,12 +323,32 @@ namespace SteamPluginManager.Views
         {
             if (e.Key == Key.Enter)
             {
-                PrimaryButton_Click(this, new RoutedEventArgs());
+                HandleGamepadAction(GamepadAction.Confirm);
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape)
             {
                 CloseButton_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Left)
+            {
+                HandleGamepadAction(GamepadAction.Left);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Right)
+            {
+                HandleGamepadAction(GamepadAction.Right);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Up)
+            {
+                HandleGamepadAction(GamepadAction.Up);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down)
+            {
+                HandleGamepadAction(GamepadAction.Down);
                 e.Handled = true;
             }
         }

@@ -779,46 +779,34 @@ namespace SteamPluginManager.Services.API
 
             try
             {
-                var http = SharedHttpClient.Instance;
+                var responseBody = await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "publish-broadcast",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        title = cleanTitle,
+                        message = cleanMessage
+                    },
+                    requireAdminSecret: true);
 
-                // 1. Delete previous system broadcasts
-                await DeleteBroadcastAsync();
-
-                // 2. Insert new pinned announcement
-                var url = $"{SupabaseConfig.SupabaseUrl}/rest/v1/community_messages";
-                var payload = new Dictionary<string, object>
+                BroadcastAnnouncement? announcement = null;
+                using var doc = JsonDocument.Parse(responseBody);
+                if (doc.RootElement.TryGetProperty("announcement", out var annEl) &&
+                    annEl.ValueKind == JsonValueKind.Object)
                 {
-                    ["device_id"] = "SYSTEM_BROADCAST",
-                    ["sender_name"] = cleanTitle,
-                    ["message"] = cleanMessage,
-                    ["level"] = 0
-                };
-
-                using var request = new HttpRequestMessage(HttpMethod.Post, url)
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-                };
-                request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-                request.Headers.Add("Prefer", "return=representation");
-
-                var response = await http.SendAsync(request);
-                var responseContent = await response.Content.ReadAsStringAsync();
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    Logger.Log($"[CommunityChatService] PublishBroadcastAsync failed: HTTP {response.StatusCode} - {responseContent}");
-                    return (false, "Failed to publish broadcast announcement to server.", null);
+                    var created = JsonSerializer.Deserialize<ChatMessage>(annEl.GetRawText(), _jsonOptions);
+                    if (created != null)
+                    {
+                        announcement = new BroadcastAnnouncement
+                        {
+                            Id = created.Id,
+                            Title = created.SenderName,
+                            Message = created.Message,
+                            CreatedAt = created.CreatedAt
+                        };
+                    }
                 }
-
-                var created = JsonSerializer.Deserialize<List<ChatMessage>>(responseContent, _jsonOptions)?.FirstOrDefault();
-                var announcement = created != null ? new BroadcastAnnouncement
-                {
-                    Id = created.Id,
-                    Title = created.SenderName,
-                    Message = created.Message,
-                    CreatedAt = created.CreatedAt
-                } : null;
 
                 return (true, null, announcement);
             }
@@ -836,21 +824,24 @@ namespace SteamPluginManager.Services.API
         {
             try
             {
-                var http = SharedHttpClient.Instance;
-                string url = id.HasValue && id.Value > 0
-                    ? $"{SupabaseConfig.SupabaseUrl}/rest/v1/community_messages?id=eq.{id.Value}"
-                    : $"{SupabaseConfig.SupabaseUrl}/rest/v1/community_messages?device_id=eq.SYSTEM_BROADCAST";
+                var responseBody = await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "delete-broadcast",
+                        deviceId = DeviceIdentifier.GetDeviceId()
+                    },
+                    requireAdminSecret: true);
 
-                using var request = new HttpRequestMessage(HttpMethod.Delete, url);
-                request.Headers.Add("apikey", SupabaseConfig.SupabaseKey);
-                request.Headers.Add("Authorization", $"Bearer {SupabaseConfig.SupabaseKey}");
-
-                var response = await http.SendAsync(request);
-                if (!response.IsSuccessStatusCode)
+                int deletedCount = 0;
+                using var doc = JsonDocument.Parse(responseBody);
+                if (doc.RootElement.TryGetProperty("deletedCount", out var countEl) &&
+                    countEl.TryGetInt32(out int parsed))
                 {
-                    return (false, $"Server returned {response.StatusCode}");
+                    deletedCount = parsed;
                 }
 
+                Logger.Log($"[CommunityChatService] DeleteBroadcastAsync removed {deletedCount} broadcast row(s).");
                 return (true, null);
             }
             catch (Exception ex)

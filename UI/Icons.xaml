@@ -15,6 +15,80 @@
   <sys:String x:Key="Icon.Pause" xmlns:sys="clr-namespace:System;assembly=mscorlib">&#xE769;</sys:String>
   <sys:String x:Key="Icon.Play" xmlns:sys="clr-namespace:System;assembly=mscorlib">&#xE768;</sys:String>
 
+  <!-- Crisp 24x24 Lucide-style Vector Geometries -->
+  <Geometry x:Key="IconGeometry.Home">M3,10 L12,3 L21,10 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 Z M9,22 V12 H15 V22</Geometry>
+  <Geometry x:Key="IconGeometry.Manifest">M12,2 L2,7 L12,12 L22,7 Z M2,17 L12,22 L22,17 M2,12 L12,17 L22,12</Geometry>
+  <Geometry x:Key="IconGeometry.Bypass">M20,13 C20,18 16.5,20.5 12.34,21.95 A1,1 0 0 1 11.66,21.95 C7.5,20.5 4,18 4,13 V6 A1,1 0 0 1 5,5 C7,5 9.5,3.8 11.24,2.28 A1.17,1.17 0 0 1 12.76,2.28 C14.5,3.8 17,5 19,5 A1,1 0 0 1 20,6 Z M9,12 L11,14 L15,10</Geometry>
+  <Geometry x:Key="IconGeometry.OnlineFix">M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M2,12 H22 M12,2 A15.3,15.3 0 0 1 16,12 A15.3,15.3 0 0 1 12,22 A15.3,15.3 0 0 1 8,12 A15.3,15.3 0 0 1 12,2 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Library">M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M14,14 H21 V21 H14 Z M3,14 H10 V21 H3 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Mods">M21,8 A2,2 0 0 0 20,6.27 L13,2.27 A2,2 0 0 0 11,2.27 L4,6.27 A2,2 0 0 0 3,8 V16 A2,2 0 0 0 4,17.73 L11,21.73 A2,2 0 0 0 13,21.73 L20,17.73 A2,2 0 0 0 21,16 Z M3.29,7 L12,12 L20.71,7 M12,22 V12</Geometry>
+  <Geometry x:Key="IconGeometry.Tools">M14.7,6.3 A1,1 0 0 0 14.7,7.7 L16.3,9.3 A1,1 0 0 0 17.7,9.3 L21.47,5.53 A6,6 0 0 1 13.53,13.47 L6.62,20.38 A2.12,2.12 0 0 1 3.62,17.38 L10.53,10.47 A6,6 0 0 1 18.47,2.53 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Gamepad">M6,11 H10 M8,9 V13 M15,12 H15.01 M18,10 H18.01 M17.32,5 H6.68 A4,4 0 0 0 2.74,8.32 L2.02,16.32 A3,3 0 0 0 7.14,18.74 L9.24,16.64 A2,2 0 0 1 10.65,16 H13.35 A2,2 0 0 1 14.76,16.64 L16.86,18.74 A3,3 0 0 0 21.98,16.32 L21.26,8.32 A4,4 0 0 0 17.32,5 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Compass">M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M16.24,7.76 L14.12,14.12 L7.76,16.24 L9.88,9.88 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Clock">M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,6 V12 L16,14</Geometry>
+  <Geometry x:Key="IconGeometry.Download">M21,15 V19 A2,2 0 0 1 19,21 H5 A2,2 0 0 1 3,19 V15 M7,10 L12,15 L17,10 M12,15 V3</Geometry>
+  <Geometry x:Key="IconGeometry.Camera">M14.5,4 H9.5 L7,7 H4 A2,2 0 0 0 2,9 V18 A2,2 0 0 0 4,20 H20 A2,2 0 0 0 22,18 V9 A2,2 0 0 0 20,7 H17 Z M12,10 A3,3 0 1 0 12,16 A3,3 0 1 0 12,10 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Save">M19,21 H5 A2,2 0 0 1 3,19 V5 A2,2 0 0 1 5,3 H16 L21,8 V19 A2,2 0 0 1 19,21 Z M17,21 V13 H7 V21 M7,3 V8 H15</Geometry>
+  <Geometry x:Key="IconGeometry.Settings">M12,9 A3,3 0 1 0 12,15 A3,3 0 1 0 12,9 Z M19.4,15 A1.65,1.65 0 0 0 19.73,16.82 L19.79,16.88 A2,2 0 1 1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0 0 15.08,19.32 A1.65,1.65 0 0 0 14,20.84 V21 A2,2 0 1 1 10,21 V20.91 A1.65,1.65 0 0 0 8.92,19.4 A1.65,1.65 0 0 0 7.1,19.73 L7.04,19.79 A2,2 0 1 1 4.21,16.96 L4.27,16.9 A1.65,1.65 0 0 0 4.6,15.08 A1.65,1.65 0 0 0 3.08,14 H3 A2,2 0 1 1 3,10 H3.09 A1.65,1.65 0 0 0 4.6,8.92 A1.65,1.65 0 0 0 4.27,7.1 L4.21,7.04 A2,2 0 1 1 7.04,4.21 L7.1,4.27 A1.65,1.65 0 0 0 8.92,4.6 H9 A1.65,1.65 0 0 0 10,3.08 V3 A2,2 0 1 1 14,3 V3.09 A1.65,1.65 0 0 0 15,4.6 A1.65,1.65 0 0 0 16.82,4.27 L16.88,4.21 A2,2 0 1 1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0 0 19.32,8.92 V9 A1.65,1.65 0 0 0 20.84,10 H21 A2,2 0 1 1 21,14 H20.91 A1.65,1.65 0 0 0 19.4,15 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Terminal">M4,17 L10,11 L4,5 M12,19 H20</Geometry>
+  <Geometry x:Key="IconGeometry.Heart">M19,14 C20.49,12.54 22,10.79 22,8.5 A5.5,5.5 0 0 0 16.5,3 C14.74,3 13.5,3.5 12,5 C10.5,3.5 9.26,3 7.5,3 A5.5,5.5 0 0 0 2,8.5 C2,10.8 3.5,12.55 5,14 L12,21 Z</Geometry>
+  <Geometry x:Key="IconGeometry.LuaWorkspace">M14.5,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V7.5 Z M14,2 V8 H20 M10,13 L8,15 L10,17 M14,13 L16,15 L14,17</Geometry>
+  <Geometry x:Key="IconGeometry.BigPicture">M4,5 H20 A2,2 0 0 1 22,7 V16 A2,2 0 0 1 20,18 H4 A2,2 0 0 1 2,16 V7 A2,2 0 0 1 4,5 Z M8,21 H16 M12,18 V21</Geometry>
+  <Geometry x:Key="IconGeometry.Chat">M7.9,20 A9,9 0 1 0 4,16.1 L2,22 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Megaphone">M3,11 L18,5 V19 L3,13 V11 Z M11.6,16.8 A3,3 0 1 1 5.8,14.4</Geometry>
+  <Geometry x:Key="IconGeometry.ChevronLeft">M15,18 L9,12 L15,6</Geometry>
+  <Geometry x:Key="IconGeometry.ChevronRight">M9,18 L15,12 L9,6</Geometry>
+  <Geometry x:Key="IconGeometry.RefreshStroke">M21,12 A9,9 0 1 1 18.36,5.64 L21,8 M21,3 V8 H16</Geometry>
+  <Geometry x:Key="IconGeometry.WindowMinimize">M5,12 H19</Geometry>
+  <Geometry x:Key="IconGeometry.WindowMaximize">M6,4 H18 A2,2 0 0 1 20,6 V18 A2,2 0 0 1 18,20 H6 A2,2 0 0 1 4,18 V6 A2,2 0 0 1 6,4 Z</Geometry>
+  <Geometry x:Key="IconGeometry.WindowRestore">M9,8 H18 A2,2 0 0 1 20,10 V18 A2,2 0 0 1 18,20 H10 A2,2 0 0 1 8,18 V9 A1,1 0 0 1 9,8 Z M4,15 V6 A2,2 0 0 1 6,4 H15</Geometry>
+  <Geometry x:Key="IconGeometry.WindowClose">M18,6 L6,18 M6,6 L18,18</Geometry>
+  <Geometry x:Key="IconGeometry.SidebarToggle">M5,4 H19 A2,2 0 0 1 21,6 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 V6 A2,2 0 0 1 5,4 Z M9,4 V20</Geometry>
+  <Geometry x:Key="IconGeometry.PlayStroke">M6,4 L20,12 L6,20 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Cpu">M6,6 H18 V18 H6 Z M9,9 H15 V15 H9 Z M9,1 V4 M15,1 V4 M9,20 V23 M15,20 V23 M20,9 H23 M20,14 H23 M1,9 H4 M1,14 H4</Geometry>
+  <Geometry x:Key="IconGeometry.Search">M21,21 L16.65,16.65 M11,19 A8,8 0 1 0 11,3 A8,8 0 1 0 11,19 Z</Geometry>
+  <Geometry x:Key="IconGeometry.PlusStroke">M12,5 V19 M5,12 H19</Geometry>
+  <Geometry x:Key="IconGeometry.ChevronDown">M6,9 L12,15 L18,9</Geometry>
+  <Geometry x:Key="IconGeometry.Filter">M22,3 H2 L10,12.46 V19 L14,21 V12.46 Z</Geometry>
+  <Geometry x:Key="IconGeometry.ArrowUpDown">M7,15 L12,20 L17,15 M7,9 L12,4 L17,9</Geometry>
+  <Geometry x:Key="IconGeometry.Check">M20,6 L9,17 L4,12</Geometry>
+  <Geometry x:Key="IconGeometry.SwitchWorkspace">M8,3 L4,7 L8,11 M4,7 H20 M16,21 L20,17 L16,13 M20,17 H4</Geometry>
+  <Geometry x:Key="IconGeometry.Palette">M12,2 A10,10 0 0 0 12,22 C12.93,22 13.65,21.25 13.65,20.31 C13.65,19.87 13.47,19.48 13.21,19.19 C12.92,18.9 12.77,18.54 12.77,18.06 A1.64,1.64 0 0 1 14.44,16.39 H16.44 C19.49,16.39 22,13.89 22,10.84 C22,5.99 17.46,2 12,2 Z M8.5,7 A0.75,0.75 0 1 1 8.5,8.5 A0.75,0.75 0 1 1 8.5,7 Z M6.5,12 A0.75,0.75 0 1 1 6.5,13.5 A0.75,0.75 0 1 1 6.5,12 Z M13.5,6 A0.75,0.75 0 1 1 13.5,7.5 A0.75,0.75 0 1 1 13.5,6 Z M17.5,10 A0.75,0.75 0 1 1 17.5,11.5 A0.75,0.75 0 1 1 17.5,10 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Globe">M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,2 A14.5,14.5 0 0 0 12,22 A14.5,14.5 0 0 0 12,2 Z M2,12 H22</Geometry>
+  <Geometry x:Key="IconGeometry.Tray">M4,4 H20 A2,2 0 0 1 22,6 V16 A2,2 0 0 1 20,18 H4 A2,2 0 0 1 2,16 V6 A2,2 0 0 1 4,4 Z M6,21 H18</Geometry>
+  <Geometry x:Key="IconGeometry.Bell">M6,8 A6,6 0 0 1 18,8 C18,15 21,17 21,17 H3 C3,17 6,15 6,8 Z M10.3,21 A1.94,1.94 0 0 0 13.7,21</Geometry>
+  <Geometry x:Key="IconGeometry.Shield">M12,22 C12,22 20,18 20,12 V5 L12,2 L4,5 V12 C4,18 12,22 12,22 Z</Geometry>
+  <Geometry x:Key="IconGeometry.Database">M3,5 A9,3 0 1 0 21,5 A9,3 0 1 0 3,5 Z M3,5 V19 A9,3 0 0 0 21,19 V5 M3,12 A9,3 0 0 0 21,12</Geometry>
+  <Geometry x:Key="IconGeometry.Trash">M3,6 H21 M19,6 V20 A2,2 0 0 1 17,22 H7 A2,2 0 0 1 5,20 V6 M8,6 V4 A2,2 0 0 1 10,2 H14 A2,2 0 0 1 16,4 V6</Geometry>
+  <Geometry x:Key="IconGeometry.Bug">M8,2 L9.88,3.88 M14.12,3.88 L16,2 M9,7.13 V6 A3,3 0 0 1 15,6 V7.13 M12,20 C8.7,20 6,17.3 6,14 V11 A4,4 0 0 1 10,7 H14 A4,4 0 0 1 18,11 V14 C18,17.3 15.3,20 12,20 Z M12,20 V11 M6.53,9 C4.6,8.8 3,7.1 3,5 M6,13 H2 M3,21 C3,18.9 4.7,17.1 6.8,17 M20.97,5 C20.97,7.1 19.37,8.8 17.47,9 M22,13 H18 M17.2,17 C19.3,17.1 21,18.9 21,21</Geometry>
+  <Geometry x:Key="IconGeometry.FileText">M14.5,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V7.5 Z M14,2 V8 H20 M16,13 H8 M16,17 H8</Geometry>
+  <Geometry x:Key="IconGeometry.ExternalLink">M18,13 V19 A2,2 0 0 1 16,21 H5 A2,2 0 0 1 3,19 V8 A2,2 0 0 1 5,6 H11 M15,3 H21 V9 M10,14 L21,3</Geometry>
+  <Geometry x:Key="IconGeometry.Info">M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,16 V12 M12,8 H12.01</Geometry>
+
+  <Style x:Key="LucideIconStyle" TargetType="ContentControl">
+    <Setter Property="Width" Value="17"/>
+    <Setter Property="Height" Value="17"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsHitTestVisible" Value="False"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContentControl">
+          <Viewbox Stretch="Uniform">
+            <Canvas Width="24" Height="24" Background="Transparent">
+              <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                    Stroke="{TemplateBinding Foreground}"
+                    StrokeThickness="1.85"
+                    StrokeStartLineCap="Round"
+                    StrokeEndLineCap="Round"
+                    StrokeLineJoin="Round"/>
+            </Canvas>
+          </Viewbox>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Generic icon button style for SettingsView and large action bars - 26x26 icon badge -->
   <Style x:Key="IconButtonStyle" TargetType="Button">
     <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}" />

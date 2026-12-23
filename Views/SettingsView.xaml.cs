@@ -29,11 +29,130 @@ namespace SteamPluginManager.Views
         private bool _steamtoolsUpdateAvailable = false;
         private string? _steamtoolsInstalledVersion = null;
 
+        private static readonly (string ThemeKey, string DisplayName, string HexColor)[] ThemeSwatches =
+        {
+            ("Dark", "Dark Orange", "#F97316"),
+            ("DarkBlue", "Dark Blue", "#3B82F6"),
+            ("DarkCyan", "Dark Cyan", "#5ED6E8"),
+            ("DarkGreen", "Dark Green", "#22C55E"),
+            ("DarkPink", "Dark Pink", "#EC4899"),
+            ("DarkPurple", "Dark Purple", "#A855F7"),
+            ("DarkYellow", "Dark Yellow", "#EAB308"),
+            ("DarkRed", "Dark Red", "#EF4444"),
+            ("DarkMint", "Dark Mint", "#8EE8B8"),
+            ("DarkSky", "Dark Sky", "#93C5FD"),
+            ("DarkLavender", "Dark Lavender", "#C4B5FD"),
+            ("DarkRose", "Dark Rose", "#FDA4AF"),
+            ("DarkPeach", "Dark Peach", "#FDBA74")
+        };
+
+        private readonly System.Collections.Generic.List<Border> _themeSwatchBorders = new();
+        private readonly System.Collections.Generic.List<ContentControl> _themeSwatchChecks = new();
+
         public SettingsView()
         {
             InitializeComponent();
+            BuildThemeSwatches();
+            SelectSettingsCategory("appearance");
             Loaded += SettingsView_Loaded;
             Unloaded += SettingsView_Unloaded;
+        }
+
+        private void SettingsCategoryRadio_Checked(object sender, RoutedEventArgs e)
+        {
+            if (sender is RadioButton rb && rb.Tag is string key && IsInitialized)
+                SelectSettingsCategory(key);
+        }
+
+        public void SelectSettingsCategory(string categoryKey)
+        {
+            string key = (categoryKey ?? "appearance").ToLowerInvariant();
+            if (SectionAppearance != null) SectionAppearance.Visibility = key == "appearance" ? Visibility.Visible : Visibility.Collapsed;
+            if (SectionBehavior != null) SectionBehavior.Visibility = key == "behavior" ? Visibility.Visible : Visibility.Collapsed;
+            if (SectionSystem != null) SectionSystem.Visibility = key == "system" ? Visibility.Visible : Visibility.Collapsed;
+            if (SectionIntegrations != null) SectionIntegrations.Visibility = key == "integrations" ? Visibility.Visible : Visibility.Collapsed;
+
+            if (ActiveCategoryHeading != null && ActiveCategorySubheading != null)
+            {
+                (ActiveCategoryHeading.Text, ActiveCategorySubheading.Text) = key switch
+                {
+                    "behavior" => ("Behavior & Content", "Manage updates, system tray behavior, and content filters."),
+                    "system" => ("System & Cache", "Control hardware acceleration and clear unused local cache."),
+                    "integrations" => ("Support & Runtime", "Manage Steamtools runtime, bug reports, and release notes."),
+                    _ => ("Appearance & Language", "Customize theme accent colors and interface language.")
+                };
+            }
+
+            SettingsContentScrollViewer?.ScrollToVerticalOffset(0);
+        }
+
+        private void BuildThemeSwatches()
+        {
+            if (ThemeSwatchesPanel == null)
+                return;
+
+            ThemeSwatchesPanel.Children.Clear();
+            _themeSwatchBorders.Clear();
+            _themeSwatchChecks.Clear();
+
+            var lucideStyle = TryFindResource("LucideIconStyle") as Style;
+            var checkGeom = TryFindResource("IconGeometry.Check") as System.Windows.Media.Geometry;
+
+            for (int i = 0; i < ThemeSwatches.Length; i++)
+            {
+                int index = i;
+                var entry = ThemeSwatches[i];
+                var color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(entry.HexColor);
+
+                var checkBrush = (color.R * 0.299 + color.G * 0.587 + color.B * 0.114) > 155
+                    ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x0A, 0x0B, 0x0E))
+                    : System.Windows.Media.Brushes.White;
+                var checkIcon = new ContentControl
+                {
+                    Width = 12,
+                    Height = 12,
+                    Foreground = checkBrush,
+                    Visibility = Visibility.Collapsed
+                };
+                if (lucideStyle != null) checkIcon.Style = lucideStyle;
+                if (checkGeom != null) checkIcon.Content = checkGeom;
+
+                var swatchBorder = new Border
+                {
+                    Width = 26,
+                    Height = 26,
+                    CornerRadius = new CornerRadius(13),
+                    Background = new System.Windows.Media.SolidColorBrush(color),
+                    BorderBrush = System.Windows.Media.Brushes.Transparent,
+                    BorderThickness = new Thickness(2),
+                    Margin = new Thickness(0, 0, 8, 6),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = entry.DisplayName,
+                    Child = checkIcon
+                };
+                swatchBorder.MouseLeftButtonUp += (_, _) =>
+                {
+                    if (ThemeSelector != null && index >= 0 && index < ThemeSelector.Items.Count)
+                        ThemeSelector.SelectedIndex = index;
+                };
+
+                _themeSwatchBorders.Add(swatchBorder);
+                _themeSwatchChecks.Add(checkIcon);
+                ThemeSwatchesPanel.Children.Add(swatchBorder);
+            }
+        }
+
+        private void SyncThemeSwatchHighlight()
+        {
+            int selected = ThemeSelector?.SelectedIndex ?? 0;
+            for (int i = 0; i < _themeSwatchBorders.Count; i++)
+            {
+                bool active = i == selected;
+                _themeSwatchBorders[i].BorderBrush = active
+                    ? System.Windows.Media.Brushes.White
+                    : System.Windows.Media.Brushes.Transparent;
+                _themeSwatchChecks[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         private void SettingsView_Loaded(object sender, RoutedEventArgs e)
@@ -218,68 +337,17 @@ namespace SteamPluginManager.Views
 
         private bool CheckSteamtoolsInstalled()
         {
-            try
-            {
-                // Check if Steamtools registry key exists with iscdkey property (indicates script was run)
-                try
-                {
-                    using (var regKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steamtools"))
-                    {
-                        if (regKey != null)
-                        {
-                            var iscdkeyValue = regKey.GetValue("iscdkey");
-                            if (iscdkeyValue != null)
-                            {
-                                Logger.Log($"[Steamtools] Detected via Registry - iscdkey = {iscdkeyValue}");
-                                return true;
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log($"[Steamtools] Registry check error: {ex.Message}");
-                }
-
-                // Also check if xinput1_4.dll exists in Steam folder (indicates script was run)
-                try
-                {
-                    string? steamPath = null;
-                    using (var regKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
-                    {
-                        if (regKey != null)
-                        {
-                            var steamPathValue = regKey.GetValue("SteamPath");
-                            if (steamPathValue != null)
-                                steamPath = steamPathValue.ToString();
-                        }
-                    }
-
-                    if (!string.IsNullOrEmpty(steamPath))
-                    {
-                        string hidPath = Path.Combine(steamPath, "xinput1_4.dll");
-                        if (File.Exists(hidPath))
-                        {
-                            Logger.Log($"[Steamtools] Detected via DLL at {hidPath}");
-                            return true;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log($"[Steamtools] DLL check error: {ex.Message}");
-                }
-
+            bool detected = DetectSteamtoolsInstalledStatic();
+            if (!detected)
                 _isSteamtoolsInstalled = false;
-                Logger.Log("[Steamtools] Not installed");
-                return false;
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[Steamtools] Exception during detection: {ex.Message}");
-                _isSteamtoolsInstalled = false;
-                return false;
-            }
+            return detected;
+        }
+
+        internal static bool DetectSteamtoolsInstalledStatic()
+        {
+            bool installed = UnlockerRegistryHelper.IsOpenSteamToolInstalled();
+            Logger.Log(installed ? "[Steamtools] Detected via files in Steam directory" : "[Steamtools] Not installed");
+            return installed;
         }
 
         private async Task CheckSteamtoolsUpdateAvailabilityAsync()
@@ -325,7 +393,7 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private string? GetInstalledSteamtoolsVersion()
+        private static string? GetInstalledSteamtoolsVersion()
         {
             try
             {
@@ -382,7 +450,7 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private string? LoadSavedSteamtoolsInstalledVersion()
+        private static string? LoadSavedSteamtoolsInstalledVersion()
         {
             try
             {
@@ -401,7 +469,9 @@ namespace SteamPluginManager.Views
             return null;
         }
 
-        private void SaveSteamtoolsInstalledVersion(string? version)
+        internal static void SaveSteamtoolsInstalledVersionStatic(string? version) => SaveSteamtoolsInstalledVersion(version);
+
+        private static void SaveSteamtoolsInstalledVersion(string? version)
         {
             try
             {
@@ -424,13 +494,15 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private string GetSteamtoolsVersionFilePath()
+        private static string GetSteamtoolsVersionFilePath()
         {
             var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SteamPluginManager");
             return Path.Combine(appDataPath, "steamtools_installed_version.txt");
         }
 
-        private string? GetBestKnownSteamtoolsVersion()
+        internal static string? GetBestKnownSteamtoolsVersionStatic() => GetBestKnownSteamtoolsVersion();
+
+        private static string? GetBestKnownSteamtoolsVersion()
         {
             string? detectedVersion = GetInstalledSteamtoolsVersion();
             string? savedVersion = LoadSavedSteamtoolsInstalledVersion();
@@ -475,7 +547,7 @@ namespace SteamPluginManager.Views
                         SteamtoolsStatusText.Text = "Installed";
                     }
                     SteamtoolsActionButtonText.Text = "UNINSTALL";
-                    var delIcon = TryFindResource("Icon.Delete");
+                    var delIcon = TryFindResource("IconGeometry.Trash");
                     if (delIcon != null)
                         SteamtoolsActionButton.Tag = delIcon;
 
@@ -494,7 +566,7 @@ namespace SteamPluginManager.Views
                 {
                     SteamtoolsStatusText.Text = "Not installed";
                     SteamtoolsActionButtonText.Text = "INSTALL";
-                    var plusIcon = TryFindResource("Icon.Plus");
+                    var plusIcon = TryFindResource("IconGeometry.PlusStroke");
                     if (plusIcon != null)
                         SteamtoolsActionButton.Tag = plusIcon;
 
@@ -611,7 +683,9 @@ namespace SteamPluginManager.Views
 
                             _overlayWindow?.SetStepInProgress(2);
                             _overlayWindow?.SetStatus("Restoring Steam files...");
-                            if (!OpenSteamToolDeploymentService.RestoreOriginalState(steamPath))
+                            bool restoredManifest = OpenSteamToolDeploymentService.RestoreOriginalState(steamPath);
+                            bool cleanedRemnants = OpenSteamToolDeploymentService.CleanupResidualArtifacts(steamPath);
+                            if (!restoredManifest && !cleanedRemnants)
                             {
                                 throw new InvalidOperationException(
                                     "No OpenSteamTools deployment record was found. To protect existing Steam files, no untracked files were removed.");
@@ -867,31 +941,129 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private async Task<bool> StopSteamIfRunningAsync()
-        {
-            var steamProcs = Process.GetProcessesByName("steam");
-            if (steamProcs.Length == 0)
-                return false;
+        private Task<bool> StopSteamIfRunningAsync() => StopSteamIfRunningStaticAsync();
 
-            foreach (var proc in steamProcs)
+        internal static Task<bool> StopSteamIfRunningStaticAsync()
+        {
+            return Task.Run(async () =>
             {
-                try
+                var processNames = new[] { "steam", "steamwebhelper", "steamerrorreporter", "GameOverlayUI" };
+                var killedProcs = new List<Process>();
+                bool stoppedAny = false;
+
+                foreach (string procName in processNames)
                 {
-                    proc.Kill();
-                    proc.WaitForExit(5000);
+                    foreach (var proc in Process.GetProcessesByName(procName))
+                    {
+                        stoppedAny = true;
+                        try
+                        {
+                            if (!proc.HasExited)
+                            {
+                                try { proc.Kill(entireProcessTree: true); }
+                                catch { proc.Kill(); }
+                                killedProcs.Add(proc);
+                                continue;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Log($"[Steamtools] Failed to stop existing {procName} process: {ex.Message}");
+                        }
+                        proc.Dispose();
+                    }
                 }
-                catch (Exception ex)
+
+                if (killedProcs.Count > 0)
                 {
-                    Logger.Log($"[Steamtools] Failed to stop existing Steam process: {ex.Message}");
+                    var sw = Stopwatch.StartNew();
+                    while (sw.ElapsedMilliseconds < 3500)
+                    {
+                        bool anyAlive = false;
+                        foreach (var proc in killedProcs)
+                        {
+                            try
+                            {
+                                if (!proc.HasExited)
+                                {
+                                    anyAlive = true;
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+
+                        if (!anyAlive)
+                            break;
+
+                        await Task.Delay(100).ConfigureAwait(false);
+                    }
+
+                    foreach (var proc in killedProcs)
+                        proc.Dispose();
                 }
-                finally
+
+                if (stoppedAny)
                 {
-                    proc.Dispose();
+                    string? steamPath = null;
+                    try
+                    {
+                        using var regKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+                        steamPath = regKey?.GetValue("SteamPath")?.ToString();
+                    }
+                    catch { }
+
+                    await WaitForSteamFilesUnlockedAsync(steamPath).ConfigureAwait(false);
                 }
+
+                return stoppedAny;
+            });
+        }
+
+        private static async Task WaitForSteamFilesUnlockedAsync(string? steamPath)
+        {
+            if (string.IsNullOrWhiteSpace(steamPath) || !Directory.Exists(steamPath))
+            {
+                await Task.Delay(1000);
+                return;
             }
 
-            await Task.Delay(1000);
-            return true;
+            string normalized = Path.GetFullPath(steamPath);
+            var candidateDlls = new[] { "dwmapi.dll", "OpenSteamTool.dll", "OpenSteamTool.dll.bak", "xinput1_4.dll", "hid.dll" };
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 5000)
+            {
+                bool anyLocked = false;
+                foreach (string fileName in candidateDlls)
+                {
+                    string filePath = Path.Combine(normalized, fileName);
+                    if (!File.Exists(filePath))
+                        continue;
+
+                    try
+                    {
+                        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    }
+                    catch (IOException)
+                    {
+                        anyLocked = true;
+                        break;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        anyLocked = true;
+                        break;
+                    }
+                }
+
+                if (!anyLocked)
+                {
+                    await Task.Delay(250);
+                    return;
+                }
+
+                await Task.Delay(250);
+            }
         }
 
         private bool RestartSteamProcess(string? steamPath)
@@ -967,6 +1139,7 @@ namespace SteamPluginManager.Views
                 var selectedTheme = savedTheme ?? "Dark";
                 var selectedIndex = Array.IndexOf(themeNames, selectedTheme);
                 ThemeSelector.SelectedIndex = selectedIndex >= 0 ? selectedIndex : 0;
+                SyncThemeSwatchHighlight();
                 Logger.Log($"[LoadThemePreference] Set to {themeNames[ThemeSelector.SelectedIndex]} theme");
 
                 // Re-attach event handler AFTER setting initial value
@@ -1021,6 +1194,7 @@ namespace SteamPluginManager.Views
                 {
                     var themeNames = ThemePreferences.AvailableThemes;
                     var themeName = themeNames[ThemeSelector.SelectedIndex];
+                    SyncThemeSwatchHighlight();
                     Logger.Log($"[ThemeSelector] Selected theme: {themeName}");
                     ApplyTheme(themeName);
                 }
@@ -1086,7 +1260,9 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private void ApplyTheme(string themeName)
+        private void ApplyTheme(string themeName) => ApplyThemeByName(themeName);
+
+        internal static void ApplyThemeByName(string themeName)
         {
             try
             {
@@ -1196,6 +1372,10 @@ namespace SteamPluginManager.Views
             {
                 bool isEnabled = HardwareAccelerationCheckBox.IsChecked ?? true;
                 HardwareAccelerationPreferences.SaveHardwareAccelerationPreference(isEnabled);
+                if (isEnabled)
+                {
+                    Services.Diagnostics.RenderStabilityPolicy.ClearFallbackFlag();
+                }
 
                 ModernMessageBox.Show(
                     "Hardware acceleration setting saved.\nPlease restart the application for changes to take effect.",
@@ -1374,7 +1554,9 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private string FormatBytes(long bytes)
+        internal static string FormatByteSize(long bytes) => FormatBytes(bytes);
+
+        private static string FormatBytes(long bytes)
         {
             string[] sizes = { "B", "KB", "MB", "GB" };
             double len = bytes;

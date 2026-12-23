@@ -17,8 +17,13 @@ namespace SteamPluginManager.Services.Steam
         private const uint Version27 = 0x07564427;
         private const uint Version28 = 0x07564428;
         private const uint Version29 = 0x07564429;
+        private const uint Version42 = 0x0756442A;
         private const int Sha1BinaryOffset = 40;
         private const int ChangeNumberOffset = 36;
+        private const int V42HeaderSize = 44;
+        private const int V42DirectoryEntrySize = 80;
+        private const int V42ChangeNumberOffset = 0x10;
+        private const int BinarySha1Size = 20;
         private const int MaximumStringBytes = 32 * 1024 * 1024;
         private const int MaximumDepth = 128;
 
@@ -27,13 +32,29 @@ namespace SteamPluginManager.Services.Steam
         private readonly List<string> _keyNames = new();
         private readonly Dictionary<string, uint> _keyIndices = new(StringComparer.Ordinal);
         private readonly Dictionary<int, AppEntry> _entries = new();
+        private readonly List<V42DirectoryRecord> _v42Directory = new();
         private readonly long _dataStart;
+        private readonly uint _v42ShardIndex;
+        private readonly uint _v42ShardCount;
+        private static readonly uint[] Crc32Table = BuildCrc32Table();
 
         public uint Version { get; }
         public uint Universe { get; }
+        public bool IsVersion42 => Version == Version42;
         public int MetadataSize => Version >= Version28 ? 60 : 40;
         public bool UsesIndexedKeys => Version >= Version29;
         public IReadOnlyDictionary<int, AppEntry> Entries => _entries;
+
+        public static byte GetShardIndex(int appId)
+        {
+            uint h = unchecked((uint)appId);
+            h ^= h >> 16;
+            h *= 0x85EBCA6Bu;
+            h ^= h >> 13;
+            h *= 0xC2B2AE35u;
+            h ^= h >> 16;
+            return (byte)(h & 0xFFu);
+        }
 
         public SteamAppInfoCache(string path)
         {
@@ -42,8 +63,32 @@ namespace SteamPluginManager.Services.Steam
             {
                 Version = ReadUInt32(_input);
                 Universe = ReadUInt32(_input);
-                if (Version is not (Version27 or Version28 or Version29))
+                if (Version is not (Version27 or Version28 or Version29 or Version42))
                     throw new SteamAppInfoFormatException($"Steam appinfo format 0x{Version:X8} is not supported.");
+
+                if (IsVersion42)
+                {
+                    _v42ShardIndex = ReadUInt32(_input);
+                    _v42ShardCount = ReadUInt32(_input);
+                    uint entryCount = ReadUInt32(_input);
+                    uint dirSize = ReadUInt32(_input);
+                    uint stringCount = ReadUInt32(_input);
+                    uint stringTableSize = ReadUInt32(_input);
+                    uint dataSize = ReadUInt32(_input);
+                    _ = ReadExact(_input, 8); // IndexCRC (0x24) + HeaderCRC (0x28)
+
+                    if (dirSize != entryCount * V42DirectoryEntrySize)
+                        throw new SteamAppInfoFormatException("The v42 appinfo directory size is invalid.");
+
+                    long strStart = checked(V42HeaderSize + dirSize);
+                    _dataStart = checked(strStart + stringTableSize);
+                    if (_dataStart + dataSize > _input.Length)
+                        throw new SteamAppInfoFormatException("The v42 appinfo header extends beyond the file.");
+
+                    ReadV42Directory(entryCount, dataSize);
+                    ReadV42KeyTable(strStart, stringCount, stringTableSize);
+                    return;
+                }
 
                 if (UsesIndexedKeys)
                 {
@@ -71,8 +116,13 @@ namespace SteamPluginManager.Services.Steam
             if (!_entries.TryGetValue(appId, out var entry))
                 return null;
 
-            _input.Position = entry.Offset + 8 + MetadataSize;
-            long blobEnd = entry.Offset + 8 + entry.Size;
+            _input.Position = IsVersion42
+                ? entry.Offset + BinarySha1Size
+                : entry.Offset + 8 + MetadataSize;
+            long blobEnd = IsVersion42
+                ? entry.Offset + entry.Size
+                : entry.Offset + 8 + entry.Size;
+
             var root = ReadObject(_input, blobEnd, depth: 0);
             if (_input.Position > blobEnd)
                 throw new InvalidDataException($"Appinfo entry {appId} exceeds its recorded size.");
@@ -93,6 +143,12 @@ namespace SteamPluginManager.Services.Steam
                 outputKeys.Add(Encoding.UTF8.GetBytes(key));
                 outputIndices.Add(key, index);
                 return index;
+            }
+
+            if (IsVersion42)
+            {
+                WriteCopyV42(destination, replacements, outputKeys, Intern);
+                return;
             }
 
             using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None);
@@ -141,6 +197,138 @@ namespace SteamPluginManager.Services.Steam
                 WriteInt64(output, tableOffset);
             }
             output.Flush(flushToDisk: true);
+        }
+
+        private void WriteCopyV42(
+            string destination,
+            IReadOnlyDictionary<int, KeyValueObject> replacements,
+            List<byte[]> outputKeys,
+            Func<string, uint> intern)
+        {
+            using var dataStream = new MemoryStream();
+            var updatedDir = new List<byte[]>(_v42Directory.Count);
+
+            foreach (var record in _v42Directory)
+            {
+                byte[] dirBytes = (byte[])record.RawBytes.Clone();
+                uint newOffset = checked((uint)dataStream.Position);
+                uint newSize;
+
+                if (replacements.TryGetValue(record.AppId, out var replacement))
+                {
+                    using var blob = new MemoryStream();
+                    WriteObject(blob, replacement, intern, depth: 0);
+                    byte[] blobBytes = blob.ToArray();
+                    byte[] sha1 = SHA1.HashData(blobBytes);
+                    dataStream.Write(sha1);
+                    dataStream.Write(blobBytes);
+                    newSize = checked((uint)(sha1.Length + blobBytes.Length));
+                }
+                else
+                {
+                    _input.Position = _dataStart + record.DataOffset;
+                    CopyBytes(_input, dataStream, record.DataSize);
+                    newSize = checked((uint)record.DataSize);
+                }
+
+                BinaryPrimitives.WriteUInt32LittleEndian(dirBytes.AsSpan(4, 4), newOffset);
+                BinaryPrimitives.WriteUInt32LittleEndian(dirBytes.AsSpan(8, 4), newSize);
+                updatedDir.Add(dirBytes);
+            }
+
+            using var indexStream = new MemoryStream();
+            foreach (byte[] dirBytes in updatedDir)
+                indexStream.Write(dirBytes);
+            using var keyTableStream = new MemoryStream();
+            foreach (byte[] key in outputKeys)
+                WriteCString(keyTableStream, key);
+            keyTableStream.Position = 0;
+            keyTableStream.CopyTo(indexStream);
+
+            byte[] indexBytes = indexStream.ToArray();
+            uint indexCrc = ComputeCrc32(indexBytes, 0, indexBytes.Length);
+
+            byte[] header = new byte[V42HeaderSize];
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0, 4), Version);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4, 4), Universe);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(8, 4), _v42ShardIndex);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(12, 4), _v42ShardCount);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(16, 4), checked((uint)updatedDir.Count));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(20, 4), checked((uint)(updatedDir.Count * V42DirectoryEntrySize)));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(24, 4), checked((uint)outputKeys.Count));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(28, 4), checked((uint)keyTableStream.Length));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(32, 4), checked((uint)dataStream.Length));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(36, 4), indexCrc);
+            uint headerCrc = ComputeCrc32(header, 0, 40);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(40, 4), headerCrc);
+
+            using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None);
+            output.Write(header);
+            output.Write(indexBytes);
+
+            dataStream.Position = 0;
+            dataStream.CopyTo(output);
+
+            output.Flush(flushToDisk: true);
+        }
+
+        private static uint[] BuildCrc32Table()
+        {
+            var table = new uint[256];
+            for (uint i = 0; i < 256; i++)
+            {
+                uint c = i;
+                for (int j = 0; j < 8; j++)
+                    c = (c & 1) != 0 ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+                table[i] = c;
+            }
+            return table;
+        }
+
+        internal static uint ComputeCrc32(byte[] data, int offset, int length)
+        {
+            uint crc = 0xFFFFFFFFu;
+            int end = offset + length;
+            for (int i = offset; i < end; i++)
+                crc = Crc32Table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+            return ~crc;
+        }
+
+        private void ReadV42Directory(uint entryCount, uint dataSize)
+        {
+            _input.Position = V42HeaderSize;
+            for (uint i = 0; i < entryCount; i++)
+            {
+                byte[] raw = ReadExact(_input, V42DirectoryEntrySize);
+                uint rawAppId = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(0, 4));
+                uint relOffset = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(4, 4));
+                uint relSize = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(8, 4));
+                uint changeNumber = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(V42ChangeNumberOffset, 4));
+
+                if (rawAppId > int.MaxValue || relSize < BinarySha1Size || (ulong)relOffset + relSize > dataSize)
+                    throw new SteamAppInfoFormatException("A v42 appinfo directory entry is invalid.");
+
+                int appId = (int)rawAppId;
+                _v42Directory.Add(new V42DirectoryRecord(appId, (int)relOffset, (int)relSize, raw));
+                _entries[appId] = new AppEntry(appId, _dataStart + relOffset, (int)relSize, changeNumber);
+            }
+        }
+
+        private void ReadV42KeyTable(long strStart, uint stringCount, uint stringTableSize)
+        {
+            if (stringCount > 2_000_000)
+                throw new SteamAppInfoFormatException("The appinfo key table is unexpectedly large.");
+
+            long strEnd = strStart + stringTableSize;
+            _input.Position = strStart;
+            for (uint i = 0; i < stringCount; i++)
+            {
+                byte[] raw = ReadCString(_input, strEnd);
+                _keyBytes.Add(raw);
+                string text = Encoding.UTF8.GetString(raw);
+                _keyNames.Add(text);
+                _keyIndices.TryAdd(text, i);
+            }
         }
 
         private void ReadKeyTable(long offset)
@@ -357,6 +545,7 @@ namespace SteamPluginManager.Services.Steam
         public void Dispose() => _input.Dispose();
 
         internal sealed record AppEntry(int AppId, long Offset, int Size, uint ChangeNumber);
+        private sealed record V42DirectoryRecord(int AppId, int DataOffset, int DataSize, byte[] RawBytes);
     }
 
     internal sealed class KeyValueObject

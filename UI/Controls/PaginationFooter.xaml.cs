@@ -37,7 +37,7 @@ namespace SteamPluginManager.UI.Controls
             PageButtonsPanel.Children.Clear();
 
             if (currentPage > 0)
-                AddNavigationButton("‹", currentPage - 1, "Previous page");
+                AddNavigationButton("‹", "IconGeometry.ChevronLeft", currentPage - 1, "Previous page");
 
             int firstPage = Math.Max(0, Math.Min(currentPage - 1, totalPages - 3));
             int lastPage = Math.Min(totalPages - 1, firstPage + 2);
@@ -52,7 +52,7 @@ namespace SteamPluginManager.UI.Controls
                 AddEllipsis();
 
             if (currentPage < totalPages - 1)
-                AddNavigationButton("›", currentPage + 1, "Next page");
+                AddNavigationButton("›", "IconGeometry.ChevronRight", currentPage + 1, "Next page");
         }
 
         private void AddPageButton(int pageIndex, bool isCurrent)
@@ -62,16 +62,30 @@ namespace SteamPluginManager.UI.Controls
             PageButtonsPanel.Children.Add(button);
         }
 
-        private void AddNavigationButton(string content, int pageIndex, string accessibleName)
+        private void AddNavigationButton(string fallbackText, string iconKey, int pageIndex, string accessibleName)
         {
-            PageButtonsPanel.Children.Add(CreateButton(content, pageIndex, accessibleName));
+            object content = fallbackText;
+            if (TryFindResource(iconKey) is Geometry geom && TryFindResource("LucideIconStyle") is Style lucideStyle)
+            {
+                content = new ContentControl
+                {
+                    Style = lucideStyle,
+                    Content = geom,
+                    Width = 11.5,
+                    Height = 11.5
+                };
+            }
+            var button = CreateButton(content, pageIndex, accessibleName);
+            button.Padding = new Thickness(0);
+            button.Width = 22;
+            PageButtonsPanel.Children.Add(button);
         }
 
         private void AddEllipsis()
         {
             PageButtonsPanel.Children.Add(new TextBlock
             {
-                Text = "...",
+                Text = "…",
                 FontSize = 11,
                 Foreground = (Brush)FindResource("MutedForegroundBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -79,7 +93,7 @@ namespace SteamPluginManager.UI.Controls
             });
         }
 
-        private Button CreateButton(string content, int pageIndex, string accessibleName)
+        private Button CreateButton(object content, int pageIndex, string accessibleName)
         {
             var button = new Button
             {
@@ -87,9 +101,6 @@ namespace SteamPluginManager.UI.Controls
                 CommandParameter = pageIndex,
                 Style = (Style)FindResource("PaginationButtonStyle")
             };
-            button.SetResourceReference(BackgroundProperty, "ButtonBackgroundBrush");
-            button.SetResourceReference(ForegroundProperty, "ForegroundBrush");
-            button.SetResourceReference(BorderBrushProperty, "BorderBrush");
             AutomationProperties.SetName(button, accessibleName);
             button.Click += PageButton_Click;
             return button;

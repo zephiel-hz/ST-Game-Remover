@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -10,6 +11,25 @@ namespace SteamPluginManager
 {
     public static class WindowsDefenderExclusionService
     {
+        private static readonly string PersistedExclusionsPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SteamPluginManager",
+            "defender_exclusions.txt");
+
+        internal static bool IsRunningAsAdministrator()
+        {
+            try
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                var principal = new WindowsPrincipal(identity);
+                return principal.IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static async Task RunExclusionCheckAsync()
         {
             try
@@ -18,65 +38,57 @@ namespace SteamPluginManager
 
                 var foldersToExclude = GetFoldersToExclude();
                 var validFolders = foldersToExclude.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                
+
                 Logger.Log($"[WindowsDefenderExclusionService] Folders to check: {validFolders.Count}");
-                
+
                 if (validFolders.Count == 0)
                 {
                     Logger.Log("[WindowsDefenderExclusionService] No valid folders to exclude. Completed.");
                     return;
                 }
 
-                var currentExclusions = await GetCurrentExclusionsAsync();
-                var foldersToAdd = new List<string>();
-
-                foreach (var folder in validFolders)
+                var persisted = DefenderExclusionHelper.LoadPersistedExclusions(PersistedExclusionsPath);
+                var unrecorded = DefenderExclusionHelper.ComputeMissingFolders(validFolders, persisted);
+                if (unrecorded.Count == 0)
                 {
-                    string cleanFolder = Path.GetFullPath(folder).TrimEnd('\\');
-                    bool alreadyExcluded = currentExclusions.Any(ex => 
-                    {
-                        try
-                        {
-                            return Path.GetFullPath(ex).TrimEnd('\\').Equals(cleanFolder, StringComparison.OrdinalIgnoreCase);
-                        }
-                        catch
-                        {
-                            return ex.TrimEnd('\\').Equals(cleanFolder, StringComparison.OrdinalIgnoreCase);
-                        }
-                    });
-                    
-                    if (alreadyExcluded)
-                    {
-                        Logger.Log($"[WindowsDefenderExclusionService] Already excluded: {cleanFolder}");
-                    }
-                    else
-                    {
-                        Logger.Log($"[WindowsDefenderExclusionService] Needs exclusion: {cleanFolder}");
-                        foldersToAdd.Add(cleanFolder);
-                    }
+                    Logger.Log("[WindowsDefenderExclusionService] All folders already recorded as excluded. Skipping PowerShell/UAC check.");
+                    return;
                 }
 
+                var (currentExclusions, accessDenied) = await GetCurrentExclusionsAsync();
+                var combinedKnown = new HashSet<string>(persisted, StringComparer.OrdinalIgnoreCase);
+                foreach (var ex in currentExclusions)
+                    combinedKnown.Add(ex);
+
+                if (!accessDenied && currentExclusions.Count > 0)
+                {
+                    DefenderExclusionHelper.SavePersistedExclusions(PersistedExclusionsPath, combinedKnown);
+                }
+
+                var foldersToAdd = DefenderExclusionHelper.ComputeMissingFolders(validFolders, combinedKnown);
                 if (foldersToAdd.Count == 0)
                 {
                     Logger.Log("[WindowsDefenderExclusionService] All folders already excluded. Completed.");
                     return;
                 }
 
-                Logger.Log($"[WindowsDefenderExclusionService] Requesting UAC elevation for {foldersToAdd.Count} new exclusions...");
+                Logger.Log($"[WindowsDefenderExclusionService] Requesting {(IsRunningAsAdministrator() ? "elevated" : "UAC")} exclusion for {foldersToAdd.Count} new folders...");
                 bool success = await AddExclusionsAsync(foldersToAdd);
-                
+
                 if (success)
                 {
                     foreach (var folder in foldersToAdd)
                     {
+                        combinedKnown.Add(folder);
                         Logger.Log($"[WindowsDefenderExclusionService] Successfully added exclusion: {folder}");
                     }
+                    DefenderExclusionHelper.SavePersistedExclusions(PersistedExclusionsPath, combinedKnown);
                 }
                 else
                 {
                     Logger.Log("[WindowsDefenderExclusionService] Failed to add exclusions (UAC denied or error).");
                 }
-                
+
                 Logger.Log("[WindowsDefenderExclusionService] Exclusion check completed.");
             }
             catch (Exception ex)
@@ -183,9 +195,10 @@ namespace SteamPluginManager
             return libraries;
         }
 
-        private static async Task<HashSet<string>> GetCurrentExclusionsAsync()
+        private static async Task<(HashSet<string> Exclusions, bool AccessDenied)> GetCurrentExclusionsAsync()
         {
             var exclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool accessDenied = false;
             try
             {
                 var psi = new ProcessStartInfo
@@ -201,15 +214,16 @@ namespace SteamPluginManager
                 if (process != null)
                 {
                     string output = await process.StandardOutput.ReadToEndAsync();
-                    await Task.Run(() => process.WaitForExit());
+                    bool exited = await Task.Run(() => process.WaitForExit(15000));
+                    if (!exited)
+                    {
+                        try { process.Kill(entireProcessTree: true); } catch { }
+                        return (exclusions, false);
+                    }
 
                     if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output))
                     {
-                        var lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                        foreach (var line in lines)
-                        {
-                            exclusions.Add(line.Trim());
-                        }
+                        (exclusions, accessDenied) = DefenderExclusionHelper.ParseExclusionOutput(output);
                     }
                 }
             }
@@ -217,29 +231,45 @@ namespace SteamPluginManager
             {
                 Logger.Log($"[WindowsDefenderExclusionService] Error getting current exclusions: {ex.Message}");
             }
-            return exclusions;
+            return (exclusions, accessDenied);
         }
 
         private static async Task<bool> AddExclusionsAsync(List<string> folders)
         {
             try
             {
-                string pathsArg = string.Join(", ", folders.Select(f => $"'{f}'"));
+                string pathsArg = string.Join(", ", folders.Select(f => $"'{f.Replace("'", "''")}'"));
                 string command = $"Add-MpPreference -ExclusionPath {pathsArg}";
 
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{command}\"",
-                    UseShellExecute = true,
-                    Verb = "runas",
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
+                bool isAdmin = IsRunningAsAdministrator();
+                var psi = isAdmin
+                    ? new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{command}\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
+                    }
+                    : new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{command}\"",
+                        UseShellExecute = true,
+                        Verb = "runas",
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
 
                 using var process = Process.Start(psi);
                 if (process != null)
                 {
-                    await Task.Run(() => process.WaitForExit());
+                    bool exited = await Task.Run(() => process.WaitForExit(30000));
+                    if (!exited)
+                    {
+                        try { process.Kill(entireProcessTree: true); } catch { }
+                        return false;
+                    }
                     return process.ExitCode == 0;
                 }
             }

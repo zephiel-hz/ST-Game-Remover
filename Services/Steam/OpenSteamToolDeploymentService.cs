@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
@@ -65,7 +67,7 @@ public static class OpenSteamToolDeploymentService
                         managedFile.BackupRelativePath = Path.Combine("backups", item.Key);
                         string backupPath = GetContainedPath(trackingDirectory, managedFile.BackupRelativePath);
                         Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
-                        File.Copy(destinationPath, backupPath, overwrite: false);
+                        File.Copy(destinationPath, backupPath, overwrite: true);
                     }
 
                     manifest.Files.Add(managedFile);
@@ -125,6 +127,92 @@ public static class OpenSteamToolDeploymentService
     {
         string normalizedSteamRoot = NormalizeRoot(steamRoot);
         return File.Exists(Path.Combine(GetTrackingDirectory(normalizedSteamRoot), "manifest.json"));
+    }
+
+    /// <summary>
+    /// Cleans up leftover OpenSteamTool/SteamTools artifacts (for example when an earlier upgrade backed up
+    /// pre-existing SteamTools DLLs into the deployment backups, or when no manifest record remains).
+    /// Signed/publisher-identified binaries and unrelated Steam files are never removed.
+    /// </summary>
+    public static bool CleanupResidualArtifacts(string steamRoot)
+    {
+        lock (DeploymentLock)
+        {
+            string normalizedSteamRoot = NormalizeRoot(steamRoot);
+            if (!Directory.Exists(normalizedSteamRoot))
+                return false;
+
+            bool removedAny = false;
+            var explicitArtifacts = new[]
+            {
+                "OpenSteamTool.dll",
+                "OpenSteamTool.dll.bak",
+                "OpenSteamTool.exp",
+                "OpenSteamTool.lib",
+                "dwmapi.exp",
+                "dwmapi.lib",
+                "lua_static.lib",
+                "xinput1_4.exp",
+                "xinput1_4.lib",
+                "hid.exp",
+                "hid.lib"
+            };
+
+            foreach (string relative in explicitArtifacts)
+            {
+                string path = GetContainedPath(normalizedSteamRoot, relative);
+                EnsureNoReparsePoints(normalizedSteamRoot, relative);
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                    removedAny = true;
+                }
+            }
+
+            foreach (string proxy in new[] { "dwmapi.dll", "xinput1_4.dll", "hid.dll" })
+            {
+                string path = GetContainedPath(normalizedSteamRoot, proxy);
+                EnsureNoReparsePoints(normalizedSteamRoot, proxy);
+                if (File.Exists(path) && IsUnsignedOpenSteamToolProxyBinary(path))
+                {
+                    File.Delete(path);
+                    removedAny = true;
+                }
+            }
+
+            return removedAny;
+        }
+    }
+
+    private static bool IsUnsignedOpenSteamToolProxyBinary(string filePath)
+    {
+        try
+        {
+            using (var fs = File.OpenRead(filePath))
+            {
+                if (fs.Length < 64)
+                    return false;
+                if (fs.ReadByte() != 'M' || fs.ReadByte() != 'Z')
+                    return false;
+            }
+
+            var info = FileVersionInfo.GetVersionInfo(filePath);
+            if (!string.IsNullOrWhiteSpace(info.CompanyName) || !string.IsNullOrWhiteSpace(info.ProductName))
+                return false;
+
+            try
+            {
+                if (X509Certificate2.GetCertContentType(filePath) == X509ContentType.Authenticode)
+                    return false;
+            }
+            catch { }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static bool TryMoveManagedFile(string steamRoot, string sourceRelativePath, string destinationRelativePath)
