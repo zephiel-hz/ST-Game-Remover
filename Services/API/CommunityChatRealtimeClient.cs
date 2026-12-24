@@ -905,6 +905,7 @@ namespace SteamPluginManager.Services.API
         {
             lock (_onlineUsers)
             {
+                _onlineUsers.Clear();
                 foreach (var p in snapshot)
                 {
                     if (!string.IsNullOrWhiteSpace(p.DisplayName))

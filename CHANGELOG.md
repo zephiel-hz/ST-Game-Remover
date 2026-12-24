@@ -6,6 +6,14 @@
 
 ---
 
+## [3.3.2] - 2026-12-24
+
+### Fixed
+* **Realtime Community Presence:** Online users now move between online and offline lists as soon as WebSocket presence changes, stale online names are removed, and Last Seen values refresh without replacing unchanged directory rows.
+* **Windows Security Exclusion Verification:** Folder exclusions are now checked against the current Microsoft Defender configuration on every run. The local cache is only used when Defender cannot be queried, so manually removed exclusions are detected and can be restored.
+
+---
+
 ## [3.3.1] - 2026-12-23
 
 ### Added

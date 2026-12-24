@@ -79,5 +79,34 @@ namespace SteamPluginManager.Tests
                 try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
             }
         }
+
+        [Fact]
+        public void ResolveKnownExclusions_UsesDefenderResultWhenCacheIsStale()
+        {
+            var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var persisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                DefenderExclusionHelper.NormalizeFolderPath(@"E:\SteamLibrary")
+            };
+
+            var known = DefenderExclusionHelper.ResolveKnownExclusions(current, persisted, currentQuerySucceeded: true);
+            var missing = DefenderExclusionHelper.ComputeMissingFolders(new[] { @"E:\SteamLibrary" }, known);
+
+            Assert.Single(missing);
+        }
+
+        [Fact]
+        public void ResolveKnownExclusions_FallsBackToCacheWhenDefenderQueryFails()
+        {
+            var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var persisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                DefenderExclusionHelper.NormalizeFolderPath(@"E:\SteamLibrary")
+            };
+
+            var known = DefenderExclusionHelper.ResolveKnownExclusions(current, persisted, currentQuerySucceeded: false);
+
+            Assert.Empty(DefenderExclusionHelper.ComputeMissingFolders(new[] { @"E:\SteamLibrary" }, known));
+        }
     }
 }

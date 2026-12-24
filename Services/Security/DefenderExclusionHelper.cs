@@ -70,6 +70,19 @@ namespace SteamPluginManager
             return missing;
         }
 
+        public static HashSet<string> ResolveKnownExclusions(
+            ISet<string> currentExclusions,
+            ISet<string> persistedExclusions,
+            bool currentQuerySucceeded)
+        {
+            // A successful Defender query is authoritative. The local file is only a
+            // fallback when Windows refuses access or the query fails, otherwise stale
+            // entries could hide exclusions that were removed manually.
+            return new HashSet<string>(
+                currentQuerySucceeded ? currentExclusions : persistedExclusions,
+                StringComparer.OrdinalIgnoreCase);
+        }
+
         public static HashSet<string> LoadPersistedExclusions(string filePath)
         {
             var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

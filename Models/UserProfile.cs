@@ -176,6 +176,11 @@ namespace SteamPluginManager.Models
             }
         }
 
+        public void RefreshLastSeenText()
+        {
+            OnPropertyChanged(nameof(LastSeenText));
+        }
+
         [JsonIgnore]
         public string AvatarInitial => !string.IsNullOrWhiteSpace(DisplayName)
             ? DisplayName.Trim().Substring(0, 1).ToUpper()

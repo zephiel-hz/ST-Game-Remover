@@ -48,24 +48,18 @@ namespace SteamPluginManager
                 }
 
                 var persisted = DefenderExclusionHelper.LoadPersistedExclusions(PersistedExclusionsPath);
-                var unrecorded = DefenderExclusionHelper.ComputeMissingFolders(validFolders, persisted);
-                if (unrecorded.Count == 0)
+                var (currentExclusions, currentQuerySucceeded) = await GetCurrentExclusionsAsync();
+                var knownExclusions = DefenderExclusionHelper.ResolveKnownExclusions(
+                    currentExclusions,
+                    persisted,
+                    currentQuerySucceeded);
+
+                if (currentQuerySucceeded)
                 {
-                    Logger.Log("[WindowsDefenderExclusionService] All folders already recorded as excluded. Skipping PowerShell/UAC check.");
-                    return;
+                    DefenderExclusionHelper.SavePersistedExclusions(PersistedExclusionsPath, currentExclusions);
                 }
 
-                var (currentExclusions, accessDenied) = await GetCurrentExclusionsAsync();
-                var combinedKnown = new HashSet<string>(persisted, StringComparer.OrdinalIgnoreCase);
-                foreach (var ex in currentExclusions)
-                    combinedKnown.Add(ex);
-
-                if (!accessDenied && currentExclusions.Count > 0)
-                {
-                    DefenderExclusionHelper.SavePersistedExclusions(PersistedExclusionsPath, combinedKnown);
-                }
-
-                var foldersToAdd = DefenderExclusionHelper.ComputeMissingFolders(validFolders, combinedKnown);
+                var foldersToAdd = DefenderExclusionHelper.ComputeMissingFolders(validFolders, knownExclusions);
                 if (foldersToAdd.Count == 0)
                 {
                     Logger.Log("[WindowsDefenderExclusionService] All folders already excluded. Completed.");
@@ -79,10 +73,10 @@ namespace SteamPluginManager
                 {
                     foreach (var folder in foldersToAdd)
                     {
-                        combinedKnown.Add(folder);
+                        knownExclusions.Add(folder);
                         Logger.Log($"[WindowsDefenderExclusionService] Successfully added exclusion: {folder}");
                     }
-                    DefenderExclusionHelper.SavePersistedExclusions(PersistedExclusionsPath, combinedKnown);
+                    DefenderExclusionHelper.SavePersistedExclusions(PersistedExclusionsPath, knownExclusions);
                 }
                 else
                 {
@@ -195,10 +189,9 @@ namespace SteamPluginManager
             return libraries;
         }
 
-        private static async Task<(HashSet<string> Exclusions, bool AccessDenied)> GetCurrentExclusionsAsync()
+        private static async Task<(HashSet<string> Exclusions, bool QuerySucceeded)> GetCurrentExclusionsAsync()
         {
             var exclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool accessDenied = false;
             try
             {
                 var psi = new ProcessStartInfo
@@ -221,9 +214,10 @@ namespace SteamPluginManager
                         return (exclusions, false);
                     }
 
-                    if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output))
+                    if (process.ExitCode == 0)
                     {
-                        (exclusions, accessDenied) = DefenderExclusionHelper.ParseExclusionOutput(output);
+                        var parsed = DefenderExclusionHelper.ParseExclusionOutput(output);
+                        return (parsed.Paths, !parsed.AccessDenied);
                     }
                 }
             }
@@ -231,7 +225,7 @@ namespace SteamPluginManager
             {
                 Logger.Log($"[WindowsDefenderExclusionService] Error getting current exclusions: {ex.Message}");
             }
-            return (exclusions, accessDenied);
+            return (exclusions, false);
         }
 
         private static async Task<bool> AddExclusionsAsync(List<string> folders)

@@ -558,6 +558,21 @@ namespace SteamPluginManager.Views
                 bool listChanged = false;
                 var onlineNames = CommunityChatRealtimeClient.GetOnlineUsersSnapshot();
 
+                // Presence is authoritative for live connections. Users that disappeared
+                // from the latest snapshot must immediately move back to the offline list.
+                foreach (var online in _onlineUsersList.ToList())
+                {
+                    if (liveUsers.Any(live => IsSameProfile(online, live)))
+                        continue;
+
+                    online.IsOnline = false;
+                    online.LastSeen = DateTime.UtcNow;
+                    _onlineUsersList.Remove(online);
+                    if (!_offlineUsersList.Any(u => IsSameProfile(u, online)))
+                        _offlineUsersList.Add(online);
+                    listChanged = true;
+                }
+
                 foreach (var live in liveUsers)
                 {
                     if (!string.IsNullOrWhiteSpace(live.DisplayName))
@@ -1678,28 +1693,12 @@ namespace SteamPluginManager.Views
                     .ThenBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                // 6. Update Collections with diff check to eliminate unnecessary layout passes
-                bool onlineChanged = _onlineUsersList.Count != sortedOnline.Count ||
-                    !_onlineUsersList.Select(u => (u.Id, u.DisplayName, u.Level, u.AvatarUrl)).SequenceEqual(sortedOnline.Select(u => (u.Id, u.DisplayName, u.Level, u.AvatarUrl)));
-                if (onlineChanged)
-                {
-                    _onlineUsersList.Clear();
-                    foreach (var u in sortedOnline)
-                    {
-                        _onlineUsersList.Add(u);
-                    }
-                }
-
-                bool offlineChanged = _offlineUsersList.Count != sortedOffline.Count ||
-                    !_offlineUsersList.Select(u => (u.Id, u.DisplayName, u.Level, u.AvatarUrl)).SequenceEqual(sortedOffline.Select(u => (u.Id, u.DisplayName, u.Level, u.AvatarUrl)));
-                if (offlineChanged)
-                {
-                    _offlineUsersList.Clear();
-                    foreach (var u in sortedOffline)
-                    {
-                        _offlineUsersList.Add(u);
-                    }
-                }
+                // 6. Reconcile profiles in place so LastSeen and online state notify the UI
+                // without replacing every row on each heartbeat.
+                ReconcileDirectoryCollection(_onlineUsersList, sortedOnline);
+                ReconcileDirectoryCollection(_offlineUsersList, sortedOffline);
+                foreach (var user in _offlineUsersList)
+                    user.RefreshLastSeenText();
 
                 // 7. Update UI headers & counters
                 OnlineSectionTitle.Text = $"ONLINE — {_onlineUsersList.Count}";
@@ -1718,6 +1717,40 @@ namespace SteamPluginManager.Views
             catch (Exception ex)
             {
                 Logger.Log($"[CommunityChatWidget] RefreshOnlinePresenceAsync error: {ex.Message}");
+            }
+        }
+
+        private static void ReconcileDirectoryCollection(
+            ObservableCollection<UserProfile> current,
+            IReadOnlyList<UserProfile> desired)
+        {
+            bool sameOrder = current.Count == desired.Count &&
+                current.Zip(desired, IsSameProfile).All(isSame => isSame);
+
+            if (!sameOrder)
+            {
+                current.Clear();
+                foreach (var profile in desired)
+                    current.Add(profile);
+                return;
+            }
+
+            for (int i = 0; i < current.Count; i++)
+            {
+                var target = current[i];
+                var source = desired[i];
+                target.Id = source.Id;
+                target.DeviceId = source.DeviceId;
+                target.DisplayName = source.DisplayName;
+                target.Bio = source.Bio;
+                target.Level = source.Level;
+                target.LastSeen = source.LastSeen;
+                target.IsOnline = source.IsOnline;
+
+                if (!string.Equals(target.AvatarUrl, source.AvatarUrl, StringComparison.OrdinalIgnoreCase))
+                    target.AvatarUrl = source.AvatarUrl;
+                if (target.AvatarImage == null && source.AvatarImage != null)
+                    target.AvatarImage = source.AvatarImage;
             }
         }
 
