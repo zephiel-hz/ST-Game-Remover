@@ -80,6 +80,46 @@
             </Setter>
         </Style>
 
+        <!-- Secondary Hero Restore Button (RESTORE ORIGINAL) -->
+        <Style x:Key="HeroRestoreButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#30991B1B"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerButtonBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FCA5A5"/>
+            <Setter Property="MinWidth" Value="152"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource DangerButtonBrush}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Secondary Hero Info Pill -->
         <Style x:Key="HeroMetaPillStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
@@ -250,14 +290,20 @@
                         </WrapPanel>
                     </StackPanel>
 
-                    <!-- Right Primary Action Button -->
-                    <Button x:Name="AddToLibraryButton"
-                            Grid.Column="1"
-                            VerticalAlignment="Bottom"
-                            Margin="24,0,0,4"
-                            Style="{StaticResource HeroApplyButtonStyle}"
-                            Click="AddToLibrary_Click"
-                            Content="APPLY BYPASS"/>
+                    <!-- Right Primary Action Buttons -->
+                    <WrapPanel Grid.Column="1" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="24,0,0,4">
+                        <Button x:Name="AddToLibraryButton"
+                                Margin="0,0,10,0"
+                                Style="{StaticResource HeroApplyButtonStyle}"
+                                Click="AddToLibrary_Click"
+                                Content="APPLY BYPASS"/>
+
+                        <Button x:Name="RestoreGameButton"
+                                Style="{StaticResource HeroRestoreButtonStyle}"
+                                Click="RestoreGame_Click"
+                                Content="RESTORE ORIGINAL"
+                                Visibility="Collapsed"/>
+                    </WrapPanel>
                 </Grid>
             </Grid>
 

@@ -1671,21 +1671,21 @@ namespace SteamPluginManager.Views
 
         public void RestartSteam()
         {
-            try
+            _ = Task.Run(() =>
             {
-                if (SteamHelper.IsSteamRunning())
+                try
                 {
-                    SteamHelper.RestartSteam();
+                    if (SteamHelper.IsSteamRunning())
+                        SteamHelper.RestartSteam();
+                    else
+                        SteamHelper.LaunchSteam();
                 }
-                else
+                catch (Exception ex)
                 {
-                    SteamHelper.LaunchSteam();
+                    Dispatcher.Invoke(() =>
+                        ModernMessageBox.Show($"Failed to restart Steam: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error));
                 }
-            }
-            catch (Exception ex)
-            {
-                ModernMessageBox.Show($"Failed to restart Steam: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            });
         }
 
         private bool _startupUpdateCheckStarted;

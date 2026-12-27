@@ -351,7 +351,7 @@ namespace SteamPluginManager.Services.Steam
                     desired[i].Index = i.ToString();
 
                 service.Stage(appId, state.ChangeNumber, state.Current, desired);
-                var result = await Task.Run(() => service.ApplyStaged(appId, onProgress));
+                var result = await Task.Run(() => service.ApplyStaged(appId, onProgress, gameInstallPath));
                 if (!result.Success)
                 {
                     Logger.Log($"[CustomLaunchTutorialService] Steam launch options were staged but not applied for AppID {appId}: {result.Error}");

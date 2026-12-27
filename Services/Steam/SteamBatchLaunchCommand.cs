@@ -6,6 +6,8 @@ namespace SteamPluginManager.Services.Steam;
 
 internal static class SteamBatchLaunchCommand
 {
+    internal const string CrossDriveInterpreterFileName = "hz-cmd.exe";
+
     internal static SteamLaunchOption Create(
         string executablePath,
         string relativeExecutable,
@@ -27,19 +29,85 @@ internal static class SteamBatchLaunchCommand
         string batchPath = Path.GetFullPath(executablePath);
         string commandInterpreter = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         string relativeInterpreter = Path.GetRelativePath(workingDirectory, commandInterpreter);
-        if (Path.IsPathRooted(relativeInterpreter))
-        {
-            throw new InvalidOperationException(
-                "The game and Windows are on different drives, so Steam cannot resolve the batch command interpreter as a relative launch executable.");
-        }
+        // Steam prepends the game install directory to launch executables, so absolute paths
+        // across drives fail with "missing executable". Use a local file symlink to cmd.exe.
+        string launchExecutable = Path.IsPathRooted(relativeInterpreter)
+            ? CrossDriveInterpreterFileName
+            : relativeInterpreter;
 
         string batchArguments = string.IsNullOrWhiteSpace(arguments) ? string.Empty : $" {arguments}";
         return new SteamLaunchOption
         {
-            Executable = relativeInterpreter,
+            Executable = launchExecutable,
             Arguments = $"/D /S /C \"\"{batchPath}\"{batchArguments}\"",
             WorkingDirectory = string.Empty
         };
+    }
+
+    internal static bool UsesCrossDriveInterpreter(string executable) =>
+        string.Equals(executable.Trim(), CrossDriveInterpreterFileName, StringComparison.OrdinalIgnoreCase);
+
+    internal static void EnsureCrossDriveInterpreterLink(string gameInstallDirectory)
+    {
+        string linkPath = Path.Combine(gameInstallDirectory, CrossDriveInterpreterFileName);
+        string targetPath = Path.GetFullPath(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+        var info = new FileInfo(linkPath);
+
+        if (info.LinkTarget != null)
+        {
+            string? existingTarget = null;
+            try
+            {
+                existingTarget = Path.GetFullPath(Path.IsPathRooted(info.LinkTarget)
+                    ? info.LinkTarget
+                    : Path.Combine(gameInstallDirectory, info.LinkTarget));
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+            {
+            }
+
+            if (string.Equals(existingTarget, targetPath, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            File.Delete(linkPath);
+        }
+        else if (info.Exists)
+        {
+            throw new IOException(
+                $"Cannot create the cross-drive batch interpreter link because a regular file already exists at '{linkPath}'.");
+        }
+
+        try
+        {
+            File.CreateSymbolicLink(linkPath, targetPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new InvalidOperationException(
+                $"Could not create the batch interpreter link in '{gameInstallDirectory}'. Ensure the game drive supports symbolic links (NTFS) and run HZ Lua Manager as Administrator.",
+                ex);
+        }
+    }
+
+    internal static void RemoveCrossDriveInterpreterLink(string gameInstallDirectory)
+    {
+        try
+        {
+            string linkPath = Path.Combine(gameInstallDirectory, CrossDriveInterpreterFileName);
+            string targetPath = Path.GetFullPath(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+            var info = new FileInfo(linkPath);
+            if (info.LinkTarget == null)
+                return;
+
+            string existingTarget = Path.GetFullPath(Path.IsPathRooted(info.LinkTarget)
+                ? info.LinkTarget
+                : Path.Combine(gameInstallDirectory, info.LinkTarget));
+            if (string.Equals(existingTarget, targetPath, StringComparison.OrdinalIgnoreCase))
+                File.Delete(linkPath);
+        }
+        catch
+        {
+        }
     }
 
     internal static bool TryExtractArguments(
@@ -50,20 +118,23 @@ internal static class SteamBatchLaunchCommand
     {
         batchArguments = arguments;
 
-        try
+        if (!UsesCrossDriveInterpreter(executable))
         {
-            string commandInterpreter = Path.GetFullPath(Path.Combine(
-                gameInstallDirectory,
-                executable));
-            if (!string.Equals(
-                    commandInterpreter,
-                    Path.GetFullPath(Path.Combine(Environment.SystemDirectory, "cmd.exe")),
-                    StringComparison.OrdinalIgnoreCase))
+            try
+            {
+                string commandInterpreter = Path.GetFullPath(Path.Combine(
+                    gameInstallDirectory,
+                    executable));
+                if (!string.Equals(
+                        commandInterpreter,
+                        Path.GetFullPath(Path.Combine(Environment.SystemDirectory, "cmd.exe")),
+                        StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+            {
                 return false;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
-        {
-            return false;
+            }
         }
 
         const string prefix = "/D /S /C \"\"";

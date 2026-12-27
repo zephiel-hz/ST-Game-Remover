@@ -8509,13 +8509,13 @@ namespace SteamPluginManager.Views
                 bool running = SteamHelper.IsSteamRunning();
                 if (running)
                 {
-                    SteamHelper.RestartSteam();
                     ShowToast("Restarting Steam...");
+                    _ = Task.Run(() => SteamHelper.RestartSteam());
                 }
                 else
                 {
-                    SteamHelper.LaunchSteam();
                     ShowToast("Launching Steam...");
+                    _ = Task.Run(() => SteamHelper.LaunchSteam());
                 }
             }
             catch (Exception ex)

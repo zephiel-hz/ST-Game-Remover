@@ -349,8 +349,10 @@ namespace SteamPluginManager.Views
 
                     if (FindName("RestoreGameButton") is Button restoreBtn)
                     {
-                        restoreBtn.Visibility = Visibility.Visible;
-                        restoreBtn.IsEnabled = true;
+                        bool canRestore = OnlineFixTrackerService.HasInstallRecord(appId)
+                            && OnlineFixTrackerService.GetBackedUpRelativePaths(appId).Count > 0;
+                        restoreBtn.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
+                        restoreBtn.IsEnabled = canRestore;
                         restoreBtn.Content = "RESTORE ORIGINAL";
                         restoreBtn.ToolTip = null;
                     }

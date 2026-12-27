@@ -6,6 +6,22 @@
 
 ---
 
+## [3.3.3] - 2026-12-27
+
+### Added
+* **Game Bypass Backup & Restore:** Applying a Game Bypass now saves a backup of original game files before replacing them, and adds a **RESTORE ORIGINAL** button so you can revert your game back to normal without triggering Steam file verification.
+
+### Improved
+* **Cleaner Restore Button Visibility:** On both **Online Fix** and **Game Bypass** pages, the **RESTORE ORIGINAL** button now only appears when a fix/bypass is installed and a local backup is available.
+* **More Reliable Steam Restarts & Verify Integrity:** Steam now closes cleanly and restarts normally whenever the app restarts Steam or runs **Verify Integrity**, helping prevent Steam from getting stuck on startup or crashing.
+
+### Fixed
+* **Batch Launch Files on Other Drives:** Setting a custom launch option (manually or automatically via Online Fix / Game Bypass) to a `.bat` or `.cmd` file on a drive other than `C:` (such as `D:` or `E:`) now works smoothly without missing-executable or different-drive errors.
+* **Online Fix Restore Leaving Files Behind:** Fixed an issue where certain Online Fix files (such as `OnlineFix.ini` and `OnlineFix64.dll`) could accidentally be backed up and restored back into the game folder during **Restore Original**.
+* **Saved Manifest Update Errors:** Fixed permission errors when updating hidden tracking files inside game folders.
+
+---
+
 ## [3.3.2] - 2026-12-24
 
 ### Fixed

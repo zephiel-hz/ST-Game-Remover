@@ -2293,21 +2293,18 @@ namespace SteamPluginManager
 
         private void RestartSteam_Click(object sender, RoutedEventArgs e)
         {
-            try
+            _ = Task.Run(() =>
             {
-                foreach (var proc in Process.GetProcessesByName("steam"))
+                try
                 {
-                    proc.Kill();
-                    proc.WaitForExit();
+                    SteamHelper.RestartSteam();
+                    Dispatcher.Invoke(() => Log("Steam restarted."));
                 }
-
-                Process.Start(System.IO.Path.Combine(steamPath, "steam.exe"));
-                Log("Steam restarted.");
-            }
-            catch (Exception ex)
-            {
-                Log($"Failed to restart Steam: {ex.Message}");
-            }
+                catch (Exception ex)
+                {
+                    Dispatcher.Invoke(() => Log($"Failed to restart Steam: {ex.Message}"));
+                }
+            });
         }
 
         private void ClearLog_Click(object sender, RoutedEventArgs e) => LogBox.Clear();

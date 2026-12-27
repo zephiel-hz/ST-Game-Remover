@@ -44,6 +44,12 @@ namespace SteamPluginManager.Services.Steam
             "BypassManifests"
         );
 
+        private static readonly string _bypassBackupsDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SteamPluginManager",
+            "BypassBackups"
+        );
+
         public const string GameFolderManifestFileName = ".onlinefix_manifest.json";
         public const string BypassFolderManifestFileName = ".bypass_manifest.json";
 
@@ -140,8 +146,8 @@ namespace SteamPluginManager.Services.Steam
         public static void SaveInstallRecord(int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths, IEnumerable<string>? backedUpRelativePaths = null) =>
             SaveRecordCore(_trackingDir, GameFolderManifestFileName, appId, gameName, targetFolder, relativePaths, "OnlineFix", backedUpRelativePaths);
 
-        public static void SaveBypassRecord(int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths) =>
-            SaveRecordCore(_bypassTrackingDir, BypassFolderManifestFileName, appId, gameName, targetFolder, relativePaths, "Bypass");
+        public static void SaveBypassRecord(int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths, IEnumerable<string>? backedUpRelativePaths = null) =>
+            SaveRecordCore(_bypassTrackingDir, BypassFolderManifestFileName, appId, gameName, targetFolder, relativePaths, "Bypass", backedUpRelativePaths);
 
         private static void SaveRecordCore(string trackingDir, string folderManifestName, int appId, string gameName, string targetFolder, IEnumerable<string> relativePaths, string kind, IEnumerable<string>? backedUpRelativePaths = null)
         {
@@ -175,6 +181,16 @@ namespace SteamPluginManager.Services.Steam
                     if (Directory.Exists(targetFolder))
                     {
                         string localPath = Path.Combine(targetFolder, folderManifestName);
+                        if (File.Exists(localPath))
+                        {
+                            try
+                            {
+                                var attr = File.GetAttributes(localPath);
+                                if ((attr & (FileAttributes.Hidden | FileAttributes.ReadOnly)) != 0)
+                                    File.SetAttributes(localPath, attr & ~(FileAttributes.Hidden | FileAttributes.ReadOnly));
+                            }
+                            catch { }
+                        }
                         File.WriteAllText(localPath, json);
                         try { File.SetAttributes(localPath, FileAttributes.Hidden); } catch { }
                         Logger.Log($"[OnlineFixTrackerService] Saved {kind} manifest to game folder: {localPath}");
@@ -266,6 +282,9 @@ namespace SteamPluginManager.Services.Steam
         public static string GetBackupDirectory(int appId) =>
             Path.Combine(_backupsDir, appId.ToString());
 
+        public static string GetBypassBackupDirectory(int appId) =>
+            Path.Combine(_bypassBackupsDir, appId.ToString());
+
         private static string? GetContainedPath(string rootDir, string relativePath)
         {
             if (string.IsNullOrWhiteSpace(rootDir) || string.IsNullOrWhiteSpace(relativePath))
@@ -278,10 +297,16 @@ namespace SteamPluginManager.Services.Steam
             return fullTarget.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase) ? fullTarget : null;
         }
 
-        public static List<string> GetBackedUpRelativePaths(int appId)
+        public static List<string> GetBackedUpRelativePaths(int appId) =>
+            GetBackedUpRelativePathsCore(_backupsDir, appId);
+
+        public static List<string> GetBackedUpBypassRelativePaths(int appId) =>
+            GetBackedUpRelativePathsCore(_bypassBackupsDir, appId);
+
+        private static List<string> GetBackedUpRelativePathsCore(string backupsRootDir, int appId)
         {
             if (appId <= 0) return new List<string>();
-            string backupDir = GetBackupDirectory(appId);
+            string backupDir = Path.Combine(backupsRootDir, appId.ToString());
             if (!Directory.Exists(backupDir)) return new List<string>();
 
             try
@@ -298,10 +323,82 @@ namespace SteamPluginManager.Services.Steam
 
         /// <summary>
         /// Backs up an original game file before Online-Fix overwrites it.
-        /// Keeps any existing backup intact and refuses to back up files that already carry Online-Fix markers.
+        /// Keeps any existing backup intact and refuses to back up files that already carry Online-Fix or bypass emulator markers.
         /// Returns true when a valid backup exists for the relative path.
         /// </summary>
-        public static bool TryBackupOriginalFile(int appId, string targetFolder, string relativePath)
+        public static bool TryBackupOriginalFile(int appId, string targetFolder, string relativePath) =>
+            TryBackupOriginalFileCore(_backupsDir, appId, targetFolder, relativePath, IsSuspectedOnlineFixOrEmulatorFile, "OnlineFix");
+
+        /// <summary>
+        /// Backs up an original game file before Game Bypass overwrites it.
+        /// Keeps any existing backup intact and refuses to back up files that already carry bypass markers or emulator signatures.
+        /// Returns true when a valid backup exists for the relative path.
+        /// </summary>
+        public static bool TryBackupOriginalBypassFile(int appId, string targetFolder, string relativePath) =>
+            TryBackupOriginalFileCore(_bypassBackupsDir, appId, targetFolder, relativePath, IsSuspectedBypassFile, "Bypass");
+
+        private static readonly HashSet<string> KnownOnlineFixFileNameSet = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "OnlineFix.ini",
+            "OnlineFix64.ini",
+            "OnlineFix.dll",
+            "OnlineFix64.dll",
+            "SteamFix.ini",
+            "SteamFix64.ini",
+            "SteamFix.dll",
+            "SteamFix64.dll",
+            "SteamOverlay.dll",
+            "SteamOverlay64.dll",
+            "OnlineFix.url",
+            "steam_interfaces.txt",
+            "steam_settings.ini"
+        };
+
+        private static bool IsInKnownOnlineFixDirectory(string filePath)
+        {
+            string? dir = Path.GetDirectoryName(filePath);
+            if (string.IsNullOrEmpty(dir))
+                return false;
+
+            return dir.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(seg => KnownOnlineFixDirectories.Contains(seg, StringComparer.OrdinalIgnoreCase));
+        }
+
+        private static bool IsSuspectedOnlineFixOrEmulatorFile(string filePath)
+        {
+            string fileName = Path.GetFileName(filePath);
+            if (KnownOnlineFixFileNameSet.Contains(fileName) || FastOnlineFixMarkerFileNames.Contains(fileName))
+                return true;
+
+            if (IsInKnownOnlineFixDirectory(filePath))
+                return true;
+
+            if (DoesFileContainOnlineFixMarkers(filePath))
+                return true;
+
+            return fileName.StartsWith("steam_api", StringComparison.OrdinalIgnoreCase)
+                && fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                && IsBypassSteamEmulatorDll(filePath);
+        }
+
+        private static bool IsSuspectedBypassFile(string filePath)
+        {
+            string fileName = Path.GetFileName(filePath);
+            if (FastBypassMarkerFileNames.Contains(fileName))
+                return true;
+
+            return fileName.StartsWith("steam_api", StringComparison.OrdinalIgnoreCase)
+                && fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                && IsBypassSteamEmulatorDll(filePath);
+        }
+
+        private static bool TryBackupOriginalFileCore(
+            string backupsRootDir,
+            int appId,
+            string targetFolder,
+            string relativePath,
+            Func<string, bool> isSuspectedPatchedFile,
+            string kind)
         {
             if (appId <= 0 || string.IsNullOrWhiteSpace(targetFolder) || string.IsNullOrWhiteSpace(relativePath))
                 return false;
@@ -309,7 +406,7 @@ namespace SteamPluginManager.Services.Steam
             try
             {
                 string? sourcePath = GetContainedPath(targetFolder, relativePath);
-                string backupDir = GetBackupDirectory(appId);
+                string backupDir = Path.Combine(backupsRootDir, appId.ToString());
                 string? backupPath = GetContainedPath(backupDir, relativePath);
                 if (sourcePath == null || backupPath == null)
                     return false;
@@ -320,26 +417,48 @@ namespace SteamPluginManager.Services.Steam
                 if (!File.Exists(sourcePath))
                     return false;
 
-                // Never overwrite/seed backup with an already-applied Online-Fix file
-                if (DoesFileContainOnlineFixMarkers(sourcePath))
+                if (isSuspectedPatchedFile(sourcePath))
                 {
-                    Logger.Log($"[OnlineFixTrackerService] Skipped backing up suspected Online-Fix file: {relativePath}");
+                    Logger.Log($"[OnlineFixTrackerService] Skipped backing up suspected {kind} file: {relativePath}");
                     return false;
+                }
+
+                string? backupRoot = Path.GetPathRoot(backupPath);
+                if (!string.IsNullOrWhiteSpace(backupRoot))
+                {
+                    var drive = new DriveInfo(backupRoot);
+                    long requiredBytes = new FileInfo(sourcePath).Length + (64L * 1024 * 1024);
+                    if (drive.IsReady && drive.AvailableFreeSpace < requiredBytes)
+                    {
+                        Logger.Log($"[OnlineFixTrackerService] Skipped {kind} backup for '{relativePath}' (AppID {appId}): insufficient free disk space on {backupRoot}.");
+                        return false;
+                    }
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
                 File.Copy(sourcePath, backupPath, overwrite: false);
-                Logger.Log($"[OnlineFixTrackerService] Backed up original file for AppID {appId}: {relativePath}");
+                Logger.Log($"[OnlineFixTrackerService] Backed up original file ({kind}) for AppID {appId}: {relativePath}");
                 return true;
             }
             catch (Exception ex)
             {
-                Logger.Log($"[OnlineFixTrackerService] Failed to back up '{relativePath}' for AppID {appId}: {ex.Message}");
+                Logger.Log($"[OnlineFixTrackerService] Failed to back up '{relativePath}' ({kind}) for AppID {appId}: {ex.Message}");
                 return false;
             }
         }
 
-        public static (int RestoredCount, int FailedCount, HashSet<string> RestoredFullPaths) RestoreOriginalBackups(int appId, string targetFolder)
+        public static (int RestoredCount, int FailedCount, HashSet<string> RestoredFullPaths) RestoreOriginalBackups(int appId, string targetFolder) =>
+            RestoreOriginalBackupsCore(_backupsDir, appId, targetFolder, IsSuspectedOnlineFixOrEmulatorFile, "OnlineFix");
+
+        public static (int RestoredCount, int FailedCount, HashSet<string> RestoredFullPaths) RestoreOriginalBypassBackups(int appId, string targetFolder) =>
+            RestoreOriginalBackupsCore(_bypassBackupsDir, appId, targetFolder, IsSuspectedBypassFile, "Bypass");
+
+        private static (int RestoredCount, int FailedCount, HashSet<string> RestoredFullPaths) RestoreOriginalBackupsCore(
+            string backupsRootDir,
+            int appId,
+            string targetFolder,
+            Func<string, bool> isSuspectedPatchedFile,
+            string kind)
         {
             int restored = 0;
             int failed = 0;
@@ -348,7 +467,7 @@ namespace SteamPluginManager.Services.Steam
             if (appId <= 0 || string.IsNullOrWhiteSpace(targetFolder) || !Directory.Exists(targetFolder))
                 return (restored, failed, restoredPaths);
 
-            string backupDir = GetBackupDirectory(appId);
+            string backupDir = Path.Combine(backupsRootDir, appId.ToString());
             if (!Directory.Exists(backupDir))
                 return (restored, failed, restoredPaths);
 
@@ -361,7 +480,7 @@ namespace SteamPluginManager.Services.Steam
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"[OnlineFixTrackerService] Failed to enumerate backups for AppID {appId}: {ex.Message}");
+                    Logger.Log($"[OnlineFixTrackerService] Failed to enumerate {kind} backups for AppID {appId}: {ex.Message}");
                     return (0, 1, restoredPaths);
                 }
 
@@ -370,6 +489,12 @@ namespace SteamPluginManager.Services.Steam
                     try
                     {
                         string relPath = Path.GetRelativePath(backupDir, backupFile);
+                        if (isSuspectedPatchedFile(backupFile))
+                        {
+                            Logger.Log($"[OnlineFixTrackerService] Skipped restoring suspected {kind} file from backup: {relPath}");
+                            continue;
+                        }
+
                         string? destPath = GetContainedPath(targetFolder, relPath);
                         if (destPath == null)
                         {
@@ -388,12 +513,12 @@ namespace SteamPluginManager.Services.Steam
                         File.Copy(backupFile, destPath, overwrite: true);
                         restoredPaths.Add(destPath);
                         restored++;
-                        Logger.Log($"[OnlineFixTrackerService] Restored original backup for AppID {appId}: {relPath}");
+                        Logger.Log($"[OnlineFixTrackerService] Restored original backup ({kind}) for AppID {appId}: {relPath}");
                     }
                     catch (Exception ex)
                     {
                         failed++;
-                        Logger.Log($"[OnlineFixTrackerService] Failed to restore backup '{backupFile}' for AppID {appId}: {ex.Message}");
+                        Logger.Log($"[OnlineFixTrackerService] Failed to restore {kind} backup '{backupFile}' for AppID {appId}: {ex.Message}");
                     }
                 }
             }
@@ -401,7 +526,13 @@ namespace SteamPluginManager.Services.Steam
             return (restored, failed, restoredPaths);
         }
 
-        public static void DeleteBackupFiles(int appId)
+        public static void DeleteBackupFiles(int appId) =>
+            DeleteBackupFilesCore(_backupsDir, appId, "OnlineFix");
+
+        public static void DeleteBypassBackupFiles(int appId) =>
+            DeleteBackupFilesCore(_bypassBackupsDir, appId, "Bypass");
+
+        private static void DeleteBackupFilesCore(string backupsRootDir, int appId, string kind)
         {
             if (appId <= 0) return;
 
@@ -409,22 +540,26 @@ namespace SteamPluginManager.Services.Steam
             {
                 try
                 {
-                    string backupDir = GetBackupDirectory(appId);
+                    string backupDir = Path.Combine(backupsRootDir, appId.ToString());
                     if (Directory.Exists(backupDir))
                     {
                         Directory.Delete(backupDir, recursive: true);
-                        Logger.Log($"[OnlineFixTrackerService] Deleted original backups for AppID {appId}: {backupDir}");
+                        Logger.Log($"[OnlineFixTrackerService] Deleted original {kind} backups for AppID {appId}: {backupDir}");
                     }
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"[OnlineFixTrackerService] Error deleting backups for AppID {appId}: {ex.Message}");
+                    Logger.Log($"[OnlineFixTrackerService] Error deleting {kind} backups for AppID {appId}: {ex.Message}");
                 }
             }
         }
 
-        public static void DeleteBypassRecord(int appId, string? gameFolder = null) =>
+        public static void DeleteBypassRecord(int appId, string? gameFolder = null, bool deleteBackups = true)
+        {
             DeleteRecordCore(_bypassTrackingDir, BypassFolderManifestFileName, appId, gameFolder, "Bypass");
+            if (deleteBackups)
+                DeleteBypassBackupFiles(appId);
+        }
 
         private static void DeleteRecordCore(string trackingDir, string folderManifestName, int appId, string? gameFolder, string kind)
         {
@@ -452,6 +587,9 @@ namespace SteamPluginManager.Services.Steam
                         {
                             try
                             {
+                                var attr = File.GetAttributes(f);
+                                if ((attr & (FileAttributes.Hidden | FileAttributes.ReadOnly)) != 0)
+                                    File.SetAttributes(f, attr & ~(FileAttributes.Hidden | FileAttributes.ReadOnly));
                                 File.Delete(f);
                                 Logger.Log($"[OnlineFixTrackerService] Deleted game folder {kind} manifest: {f}");
                             }

@@ -6,6 +6,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 using SteamPluginManager.Services.Steam;
 
 namespace SteamPluginManager
@@ -39,11 +41,13 @@ namespace SteamPluginManager
             return Path.Combine(steamPath ?? "", "config", "lua");
         }
 
-        public static bool IsSteamRunning()
+        public static bool IsSteamRunning() => IsProcessRunningByName("steam");
+
+        private static bool IsProcessRunningByName(string processName)
         {
             try
             {
-                var processes = Process.GetProcessesByName("steam");
+                var processes = Process.GetProcessesByName(processName);
                 try
                 {
                     return processes.Any(p =>
@@ -66,6 +70,279 @@ namespace SteamPluginManager
             }
         }
 
+        private static bool AreSteamProcessesRunning() =>
+            IsProcessRunningByName("steam") || IsProcessRunningByName("steamwebhelper");
+
+        private static void KillProcessesByName(string processName, bool entireProcessTree)
+        {
+            Process[] processes;
+            try
+            {
+                processes = Process.GetProcessesByName(processName);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[SteamHelper] Could not enumerate '{processName}': {ex.Message}");
+                return;
+            }
+
+            try
+            {
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        if (!process.HasExited)
+                            process.Kill(entireProcessTree);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"[SteamHelper] Could not stop '{processName}' (PID {process.Id}): {ex.Message}");
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var process in processes)
+                {
+                    try { process.Dispose(); } catch { }
+                }
+            }
+        }
+
+        public static bool StopSteamGracefully(out string error, int gracefulTimeoutMs = 10000, int killTimeoutMs = 8000)
+        {
+            error = string.Empty;
+            if (!AreSteamProcessesRunning())
+                return true;
+
+            string? steamPath = GetSteamPath();
+            if (IsSteamRunning() && !string.IsNullOrWhiteSpace(steamPath))
+            {
+                try
+                {
+                    Logger.Log("[SteamHelper] Requesting graceful Steam shutdown (-shutdown)...");
+                    StartSteamProcess(steamPath, "-shutdown");
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[SteamHelper] Graceful Steam shutdown request failed: {ex.Message}");
+                }
+            }
+
+            DateTime gracefulDeadline = DateTime.UtcNow.AddMilliseconds(gracefulTimeoutMs);
+            while (DateTime.UtcNow < gracefulDeadline)
+            {
+                if (!AreSteamProcessesRunning())
+                {
+                    Thread.Sleep(500);
+                    Logger.Log("[SteamHelper] Steam and steamwebhelper exited gracefully.");
+                    return true;
+                }
+                Thread.Sleep(250);
+            }
+
+            Logger.Log("[SteamHelper] Graceful Steam shutdown timed out; terminating remaining Steam processes.");
+            KillProcessesByName("steam", entireProcessTree: true);
+            KillProcessesByName("steamwebhelper", entireProcessTree: true);
+
+            DateTime killDeadline = DateTime.UtcNow.AddMilliseconds(killTimeoutMs);
+            while (DateTime.UtcNow < killDeadline)
+            {
+                if (!AreSteamProcessesRunning())
+                {
+                    Thread.Sleep(1200);
+                    Logger.Log("[SteamHelper] Steam processes terminated.");
+                    return true;
+                }
+                Thread.Sleep(250);
+            }
+
+            error = "Steam did not exit after shutdown and process termination.";
+            Logger.Log($"[SteamHelper] {error}");
+            return false;
+        }
+
+        public static bool StartSteamProcess(string? steamPath = null, string? arguments = null)
+        {
+            steamPath ??= GetSteamPath();
+            if (string.IsNullOrWhiteSpace(steamPath))
+                throw new DirectoryNotFoundException("Steam installation folder could not be found.");
+
+            string steamExe = Path.Combine(steamPath, "steam.exe");
+            if (!File.Exists(steamExe))
+                throw new FileNotFoundException("steam.exe was not found.", steamExe);
+
+            if (Environment.IsPrivilegedProcess && TryStartProcessUnelevated(steamExe, arguments, steamPath))
+            {
+                Logger.Log($"[SteamHelper] Started Steam unelevated: '{steamExe}' {arguments}".TrimEnd());
+                return true;
+            }
+
+            using Process? process = Process.Start(new ProcessStartInfo(steamExe, arguments ?? string.Empty)
+            {
+                WorkingDirectory = steamPath,
+                UseShellExecute = true
+            });
+            if (process == null)
+                throw new InvalidOperationException("Windows did not start the Steam process.");
+
+            Logger.Log($"[SteamHelper] Started Steam (fallback direct): '{steamExe}' {arguments}".TrimEnd());
+            return true;
+        }
+
+        private static bool TryStartProcessUnelevated(string executable, string? arguments, string workingDirectory)
+        {
+            const uint ProcessQueryLimitedInformation = 0x1000;
+            const uint TokenDuplicate = 0x0002;
+            const uint TokenAssignPrimary = 0x0001;
+            const uint TokenQuery = 0x0008;
+            const uint TokenAdjustDefault = 0x0080;
+            const uint TokenAdjustSessionId = 0x0100;
+            const uint DesiredAccess = TokenAssignPrimary | TokenDuplicate | TokenQuery | TokenAdjustDefault | TokenAdjustSessionId;
+            const int SecurityImpersonation = 2;
+            const int TokenPrimary = 1;
+
+            IntPtr hShellProcess = IntPtr.Zero;
+            IntPtr hShellToken = IntPtr.Zero;
+            IntPtr hPrimaryToken = IntPtr.Zero;
+            var pi = new PROCESS_INFORMATION();
+
+            try
+            {
+                IntPtr shellWindow = GetShellWindow();
+                if (shellWindow == IntPtr.Zero)
+                {
+                    Logger.Log("[SteamHelper] Unelevated launch skipped: desktop shell window not found.");
+                    return false;
+                }
+
+                GetWindowThreadProcessId(shellWindow, out uint shellPid);
+                if (shellPid == 0)
+                {
+                    Logger.Log("[SteamHelper] Unelevated launch skipped: could not resolve shell PID.");
+                    return false;
+                }
+
+                hShellProcess = OpenProcess(ProcessQueryLimitedInformation, false, shellPid);
+                if (hShellProcess == IntPtr.Zero)
+                {
+                    Logger.Log($"[SteamHelper] Unelevated launch OpenProcess failed (Win32 {Marshal.GetLastWin32Error()}).");
+                    return false;
+                }
+
+                if (!OpenProcessToken(hShellProcess, TokenDuplicate, out hShellToken))
+                {
+                    Logger.Log($"[SteamHelper] Unelevated launch OpenProcessToken failed (Win32 {Marshal.GetLastWin32Error()}).");
+                    return false;
+                }
+
+                if (!DuplicateTokenEx(hShellToken, DesiredAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out hPrimaryToken))
+                {
+                    Logger.Log($"[SteamHelper] Unelevated launch DuplicateTokenEx failed (Win32 {Marshal.GetLastWin32Error()}).");
+                    return false;
+                }
+
+                var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
+                string commandLineText = string.IsNullOrWhiteSpace(arguments)
+                    ? $"\"{executable}\""
+                    : $"\"{executable}\" {arguments}";
+                var commandLine = new StringBuilder(commandLineText);
+
+                if (!CreateProcessWithTokenW(hPrimaryToken, 0, null, commandLine, 0, IntPtr.Zero, workingDirectory, ref si, out pi))
+                {
+                    Logger.Log($"[SteamHelper] Unelevated launch CreateProcessWithTokenW failed (Win32 {Marshal.GetLastWin32Error()}).");
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[SteamHelper] Unelevated launch failed: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+                if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+                if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
+                if (hShellToken != IntPtr.Zero) CloseHandle(hShellToken);
+                if (hShellProcess != IntPtr.Zero) CloseHandle(hShellProcess);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFO
+        {
+            public int cb;
+            public string? lpReserved;
+            public string? lpDesktop;
+            public string? lpTitle;
+            public int dwX;
+            public int dwY;
+            public int dwXSize;
+            public int dwYSize;
+            public int dwXCountChars;
+            public int dwYCountChars;
+            public int dwFillAttribute;
+            public int dwFlags;
+            public short wShowWindow;
+            public short cbReserved2;
+            public IntPtr lpReserved2;
+            public IntPtr hStdInput;
+            public IntPtr hStdOutput;
+            public IntPtr hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess;
+            public IntPtr hThread;
+            public uint dwProcessId;
+            public uint dwThreadId;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool DuplicateTokenEx(
+            IntPtr hExistingToken,
+            uint dwDesiredAccess,
+            IntPtr lpTokenAttributes,
+            int impersonationLevel,
+            int tokenType,
+            out IntPtr phNewToken);
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CreateProcessWithTokenW(
+            IntPtr hToken,
+            uint dwLogonFlags,
+            string? lpApplicationName,
+            StringBuilder lpCommandLine,
+            uint dwCreationFlags,
+            IntPtr lpEnvironment,
+            string lpCurrentDirectory,
+            ref STARTUPINFO lpStartupInfo,
+            out PROCESS_INFORMATION lpProcessInformation);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
         /// <summary>
         /// Reads the Steam AppID of the currently running game from registry. Returns 0 if no game is running or if Steam is closed.
         /// </summary>
@@ -86,14 +363,15 @@ namespace SteamPluginManager
         {
             try
             {
-                foreach (var proc in Process.GetProcessesByName("steam"))
-                {
-                    proc.Kill();
-                    proc.WaitForExit();
-                }
-                Process.Start(Path.Combine(GetSteamPath() ?? "", "steam.exe"));
+                if (!StopSteamGracefully(out string stopError))
+                    Logger.Log($"[SteamHelper] RestartSteam continuing after stop issue: {stopError}");
+
+                StartSteamProcess();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Logger.Log($"[SteamHelper] Error restarting Steam: {ex.Message}");
+            }
         }
 
         public static void LaunchSteam()
@@ -101,11 +379,12 @@ namespace SteamPluginManager
             try
             {
                 if (!IsSteamRunning())
-                {
-                    Process.Start(Path.Combine(GetSteamPath() ?? "", "steam.exe"));
-                }
+                    StartSteamProcess();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Logger.Log($"[SteamHelper] Error launching Steam: {ex.Message}");
+            }
         }
 
         public static void PlayGame(int appId)
@@ -160,14 +439,7 @@ namespace SteamPluginManager
                     throw new FileNotFoundException($"Steam executable not found: '{steamExe}'");
 
                 string arguments = GameLaunchRouter.BuildSteamSilentLaunchArguments(appId);
-                var started = Process.Start(new ProcessStartInfo
-                {
-                    FileName = steamExe,
-                    Arguments = arguments,
-                    UseShellExecute = true
-                });
-                if (started == null)
-                    throw new InvalidOperationException("Failed to start the Steam client.");
+                StartSteamProcess(steamPath, arguments);
 
                 string msg = $"[SteamHelper] Launched game silently (tray) via steam.exe {arguments}";
                 System.Diagnostics.Debug.WriteLine(msg);
@@ -191,12 +463,7 @@ namespace SteamPluginManager
 
             if (File.Exists(steamExe))
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = steamExe,
-                    Arguments = $"-silent {steamUri}",
-                    UseShellExecute = true
-                });
+                StartSteamProcess(steamPath, $"-silent {steamUri}");
                 return;
             }
 
@@ -236,15 +503,29 @@ namespace SteamPluginManager
 
         public static void VerifyGame(int appId)
         {
-            try
+            if (appId <= 0) return;
+
+            RegisterRecentValidationTrigger(appId);
+            _ = System.Threading.Tasks.Task.Run(() =>
             {
-                RegisterRecentValidationTrigger(appId);
-                StartSteamUriSilent($"steam://validate/{appId}");
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[SteamHelper] Error verifying game {appId}: {ex.Message}");
-            }
+                try
+                {
+                    if (IsSteamRunning())
+                    {
+                        Logger.Log($"[SteamHelper] VerifyGame({appId}): restarting Steam cleanly before validation.");
+                        if (!StopSteamGracefully(out string stopError))
+                            Logger.Log($"[SteamHelper] VerifyGame({appId}): continuing after stop issue: {stopError}");
+                    }
+
+                    RegisterRecentValidationTrigger(appId);
+                    StartSteamUriSilent($"steam://validate/{appId}");
+                    Logger.Log($"[SteamHelper] Triggered integrity validation for AppID {appId} via clean Steam launch.");
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[SteamHelper] Error verifying game {appId}: {ex.Message}");
+                }
+            });
         }
 
         /// <summary>

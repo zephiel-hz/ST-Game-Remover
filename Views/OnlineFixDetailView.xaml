@@ -312,7 +312,8 @@
                             <Button x:Name="RestoreGameButton"
                                     Style="{StaticResource HeroRestoreButtonStyle}"
                                     Click="RestoreGame_Click"
-                                    Content="RESTORE ORIGINAL"/>
+                                    Content="RESTORE ORIGINAL"
+                                    Visibility="Collapsed"/>
                         </WrapPanel>
 
                         <!-- Validation In Progress Indicator Badge -->

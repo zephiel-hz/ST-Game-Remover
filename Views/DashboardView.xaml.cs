@@ -5172,7 +5172,16 @@ namespace SteamPluginManager.Views
 
 
 
-        private void RestartSteam_Click(object sender, RoutedEventArgs e) { if (SteamHelper.IsSteamRunning()) SteamHelper.RestartSteam(); else SteamHelper.LaunchSteam(); }
+        private void RestartSteam_Click(object sender, RoutedEventArgs e)
+        {
+            _ = Task.Run(() =>
+            {
+                if (SteamHelper.IsSteamRunning())
+                    SteamHelper.RestartSteam();
+                else
+                    SteamHelper.LaunchSteam();
+            });
+        }
 
 
 

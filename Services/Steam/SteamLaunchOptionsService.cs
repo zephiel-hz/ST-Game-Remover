@@ -188,10 +188,23 @@ namespace SteamPluginManager.Services.Steam
                         if (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
                             || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
                         {
-                            string batchPath = Path.GetFullPath(config.ExecutablePath);
-                            executable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-                            string batchArguments = string.IsNullOrWhiteSpace(arguments) ? string.Empty : $" {arguments}";
-                            arguments = $"/D /S /C \"\"{batchPath}\"{batchArguments}\"";
+                            if (!string.IsNullOrWhiteSpace(installPath) && Directory.Exists(installPath))
+                            {
+                                var batchOption = SteamBatchLaunchCommand.Create(
+                                    config.ExecutablePath,
+                                    executable,
+                                    arguments,
+                                    installPath);
+                                executable = batchOption.Executable;
+                                arguments = batchOption.Arguments;
+                            }
+                            else
+                            {
+                                string batchPath = Path.GetFullPath(config.ExecutablePath);
+                                executable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                                string batchArguments = string.IsNullOrWhiteSpace(arguments) ? string.Empty : $" {arguments}";
+                                arguments = $"/D /S /C \"\"{batchPath}\"{batchArguments}\"";
+                            }
                         }
 
                         var desired = new List<SteamLaunchOption>
@@ -270,16 +283,22 @@ namespace SteamPluginManager.Services.Steam
             _store.Save(appId, changeNumber, current, Normalize(desired));
         }
 
-        public SteamLaunchApplyResult ApplyStaged(int appId, Action<SteamLaunchProgress>? onProgress = null)
+        public SteamLaunchApplyResult ApplyStaged(
+            int appId,
+            Action<SteamLaunchProgress>? onProgress = null,
+            string? gameInstallDirectory = null)
         {
             var modification = _store.Get(appId);
             if (modification == null)
                 return new SteamLaunchApplyResult(false, "There are no staged launch options for this game.");
 
+            var installDirectories = !string.IsNullOrWhiteSpace(gameInstallDirectory)
+                ? new Dictionary<int, string> { [appId] = gameInstallDirectory }
+                : null;
             var result = Apply(new Dictionary<int, IReadOnlyList<SteamLaunchOption>>
             {
                 [appId] = modification.Desired
-            }, onProgress: onProgress);
+            }, onProgress: onProgress, installDirectories: installDirectories);
             return result;
         }
 
@@ -294,7 +313,16 @@ namespace SteamPluginManager.Services.Steam
                 [appId] = modification.Original
             }, restartSteam: restartSteam);
             if (result.Success)
+            {
+                if (modification.Desired.Any(option => SteamBatchLaunchCommand.UsesCrossDriveInterpreter(option.Executable)))
+                {
+                    string? installPath = SteamHelper.GetGameInstallationPath(appId, null);
+                    if (!string.IsNullOrWhiteSpace(installPath) && Directory.Exists(installPath))
+                        SteamBatchLaunchCommand.RemoveCrossDriveInterpreterLink(installPath);
+                }
+
                 _store.Remove(appId);
+            }
             return result;
         }
 
@@ -343,7 +371,8 @@ namespace SteamPluginManager.Services.Steam
         public SteamLaunchApplyResult Apply(
             IReadOnlyDictionary<int, IReadOnlyList<SteamLaunchOption>> edits,
             bool restartSteam = true,
-            Action<SteamLaunchProgress>? onProgress = null)
+            Action<SteamLaunchProgress>? onProgress = null,
+            IReadOnlyDictionary<int, string>? installDirectories = null)
         {
             if (edits.Count == 0)
                 return new SteamLaunchApplyResult(true);
@@ -353,6 +382,20 @@ namespace SteamPluginManager.Services.Steam
             {
                 foreach (var (appId, options) in edits)
                 {
+                    if (options.Any(option => SteamBatchLaunchCommand.UsesCrossDriveInterpreter(option.Executable)))
+                    {
+                        string? installPath = installDirectories != null
+                            && installDirectories.TryGetValue(appId, out string? explicitPath)
+                            && Directory.Exists(explicitPath)
+                                ? explicitPath
+                                : SteamHelper.GetGameInstallationPath(appId, null);
+                        if (string.IsNullOrWhiteSpace(installPath) || !Directory.Exists(installPath))
+                            throw new InvalidOperationException(
+                                "The game must be installed before a cross-drive batch launch option can be applied.");
+
+                        SteamBatchLaunchCommand.EnsureCrossDriveInterpreterLink(installPath);
+                    }
+
                     string targetPath = GetAppInfoPathOrThrow(appId);
                     if (!groupedEdits.TryGetValue(targetPath, out var bucket))
                     {
@@ -369,11 +412,13 @@ namespace SteamPluginManager.Services.Steam
             }
 
             bool steamWasRunning = SteamHelper.IsSteamRunning();
+            Logger.Log($"[SteamLaunchOptionsService] Applying launch options (steamWasRunning={steamWasRunning}, restartSteam={restartSteam}).");
             if (steamWasRunning)
             {
                 onProgress?.Invoke(new SteamLaunchProgress(1, false, "Closing Steam", "Waiting for Steam to exit before updating launch options."));
                 if (!CloseSteam(out string closeError))
                 {
+                    Logger.Log($"[SteamLaunchOptionsService] CloseSteam failed: {closeError}");
                     onProgress?.Invoke(new SteamLaunchProgress(1, false, "Could not close Steam", closeError, Failed: true));
                     return new SteamLaunchApplyResult(false, closeError, SteamWasRunning: true);
                 }
@@ -456,11 +501,13 @@ namespace SteamPluginManager.Services.Steam
                     try
                     {
                         StartSteamAndWait();
+                        Logger.Log("[SteamLaunchOptionsService] Steam restarted successfully.");
                         onProgress?.Invoke(new SteamLaunchProgress(3, true, "Steam restarted", "Steam has been started with the updated launch options."));
                     }
                     catch (Exception ex)
                     {
                         restartWarning = ex.Message;
+                        Logger.Log($"[SteamLaunchOptionsService] Steam could not be restarted: {restartWarning}");
                         onProgress?.Invoke(new SteamLaunchProgress(3, false, "Steam could not be restarted", restartWarning, Failed: true));
                     }
                 }
@@ -540,85 +587,11 @@ namespace SteamPluginManager.Services.Steam
             }
         }
 
-        private static bool CloseSteam(out string error)
-        {
-            Process[] processes;
-            try
-            {
-                processes = Process.GetProcessesByName("steam");
-            }
-            catch (Exception ex)
-            {
-                error = $"Could not inspect Steam processes: {ex.Message}";
-                return false;
-            }
+        private static bool CloseSteam(out string error) =>
+            SteamHelper.StopSteamGracefully(out error);
 
-            string? terminationError = null;
-            try
-            {
-                foreach (var process in processes)
-                {
-                    try
-                    {
-                        if (!process.HasExited)
-                        {
-                            process.Kill(entireProcessTree: true);
-                            if (!process.WaitForExit(8000))
-                                terminationError ??= "Steam did not exit after its process tree was stopped.";
-                        }
-                    }
-                    catch (InvalidOperationException)
-                    {
-                    }
-                    catch (Exception ex)
-                    {
-                        terminationError ??= ex.Message;
-                        Logger.Log($"[SteamLaunchOptionsService] Could not stop a Steam process: {ex.Message}");
-                    }
-                }
-            }
-            finally
-            {
-                foreach (var process in processes)
-                    process.Dispose();
-            }
-
-            DateTime deadline = DateTime.UtcNow.AddSeconds(8);
-            while (DateTime.UtcNow < deadline)
-            {
-                if (!SteamHelper.IsSteamRunning())
-                {
-                    Thread.Sleep(1200);
-                    error = string.Empty;
-                    return true;
-                }
-                Thread.Sleep(500);
-            }
-
-            error = terminationError is null
-                ? "Steam did not exit after its process tree was stopped."
-                : $"Steam could not be stopped: {terminationError}";
-            return false;
-        }
-
-        private static void StartSteam()
-        {
-            string? steamPath = SteamHelper.GetSteamPath();
-            if (string.IsNullOrWhiteSpace(steamPath))
-                throw new DirectoryNotFoundException("Steam could not be restarted because its installation folder could not be found.");
-
-            string executable = Path.Combine(steamPath, "steam.exe");
-            if (!File.Exists(executable))
-                throw new FileNotFoundException("Steam could not be restarted because steam.exe was not found.", executable);
-
-            using Process? process = Process.Start(new ProcessStartInfo(executable)
-            {
-                WorkingDirectory = steamPath,
-                UseShellExecute = true
-            });
-            if (process is null)
-                throw new InvalidOperationException("Windows did not start the Steam process.");
-        }
+        private static void StartSteam() =>
+            SteamHelper.StartSteamProcess();
 
         private static void StartSteamAndWait()
         {

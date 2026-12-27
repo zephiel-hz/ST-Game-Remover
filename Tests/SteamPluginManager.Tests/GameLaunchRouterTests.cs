@@ -151,6 +151,15 @@ public class GameLaunchRouterTests
             File.WriteAllText(unbackedFixPath, "online-fix.me wrapper");
             Assert.False(OnlineFixTrackerService.TryBackupOriginalFile(testAppId, tempDir, "steam_api.dll"));
 
+            // Known Online-Fix filenames (even without ASCII markers inside) must never be backed up or restored
+            string iniPath = Path.Combine(tempDir, "OnlineFix.ini");
+            File.WriteAllText(iniPath, "[Main]\nRealAppId=480");
+            Assert.False(OnlineFixTrackerService.TryBackupOriginalFile(testAppId, tempDir, "OnlineFix.ini"));
+            string poisonedBackupIni = Path.Combine(OnlineFixTrackerService.GetBackupDirectory(testAppId), "OnlineFix.ini");
+            Directory.CreateDirectory(Path.GetDirectoryName(poisonedBackupIni)!);
+            File.WriteAllText(poisonedBackupIni, "[Main]\nRealAppId=480");
+            File.Delete(iniPath);
+
             // Path traversal must be rejected
             Assert.False(OnlineFixTrackerService.TryBackupOriginalFile(testAppId, tempDir, @"..\evil.dll"));
 
@@ -161,6 +170,7 @@ public class GameLaunchRouterTests
             Assert.Equal(0, failed);
             Assert.Contains(Path.GetFullPath(dllPath), restoredPaths, StringComparer.OrdinalIgnoreCase);
             Assert.Equal("ORIGINAL VALVE DLL", File.ReadAllText(dllPath));
+            Assert.False(File.Exists(iniPath));
             Assert.False(File.Exists(Path.Combine(OnlineFixTrackerService.GetBackupDirectory(testAppId), "steam_api.dll")));
 
             OnlineFixTrackerService.DeleteBackupFiles(testAppId);
@@ -173,5 +183,46 @@ public class GameLaunchRouterTests
         }
     }
 
+    [Fact]
+    public void TryBackupOriginalBypassFile_AndRestoreOriginalBypassBackups_AreIsolatedAndOverwriteHiddenManifest()
+    {
+        const int testAppId = 9999995;
+        string tempDir = Path.Combine(Path.GetTempPath(), "BypassBackup_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            string exePath = Path.Combine(tempDir, "Game.exe");
+            File.WriteAllText(exePath, "ORIGINAL GAME EXE");
+            string markerPath = Path.Combine(tempDir, "voices38.dll");
+            File.WriteAllText(markerPath, "bypass marker");
+
+            Assert.True(OnlineFixTrackerService.TryBackupOriginalBypassFile(testAppId, tempDir, "Game.exe"));
+            Assert.False(OnlineFixTrackerService.TryBackupOriginalBypassFile(testAppId, tempDir, "voices38.dll"));
+            Assert.False(OnlineFixTrackerService.TryBackupOriginalBypassFile(testAppId, tempDir, @"..\evil.exe"));
+
+            // Overwrite with patched exe and re-run backup: original backup must remain intact
+            File.WriteAllText(exePath, "PATCHED BYPASS EXE");
+            Assert.True(OnlineFixTrackerService.TryBackupOriginalBypassFile(testAppId, tempDir, "Game.exe"));
+
+            // Overwriting an existing Hidden .bypass_manifest.json must succeed without UnauthorizedAccessException
+            OnlineFixTrackerService.SaveBypassRecord(testAppId, "Test", tempDir, new[] { "Game.exe" }, new[] { "Game.exe" });
+            OnlineFixTrackerService.SaveBypassRecord(testAppId, "Test", tempDir, new[] { "Game.exe" }, new[] { "Game.exe" });
+
+            File.Delete(exePath);
+            var (restored, failed, restoredPaths) = OnlineFixTrackerService.RestoreOriginalBypassBackups(testAppId, tempDir);
+            Assert.Equal(1, restored);
+            Assert.Equal(0, failed);
+            Assert.Contains(Path.GetFullPath(exePath), restoredPaths, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal("ORIGINAL GAME EXE", File.ReadAllText(exePath));
+
+            OnlineFixTrackerService.DeleteBypassRecord(testAppId, tempDir);
+            Assert.Empty(OnlineFixTrackerService.GetBackedUpBypassRelativePaths(testAppId));
+        }
+        finally
+        {
+            OnlineFixTrackerService.DeleteBypassRecord(testAppId, tempDir);
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
 }
 }

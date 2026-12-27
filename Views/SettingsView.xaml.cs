@@ -1083,26 +1083,10 @@ namespace SteamPluginManager.Views
                     return false;
                 }
 
-                foreach (var proc in Process.GetProcessesByName("steam"))
-                {
-                    try
-                    {
-                        proc.Kill();
-                        proc.WaitForExit(5000);
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"[Steamtools] Failed to stop existing Steam process: {ex.Message}");
-                    }
-                }
+                if (!SteamHelper.StopSteamGracefully(out string stopError))
+                    Logger.Log($"[Steamtools] Continuing restart after stop issue: {stopError}");
 
-                var startInfo = new ProcessStartInfo(steamExe)
-                {
-                    WorkingDirectory = steamPath,
-                    UseShellExecute = true
-                };
-
-                Process.Start(startInfo);
+                SteamHelper.StartSteamProcess(steamPath);
                 Logger.Log($"[Steamtools] Started Steam from {steamExe}");
                 return true;
             }

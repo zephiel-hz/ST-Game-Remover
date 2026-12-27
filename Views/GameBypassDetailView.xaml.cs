@@ -12,6 +12,7 @@ using System.Windows.Media.Animation;
 using SteamPluginManager.Models;
 using SteamPluginManager.Services.API;
 using SteamPluginManager.Services.Steam;
+using SteamPluginManager.UI.Dialogs;
 
 namespace SteamPluginManager.Views
 {
@@ -604,6 +605,15 @@ namespace SteamPluginManager.Views
                     addBtn.Content = "APPLY BYPASS";
                     addBtn.IsEnabled = true;
                 }
+
+                int appId = _currentFile.AppId.Value;
+                bool canRestore = OnlineFixTrackerService.GetBypassRecord(appId) != null
+                    && OnlineFixTrackerService.GetBackedUpBypassRelativePaths(appId).Count > 0;
+                if (FindName("RestoreGameButton") is Button restoreBtn)
+                {
+                    restoreBtn.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
+                    restoreBtn.IsEnabled = canRestore;
+                }
             }
             catch (Exception ex)
             {
@@ -935,8 +945,10 @@ namespace SteamPluginManager.Views
 
                 ShowLoadingState(true, "Applying bypass files to game folder...", "Deploying files...");
 
-                // 4. Copy file hasil ekstrak ke target folder
+                // 4. Copy file hasil ekstrak ke target folder (backup file asli yang akan ditimpa)
                 var allFiles = Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories);
+                var backedUpRelPaths = new List<string>();
+                int backupAppId = _currentFile.AppId ?? 0;
                 int totalFiles = allFiles.Length;
                 int currentFileIndex = 0;
 
@@ -948,6 +960,11 @@ namespace SteamPluginManager.Views
                     Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
 
                     bool fileExists = File.Exists(targetPath);
+                    if (fileExists && backupAppId > 0 &&
+                        OnlineFixTrackerService.TryBackupOriginalBypassFile(backupAppId, targetFolder, relPath))
+                    {
+                        backedUpRelPaths.Add(relPath);
+                    }
                     File.Copy(file, targetPath, true);
 
                     int pct = totalFiles > 0 ? (int)((currentFileIndex / (double)totalFiles) * 100) : 100;
@@ -970,7 +987,7 @@ namespace SteamPluginManager.Views
                 if (_currentFile.AppId is int bypassAppId && bypassAppId > 0)
                 {
                     var bypassRelPaths = allFiles.Select(f => Path.GetRelativePath(extractDir, f)).ToList();
-                    OnlineFixTrackerService.SaveBypassRecord(bypassAppId, _currentFile.Name ?? "Steam Game", targetFolder, bypassRelPaths);
+                    OnlineFixTrackerService.SaveBypassRecord(bypassAppId, _currentFile.Name ?? "Steam Game", targetFolder, bypassRelPaths, backedUpRelPaths);
                 }
 
                 string? customLaunchIssue = null;
@@ -1053,6 +1070,144 @@ namespace SteamPluginManager.Views
                 try { if (!string.IsNullOrEmpty(extractDir) && Directory.Exists(extractDir)) Directory.Delete(extractDir, true); } catch { }
             }
 
+        }
+
+        private async void RestoreGame_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentFile?.AppId is not int appId || appId <= 0)
+            {
+                ModernMessageBox.Show("Invalid game AppID for restore.", "Restore Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string? gameFolder = SteamHelper.GetGameInstallationPath(appId, _currentFile.Name);
+            var bypassRecord = OnlineFixTrackerService.GetBypassRecord(appId, gameFolder);
+            if ((string.IsNullOrEmpty(gameFolder) || !Directory.Exists(gameFolder))
+                && bypassRecord != null
+                && Directory.Exists(bypassRecord.TargetFolder))
+            {
+                gameFolder = bypassRecord.TargetFolder;
+            }
+
+            if (string.IsNullOrEmpty(gameFolder) || !Directory.Exists(gameFolder))
+            {
+                ModernMessageBox.Show("The game installation folder could not be found.", "Game Not Found", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var backedUpPaths = OnlineFixTrackerService.GetBackedUpBypassRelativePaths(appId);
+            if (bypassRecord == null && backedUpPaths.Count == 0)
+            {
+                ModernMessageBox.Show(
+                    "No local bypass manifest or original file backup was found for this game. Nothing was changed.",
+                    "No Local Backup",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            if (GameProcessService.IsGameRunning(appId, null, gameFolder))
+            {
+                ModernMessageBox.Show("Please close the game before restoring original files.", "Game Running", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var confirm = ModernMessageBox.Show(
+                $"Restore original files for '{_currentFile.Name}'?\n\n" +
+                $"• Files tracked for removal: {bypassRecord?.InstalledRelativePaths.Count ?? 0}\n" +
+                $"• Local original backups available: {backedUpPaths.Count}\n\n" +
+                "No Steam file verification will be triggered.",
+                "Restore Original Game Files",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            var applyBtn = FindName("AddToLibraryButton") as Button;
+            var restoreBtn = FindName("RestoreGameButton") as Button;
+            if (applyBtn != null) applyBtn.IsEnabled = false;
+            if (restoreBtn != null) restoreBtn.IsEnabled = false;
+
+            try
+            {
+                ShowLoadingState(true, "Restoring original game files...", "Removing bypass files and restoring local backups...");
+
+                string targetFolder = bypassRecord != null && !string.IsNullOrEmpty(bypassRecord.TargetFolder) && Directory.Exists(bypassRecord.TargetFolder)
+                    ? bypassRecord.TargetFolder
+                    : gameFolder;
+
+                int deletedCount = 0;
+                if (bypassRecord != null)
+                {
+                    foreach (var relPath in bypassRecord.InstalledRelativePaths)
+                    {
+                        try
+                        {
+                            string fullPath = Path.Combine(targetFolder, relPath);
+                            if (!File.Exists(fullPath))
+                                continue;
+
+                            var attr = File.GetAttributes(fullPath);
+                            if ((attr & FileAttributes.ReadOnly) == FileAttributes.ReadOnly)
+                                File.SetAttributes(fullPath, attr & ~FileAttributes.ReadOnly);
+                            File.Delete(fullPath);
+                            deletedCount++;
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Log($"[GameBypassDetailView] Failed to delete bypass file '{relPath}': {ex.Message}");
+                        }
+                    }
+                }
+
+                OnlineFixTrackerService.CleanEmptySubdirectories(gameFolder);
+
+                var (restoredCount, failedRestoreCount, _) =
+                    OnlineFixTrackerService.RestoreOriginalBypassBackups(appId, targetFolder);
+
+                if (SteamLaunchOptionsService.Shared.IsModified(appId))
+                {
+                    var restoreResult = await Task.Run(() => SteamLaunchOptionsService.Shared.Restore(appId));
+                    if (!restoreResult.Success)
+                    {
+                        ModernMessageBox.Show(
+                            $"Bypass files were restored, but Steam launch options could not be restored: {restoreResult.Error}",
+                            "Launch Options Restore Failed",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
+                }
+
+                OnlineFixTrackerService.DeleteBypassRecord(appId, gameFolder, deleteBackups: failedRestoreCount == 0);
+
+                if (failedRestoreCount > 0)
+                {
+                    ShowResultNotification(false, $"Removed {deletedCount} bypass file(s), restored {restoredCount}, but {failedRestoreCount} backup file(s) failed to restore. Backups were kept for retry.");
+                    await Task.Delay(2500);
+                }
+                else
+                {
+                    string message = restoredCount > 0
+                        ? $"✓ Restored {restoredCount} original file(s) and removed {deletedCount} bypass file(s) without Steam verification!"
+                        : $"✓ Removed {deletedCount} bypass file(s)! (No local backups were recorded.)";
+                    ShowResultNotification(true, message);
+                    await Task.Delay(2000);
+                }
+
+                ShowLoadingState(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameBypassDetailView] Error in RestoreGame_Click: {ex.Message}");
+                ShowResultNotification(false, $"✗ Failed to restore original files: {ex.Message}");
+                await Task.Delay(2000);
+                ShowLoadingState(false);
+            }
+            finally
+            {
+                if (applyBtn != null) applyBtn.IsEnabled = true;
+                UpdateAddToLibraryButton();
+            }
         }
 
         /// <summary>
