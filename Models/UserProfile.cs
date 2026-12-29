@@ -14,7 +14,7 @@ namespace SteamPluginManager.Models
             var app = System.Windows.Application.Current;
             if (app?.Dispatcher != null && !app.Dispatcher.CheckAccess())
             {
-                app.Dispatcher.Invoke(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName)));
+                app.Dispatcher.BeginInvoke(new Action(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName))));
             }
             else
             {

@@ -143,6 +143,7 @@ namespace SteamPluginManager
             Services.Diagnostics.RenderStabilityHelper.InitializeProcessRenderMode();
             Services.Diagnostics.UiFreezeWatchdog.Start(Dispatcher);
 
+            Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:Splash";
             _splashWindow = new Views.SplashWindow();
             _splashWindow.Show();
 
@@ -156,6 +157,7 @@ namespace SteamPluginManager
 
                     bool isLicenseVerified = await startupLicenseCheckTask;
                     bool launchInBigPicture = isLicenseVerified && BigPicturePreferences.IsLastModeBigPicture();
+                    Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:CreatingMainShell";
                     var shell = new Views.MainShell(isLicenseVerified);
 
                     // Ensure splash screen finishes and fades out completely before showing the active window
@@ -167,10 +169,12 @@ namespace SteamPluginManager
 
                     if (launchInBigPicture)
                     {
+                        Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:BigPicture";
                         shell.StartDirectlyInBigPicture();
                     }
                     else
                     {
+                        Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:ShowingMainShell";
                         MainWindow = shell;
                         shell.Show();
                         shell.Activate();

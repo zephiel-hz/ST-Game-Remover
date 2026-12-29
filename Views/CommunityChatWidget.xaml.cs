@@ -453,7 +453,7 @@ namespace SteamPluginManager.Views
 
         private void HandleIncomingRealtimeMessage(ChatMessage msg)
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (msg == null || msg.Id <= 0) return;
 
@@ -528,7 +528,7 @@ namespace SteamPluginManager.Views
 
                 EmptyChatText.Visibility = Visibility.Collapsed;
                 ScrollToBottom();
-            });
+            }));
         }
 
         private static bool IsSameProfile(UserProfile a, UserProfile b)
@@ -553,7 +553,7 @@ namespace SteamPluginManager.Views
 
         private void HandlePresenceSynced(List<UserProfile> liveUsers)
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
             {
                 bool listChanged = false;
                 var onlineNames = CommunityChatRealtimeClient.GetOnlineUsersSnapshot();
@@ -620,13 +620,15 @@ namespace SteamPluginManager.Views
 
                 UpdateOnlineStatusOnMessages(onlineNames);
                 UpdateOnlineCountDisplay(Math.Max(onlineNames.Count, _onlineUsersList.Count));
-            });
+            }));
         }
 
         private void HandleRealtimeUserProfileUpdated(UserProfile updatedProfile)
         {
-            Dispatcher.Invoke(async () =>
+            Dispatcher.BeginInvoke(new Action(async () =>
             {
+                try
+                {
                 if (updatedProfile == null || (!updatedProfile.Id.HasValue && string.IsNullOrWhiteSpace(updatedProfile.DeviceId))) return;
 
                 // 1. Only invalidate & re-download avatar when AvatarUrl actually changed (heartbeats update last_seen only)
@@ -780,12 +782,17 @@ namespace SteamPluginManager.Views
                     }
                     ReorderDirectoryLists();
                 }
-            });
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[CommunityChatWidget] HandleRealtimeUserProfileUpdated error: {ex.Message}");
+                }
+            }));
         }
 
         private void HandleUserOffline(string? username, string? deviceId)
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
             {
                 // 1. Mark offline on existing messages
                 foreach (var m in _messages)
@@ -816,7 +823,7 @@ namespace SteamPluginManager.Views
                     OnlineSectionHeader.Visibility = _onlineUsersList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                     UpdateOnlineCountDisplay(_onlineUsersList.Count);
                 }
-            });
+            }));
         }
 
         private void ReorderDirectoryLists()
@@ -846,7 +853,7 @@ namespace SteamPluginManager.Views
 
         private void HandleRealtimeMessageDeleted(long deletedId)
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
             {
                 var existing = _messages.FirstOrDefault(m => m.Id == deletedId);
                 if (existing != null)
@@ -854,16 +861,16 @@ namespace SteamPluginManager.Views
                     _messages.Remove(existing);
                     EmptyChatText.Visibility = _messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 }
-            });
+            }));
         }
 
         private void HandleOnlineUsersChanged(HashSet<string> onlineUsers)
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
             {
                 UpdateOnlineStatusOnMessages(onlineUsers);
                 UpdateOnlineCountDisplay(onlineUsers.Count);
-            });
+            }));
         }
 
         public async void Expand()

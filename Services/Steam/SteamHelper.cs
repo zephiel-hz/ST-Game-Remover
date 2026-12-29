@@ -1614,9 +1614,9 @@ namespace SteamPluginManager
                             catch { }
                         }
 
-                    // Check if downloading staging folder exists even if manifest is still initializing
+                    // Check if a non-empty downloading staging folder exists even if manifest is still initializing
                     string downloadingFolder = Path.Combine(library, "steamapps", "downloading", appId.ToString());
-                        if (Directory.Exists(downloadingFolder))
+                        if (HasNonEmptyDirectory(downloadingFolder))
                         {
                             result.State = SteamAppState.Downloading;
                             result.DownloadRateMbps = GetLiveDownloadRateMbps();
@@ -1857,6 +1857,18 @@ namespace SteamPluginManager
             return false;
         }
 
+        private static bool HasNonEmptyDirectory(string path)
+        {
+            try
+            {
+                return Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any();
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static (bool Installed, bool Updating, bool Running, string? Name) ReadSteamRegistryAppFlags(int appId)
         {
             if (appId <= 0)
@@ -1977,7 +1989,7 @@ namespace SteamPluginManager
                         {
                             foreach (string dir in Directory.EnumerateDirectories(dlRoot))
                             {
-                                if (int.TryParse(Path.GetFileName(dir), out int dlId) && dlId > 0)
+                                if (int.TryParse(Path.GetFileName(dir), out int dlId) && dlId > 0 && HasNonEmptyDirectory(dir))
                                     downloadingAppIds.Add(dlId);
                             }
                         }

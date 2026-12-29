@@ -133,6 +133,35 @@ public sealed class SteamAppInfoCacheTests
         Assert.Equal(untouchedBlob, actualUntouched);
     }
 
+    [Fact]
+    public void KeyValueObject_HandlesBinaryUInt32AndNullBytesWithoutCorruption()
+    {
+        byte[] rawId = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(rawId, 1999180u);
+
+        var obj = new KeyValueObject();
+        obj.Properties.Add(new KeyValueProperty("ownsdlc", 0x02, rawId));
+
+        Assert.Null(obj.FindText("ownsdlc"));
+        Assert.Equal("1999180", obj.FindScalarText("ownsdlc"));
+
+        // Corrupted legacy FindText value must leave the existing 0x02 property untouched
+        obj.SetTextPreservingUInt32("ownsdlc", "L\uFFFD\u001E\u0000");
+        var preserved = Assert.Single(obj.Properties, p => p.Name == "ownsdlc");
+        Assert.Equal(0x02, preserved.Kind);
+        Assert.Equal(rawId, (byte[])preserved.Value);
+
+        // Valid decimal string preserves 0x02 binary integer type
+        obj.SetTextPreservingUInt32("ownsdlc", "4199890");
+        var updated = Assert.Single(obj.Properties, p => p.Name == "ownsdlc");
+        Assert.Equal(0x02, updated.Kind);
+        Assert.Equal(4199890u, BinaryPrimitives.ReadUInt32LittleEndian((byte[])updated.Value));
+
+        // Embedded NULs are stripped from CString properties
+        obj.SetText("executable", "Launcher.exe\0bad");
+        Assert.Equal("Launcher.exebad", obj.FindText("executable"));
+    }
+
     private static byte[] CreateV42Fixture(string path, uint shardIndex, out byte[] trailer)
     {
         string[] keys = { "appinfo", "config", "launch", "0", "executable", "arguments", "type" };

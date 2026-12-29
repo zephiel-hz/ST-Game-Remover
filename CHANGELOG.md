@@ -6,6 +6,15 @@
 
 ---
 
+## [3.3.5] - 2026-12-30
+
+### Fixed
+* **Startup Freeze & Unresponsive UI:** Eliminated lock contention where slow PowerShell TPM / WMI checks could block the UI thread during startup, prevented `lock` + synchronous `Dispatcher.Invoke` deadlocks in realtime chat updates and shutdown, and added startup phase breadcrumbs to freeze diagnostics.
+* **False "Downloading" Status in Game Library:** Fixed games (such as Helldivers 2) being stuck as **DOWNLOADING** when already fully installed due to an empty or leftover `steamapps\downloading\<AppID>` folder and no active Steam update flags.
+* **Custom Launch Options Reverting After Steam Restart:** Fixed a binary KeyValue bug where integer `ownsdlc` entries in Steam's `appinfo` cache were corrupted into invalid strings containing NUL bytes, causing Steam to drop and re-download the app's default launch configuration instead of keeping your custom executable.
+
+---
+
 ## [3.3.4] - 2026-12-29
 
 ### Improved

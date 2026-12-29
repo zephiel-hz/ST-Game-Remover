@@ -40,8 +40,9 @@ namespace SteamPluginManager.Services.Steam
 
             bool acfPaused = (acfStateFlags & StateUpdatePaused) != 0;
             bool acfUpdating = (acfStateFlags & StateActiveMask) != 0;
+            bool isAlreadyInstalled = ((acfStateFlags & StateInstalled) != 0 || regInstalled) && hasInstallFolder;
 
-            if (regUpdating || (acfUpdating && !acfPaused) || (hasDownloadingFolder && !acfPaused))
+            if (regUpdating || (acfUpdating && !acfPaused) || (hasDownloadingFolder && !acfPaused && !isAlreadyInstalled))
                 return SteamAppState.Downloading;
 
             if (acfPaused && (acfStateFlags & StateInstalled) == 0)

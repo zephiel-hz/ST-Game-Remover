@@ -691,7 +691,7 @@ namespace SteamPluginManager.Services.Steam
                 OperatingSystems = config?.FindText("oslist") ?? string.Empty,
                 Architecture = config?.FindText("osarch") ?? string.Empty,
                 BetaBranch = config?.FindText("BetaKey") ?? string.Empty,
-                OwnsDlc = config?.FindText("ownsdlc") ?? string.Empty
+                OwnsDlc = config?.FindScalarText("ownsdlc") ?? string.Empty
             };
         }
 
@@ -729,7 +729,7 @@ namespace SteamPluginManager.Services.Steam
                     configTable.SetText("oslist", option.OperatingSystems);
                     configTable.SetText("osarch", option.Architecture);
                     configTable.SetText("BetaKey", option.BetaBranch);
-                    configTable.SetText("ownsdlc", option.OwnsDlc);
+                    configTable.SetTextPreservingUInt32("ownsdlc", option.OwnsDlc);
                 }
                 else if (configTable != null)
                 {

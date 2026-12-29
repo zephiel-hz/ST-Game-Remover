@@ -188,6 +188,9 @@ namespace SteamPluginManager.Services.API
 
         public static void Stop()
         {
+            ClientWebSocket? oldWs;
+            CancellationTokenSource? oldCts;
+
             lock (_lock)
             {
                 _isRunning = false;
@@ -196,29 +199,40 @@ namespace SteamPluginManager.Services.API
                 {
                     _presenceByKey.Clear();
                 }
-                try
-                {
-                    _cts?.Cancel();
-                    _cts?.Dispose();
-                }
-                catch { }
-                _cts = null;
 
-                try
-                {
-                    if (_webSocket != null)
-                    {
-                        if (_webSocket.State == WebSocketState.Open)
-                        {
-                            _webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", CancellationToken.None).Wait(1000);
-                        }
-                        _webSocket.Dispose();
-                    }
-                }
-                catch { }
+                oldCts = _cts;
+                _cts = null;
+                oldWs = _webSocket;
                 _webSocket = null;
-                OnConnectionStatusChanged?.Invoke(false);
             }
+
+            try
+            {
+                oldCts?.Cancel();
+                oldCts?.Dispose();
+            }
+            catch { }
+
+            if (oldWs != null)
+            {
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        if (oldWs.State == WebSocketState.Open)
+                        {
+                            oldWs.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", CancellationToken.None).Wait(1000);
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { oldWs.Dispose(); } catch { }
+                    }
+                });
+            }
+
+            OnConnectionStatusChanged?.Invoke(false);
         }
 
         public static async Task BroadcastProfileUpdatedAsync(UserProfile profile)

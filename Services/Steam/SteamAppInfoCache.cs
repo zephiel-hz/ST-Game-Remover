@@ -561,7 +561,32 @@ namespace SteamPluginManager.Services.Steam
         {
             var property = Properties.FirstOrDefault(item =>
                 string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
-            return property?.Value is byte[] bytes ? Encoding.UTF8.GetString(bytes) : null;
+            if (property?.Value is not byte[] bytes)
+                return null;
+
+            return property.Kind switch
+            {
+                0x01 => Encoding.UTF8.GetString(bytes),
+                0x05 => Encoding.Unicode.GetString(bytes),
+                _ => null
+            };
+        }
+
+        public string? FindScalarText(string name)
+        {
+            var property = Properties.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (property?.Value is not byte[] bytes)
+                return null;
+
+            return property.Kind switch
+            {
+                0x01 => Encoding.UTF8.GetString(bytes),
+                0x05 => Encoding.Unicode.GetString(bytes),
+                0x02 when bytes.Length == 4 => BinaryPrimitives.ReadUInt32LittleEndian(bytes)
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture),
+                _ => null
+            };
         }
 
         public KeyValueObject GetOrAddObject(string name)
@@ -577,7 +602,38 @@ namespace SteamPluginManager.Services.Steam
         {
             Remove(name);
             if (!string.IsNullOrEmpty(value))
-                Properties.Add(new KeyValueProperty(name, 0x01, Encoding.UTF8.GetBytes(value)));
+            {
+                string clean = value.Contains('\0') ? value.Replace("\0", string.Empty) : value;
+                if (clean.Length > 0)
+                    Properties.Add(new KeyValueProperty(name, 0x01, Encoding.UTF8.GetBytes(clean)));
+            }
+        }
+
+        public void SetTextPreservingUInt32(string name, string? value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                Remove(name);
+                return;
+            }
+
+            // Preserve existing entry if value came from the old FindText decoding of a binary uint32 (e.g. "L\uFFFD\u001E\u0000").
+            if (value.Contains('\0') || value.Contains('\uFFFD'))
+                return;
+
+            var existing = Properties.FirstOrDefault(property =>
+                string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing is { Kind: 0x02 } &&
+                uint.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out uint numericValue))
+            {
+                byte[] bytes = new byte[4];
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes, numericValue);
+                Remove(name);
+                Properties.Add(new KeyValueProperty(name, 0x02, bytes));
+                return;
+            }
+
+            SetText(name, value);
         }
 
         public void Remove(string name)

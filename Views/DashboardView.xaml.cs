@@ -226,6 +226,8 @@ namespace SteamPluginManager.Views
 
             {
 
+                Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "DashboardView:Init";
+
                 RegisterTextElements();
 
                 Directory.CreateDirectory(_thumbnailCacheFolder);
@@ -233,6 +235,8 @@ namespace SteamPluginManager.Views
                 _isInitialized = true;
 
                 _lastLoadedAllow18PlusContent = Allow18PlusContentPreferences.IsAllow18PlusContentEnabled();
+
+                Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "DashboardView:LoadingProfile";
 
                 _ = LoadUserProfileAsync();
 
@@ -496,6 +500,8 @@ namespace SteamPluginManager.Views
                     _lastManifestFetchTimeUtc = DateTime.UtcNow;
 
                     _lastLoadedAllow18PlusContent = Allow18PlusContentPreferences.IsAllow18PlusContentEnabled();
+
+                    Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "DashboardView";
 
                     Logger.Log($"[DashboardView] Dashboard data refresh completed in {sw.ElapsedMilliseconds} ms (slider, manifest, bypass, onlinefix; gen {generation})");
 

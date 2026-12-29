@@ -273,6 +273,7 @@ namespace SteamPluginManager.Views
             if (_isRuntimeInitialized)
                 return;
             _isRuntimeInitialized = true;
+            Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:MainShellInit";
 
             _originalMainBorderEffect = MainShellBorder?.Effect;
             WindowNavigator.RegisterMainShell(this);
@@ -287,6 +288,7 @@ namespace SteamPluginManager.Views
             {
                 try
                 {
+                    Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:HiddenMainWindow";
                     var hiddenMain = new MainWindow();
                     hiddenMain.Hide();
                     WindowNavigator.RegisterMainWindow(hiddenMain);
@@ -299,6 +301,7 @@ namespace SteamPluginManager.Views
             }
 
             // Initialize monitors
+            Services.Diagnostics.UiFreezeWatchdog.CurrentViewName = "Startup:Watchers";
             InitializeSteamMonitor();
             StartUnlockerWatcher();
             StartLibraryWatcher();
@@ -2198,8 +2201,10 @@ namespace SteamPluginManager.Views
         {
             if (_isBigPictureActive) return;
 
-            Dispatcher.Invoke(async () =>
+            Dispatcher.BeginInvoke(new Action(async () =>
             {
+                try
+                {
                 if (_isBigPictureActive) return;
                 if (msg == null || msg.Id <= 0 || string.IsNullOrWhiteSpace(msg.Message)) return;
 
@@ -2279,7 +2284,12 @@ namespace SteamPluginManager.Views
                     InAppNotificationToast.Visibility = Visibility.Collapsed;
                 };
                 _notificationToastTimer.Start();
-            });
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[MainShell] HandleChatNotification error: {ex.Message}");
+                }
+            }));
         }
 
         private void InAppNotificationToast_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

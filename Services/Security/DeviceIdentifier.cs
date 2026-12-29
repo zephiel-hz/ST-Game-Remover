@@ -21,6 +21,9 @@ namespace SteamPluginManager.Services.Security
         private static string? _cachedTpmIdentityHash;
         private static bool _tpmIdentityResolved;
         private static readonly object _lock = new();
+        // Separate single-flight lock so slow PowerShell TPM / WMI calls never block GetDeviceId() on the UI thread.
+        // Lock ordering rule: always acquire _tpmLock before _lock, never _lock before _tpmLock.
+        private static readonly object _tpmLock = new();
 
         private const string RegistrySubKey = @"Software\HZLuaManager";
         private const string LegacyRegistrySubKey = @"Software\SteamPluginManager";
@@ -74,20 +77,68 @@ namespace SteamPluginManager.Services.Security
                 if (!string.IsNullOrEmpty(_cachedDeviceId))
                     return _cachedDeviceId;
 
-                string id = ResolveAndPersistDeviceId();
-                _cachedDeviceId = id;
-                return id;
+                string? storedId = ReadPersistedDeviceId();
+                if (IsValidDeviceId(storedId))
+                {
+                    _cachedDeviceId = storedId!.Trim();
+                    PersistDeviceId(_cachedDeviceId);
+                    return _cachedDeviceId;
+                }
+            }
+
+            // First launch or missing/invalid persisted ID: run potentially slow TPM/WMI lookups outside _lock.
+            string resolvedId = GenerateHardwareOsFingerprint();
+            string? currentTpmHash = GetTpmIdentityHash();
+
+            lock (_lock)
+            {
+                if (!string.IsNullOrEmpty(_cachedDeviceId))
+                    return _cachedDeviceId;
+
+                PersistDeviceId(resolvedId);
+                if (IsValidTpmHash(currentTpmHash))
+                    PersistTpmIdentityHash(currentTpmHash!);
+                _cachedDeviceId = resolvedId;
+                return resolvedId;
             }
         }
 
         public static string? GetTpmIdentityHash()
         {
-            lock (_lock)
+            if (_tpmIdentityResolved)
+                return _cachedTpmIdentityHash;
+
+            lock (_tpmLock)
             {
-                if (!_tpmIdentityResolved)
+                if (_tpmIdentityResolved)
+                    return _cachedTpmIdentityHash;
+
+                string? currentTpmHash = ReadTpmIdentityHash();
+                _cachedTpmIdentityHash = currentTpmHash;
+                _tpmIdentityResolved = true;
+
+                if (IsValidTpmHash(currentTpmHash))
                 {
-                    _cachedTpmIdentityHash = ReadTpmIdentityHash();
-                    _tpmIdentityResolved = true;
+                    lock (_lock)
+                    {
+                        string? storedId = ReadPersistedDeviceId();
+                        string? storedTpmHash = ReadPersistedTpmIdentityHash();
+                        if (IsValidDeviceId(storedId))
+                        {
+                            if (IsValidTpmHash(storedTpmHash) &&
+                                !string.Equals(currentTpmHash, storedTpmHash, StringComparison.OrdinalIgnoreCase))
+                            {
+                                string newDeviceId = $"TPM-SHA256:{currentTpmHash}";
+                                _cachedDeviceId = newDeviceId;
+                                PersistDeviceId(newDeviceId);
+                                PersistTpmIdentityHash(currentTpmHash!);
+                            }
+                            else if (!IsValidTpmHash(storedTpmHash))
+                            {
+                                PersistTpmIdentityHash(currentTpmHash!);
+                            }
+                        }
+                    }
                 }
 
                 return _cachedTpmIdentityHash;
@@ -128,44 +179,6 @@ namespace SteamPluginManager.Services.Security
                 return false;
 
             return true;
-        }
-
-        private static string ResolveAndPersistDeviceId()
-        {
-            string? currentTpmHash = GetTpmIdentityHash();
-
-            // 1. Coba baca dari penyimpanan lokal yang sudah ada (Registry & AppData)
-            string? storedId = ReadPersistedDeviceId();
-            if (IsValidDeviceId(storedId))
-            {
-                string? storedTpmHash = ReadPersistedTpmIdentityHash();
-                if (IsValidTpmHash(currentTpmHash) &&
-                    IsValidTpmHash(storedTpmHash) &&
-                    !string.Equals(currentTpmHash, storedTpmHash, StringComparison.OrdinalIgnoreCase))
-                {
-                    string newDeviceId = $"TPM-SHA256:{currentTpmHash}";
-                    PersistDeviceId(newDeviceId);
-                    PersistTpmIdentityHash(currentTpmHash!);
-                    return newDeviceId;
-                }
-
-                // Pastikan tersinkronisasi ke Registry dan AppData jika salah satu hilang
-                PersistDeviceId(storedId!);
-                if (IsValidTpmHash(currentTpmHash) && !IsValidTpmHash(storedTpmHash))
-                    PersistTpmIdentityHash(currentTpmHash!);
-                return storedId!;
-            }
-
-            // 2. Jika belum tersimpan atau nilai lama invalid (seperti 'Not applicable' / 'UNKNOWN'),
-            // kita bangun ID deterministik berdasarkan Hardware & OS
-            string resolvedId = GenerateHardwareOsFingerprint();
-
-            // 3. Simpan permanen ke Registry & AppData
-            PersistDeviceId(resolvedId);
-            if (IsValidTpmHash(currentTpmHash))
-                PersistTpmIdentityHash(currentTpmHash!);
-
-            return resolvedId;
         }
 
         private static bool IsValidTpmHash(string? hash)

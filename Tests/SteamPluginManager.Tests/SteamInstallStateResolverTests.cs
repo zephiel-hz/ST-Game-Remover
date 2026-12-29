@@ -112,6 +112,19 @@ public class SteamInstallStateResolverTests
     }
 
     [Fact]
+    public void Resolve_InstalledGameWithStaleDownloadingFolderAndNoUpdateFlags_ReturnsInstalled()
+    {
+        var state = SteamInstallStateResolver.Resolve(
+            regInstalled: true,
+            regUpdating: false,
+            acfStateFlags: SteamInstallStateResolver.StateInstalled | 32,
+            hasInstallFolder: true,
+            hasDownloadingFolder: true);
+
+        Assert.Equal(SteamAppState.Installed, state);
+    }
+
+    [Fact]
     public void Resolve_AllClear_ReturnsNotInstalled()
     {
         var state = SteamInstallStateResolver.Resolve(
