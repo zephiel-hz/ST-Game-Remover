@@ -8,14 +8,11 @@
 
 ## [3.3.4] - 2026-12-29
 
-### Added
-* **Admin Lua & Manifest ZIP Export:** Administrators can now export selected games (individually from the manage menu or in bulk using multi-select) from the **Game Library** into a `.zip` archive containing their `.lua` and matching `.manifest` files.
-
 ### Improved
 * **Automatic `setManifestid()` Cleanup on Library Add:** Adding a Lua-only game to your library now strips `setManifestid()` lines automatically before saving to Steam folders so games aren't unnecessarily pinned to an older version. Games with bundled `.manifest` files or flagged as version-locked keep their exact `setManifestid()` entries intact.
 
 ### Fixed
-* **Accurate Manifest Matching in Game Library:** Fixed manifest file resolution for backups and ZIP exports to properly detect standard Steam `{depotId}_{manifestId}.manifest` files (with legacy fallbacks), handle formatting variations and commented lines, and prevent duplicate archive entries.
+* **Accurate Manifest Matching in Game Library:** Fixed manifest file resolution for backups to properly detect standard Steam `{depotId}_{manifestId}.manifest` files (with legacy fallbacks), handle formatting variations and commented lines, and prevent duplicate archive entries.
 
 ---
 
