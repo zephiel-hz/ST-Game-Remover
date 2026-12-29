@@ -134,5 +134,36 @@ namespace SteamPluginManager.Tests
             Assert.False(LuaManifestParser.IsNonDlcEntry(3362550, "Assassin's Creed Shadows - Claws of Awaji"));
             Assert.False(LuaManifestParser.IsNonDlcEntry(3362570, "Assassins Creed Shadows - Premium Starter Pack"));
         }
+
+        [Fact]
+        public void ExtractManifestRefs_HandlesFormatsDeduplicatesAndSkipsComments()
+        {
+            const string lua = """
+                addappid(1091500)
+                setManifestid(1091501,"1111111111")
+                setManifestid(1091502, "2222222222", 0)
+                setManifestid(1091503, '3333333333', 0)
+                setManifestid(1091501, "1111111111", 0)
+                -- setManifestid(1091504, "4444444444", 0)
+                """;
+
+            var refs = LuaManifestParser.ExtractManifestRefs(lua);
+
+            Assert.Equal(3, refs.Count);
+            Assert.Equal(new LuaManifestParser.ManifestRef("1091501", "1111111111"), refs[0]);
+            Assert.Equal(new LuaManifestParser.ManifestRef("1091502", "2222222222"), refs[1]);
+            Assert.Equal(new LuaManifestParser.ManifestRef("1091503", "3333333333"), refs[2]);
+        }
+
+        [Fact]
+        public void StripSetManifestIdLines_RemovesOnlySetManifestIdStatements()
+        {
+            const string lua = "addappid(553850)\r\nsetManifestid(228984,\"111\")\r\n  SetManifestId(553851, '222', 0)\r\n-- setManifestid(999,\"keep-comment\")\r\naddappid(553851,0,\"key\")\r\n-- footer";
+
+            string stripped = LuaManifestParser.StripSetManifestIdLines(lua);
+
+            Assert.Equal("addappid(553850)\r\n-- setManifestid(999,\"keep-comment\")\r\naddappid(553851,0,\"key\")\r\n-- footer", stripped);
+            Assert.Equal(string.Empty, LuaManifestParser.StripSetManifestIdLines(string.Empty));
+        }
     }
 }

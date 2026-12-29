@@ -31,6 +31,7 @@ namespace SteamPluginManager.Views
         private Point _mouseDownScreenPoint = new();
         private readonly bool? _startupLicenseVerified;
         private int? _currentUserId;
+        private bool _isAdmin;
         private int _unreadMentionCount;
 
         // View instance caching for instant (0 ms) tab switching without losing state or scroll position
@@ -535,6 +536,17 @@ namespace SteamPluginManager.Views
             }
         }
 
+        private void ApplyAdminVisibility(bool isAdmin)
+        {
+            _isAdmin = isAdmin;
+            GlobalSidebar?.SetAdminVisibility(isAdmin);
+
+            if (_viewCache.TryGetValue("Library", out var cachedView) && cachedView is GameLibraryView cachedGlv)
+                cachedGlv.SetAdminVisibility(isAdmin);
+            else if (ContentArea.Content is GameLibraryView activeGlv)
+                activeGlv.SetAdminVisibility(isAdmin);
+        }
+
         public async Task LoadUserProfileHeaderAsync()
         {
             try
@@ -542,6 +554,7 @@ namespace SteamPluginManager.Views
                 bool hasActiveToken = await DashboardView.CheckDeviceTokenAsync();
                 if (!hasActiveToken)
                 {
+                    ApplyAdminVisibility(false);
                     UpdateHeaderProfileVisibility(false);
                     return;
                 }
@@ -552,7 +565,7 @@ namespace SteamPluginManager.Views
                 if (profile != null)
                 {
                     _currentUserId = profile.Id;
-                    GlobalSidebar?.SetAdminVisibility(profile.IsAdmin);
+                    ApplyAdminVisibility(profile.IsAdmin);
 
                     if (!string.IsNullOrWhiteSpace(profile.DisplayName))
                     {
@@ -781,6 +794,7 @@ namespace SteamPluginManager.Views
             {
                 var lv = new GameLibraryView();
                 lv.DataContext = this.DataContext;
+                lv.SetAdminVisibility(_isAdmin);
                 view = lv;
                 _viewCache["Library"] = view;
             }

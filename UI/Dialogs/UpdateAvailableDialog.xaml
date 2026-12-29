@@ -163,7 +163,7 @@
                                            Foreground="{DynamicResource ForegroundBrush}"
                                            VerticalAlignment="Center"/>
                                 <TextBlock x:Name="HeaderVersionText"
-                                           Text="v3.3.3"
+                                           Text="v3.3.4"
                                            FontSize="21"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource AccentBrush}"

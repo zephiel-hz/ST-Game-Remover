@@ -681,6 +681,13 @@
                         </StackPanel>
                     </Button>
 
+                    <Button x:Name="ExportZipBtn" Click="ExportZipSelected_Click" Margin="0,0,6,0" Visibility="Collapsed" Style="{StaticResource ToolbarGlassButtonStyle}" ToolTip="Export selected game Lua &amp; manifest files as ZIP (Admin)">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Export Zip" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
                     <Button x:Name="DeleteBtn" Click="DeleteSelected_Click" Margin="0,0,6,0" Visibility="Collapsed" Style="{StaticResource ToolbarGlassButtonStyle}" Background="#B0B91C1C" BorderBrush="#66EF4444">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
@@ -880,6 +887,7 @@
                                 <MenuItem x:Name="BrowseFilesMenuItem" Header="Browse Local Files" Tag="&#xE8B7;" Click="HeroBrowseFilesMenuItem_Click" Style="{StaticResource DarkMenuItemStyle}"/>
                                 <MenuItem x:Name="VerifyFilesMenuItem" Header="Verify Game Files" Tag="&#xE895;" Click="HeroVerifyFilesMenuItem_Click" Style="{StaticResource DarkMenuItemStyle}"/>
                                 <MenuItem x:Name="CreateShortcutMenuItem" Header="Create Desktop Shortcut" Tag="&#xE8A7;" Click="HeroShortcutMenuItem_Click" Style="{StaticResource DarkMenuItemStyle}"/>
+                                <MenuItem x:Name="ExportZipMenuItem" Header="Export Lua &amp; Manifest (.zip)..." Tag="&#xE7B8;" Visibility="Collapsed" Click="HeroExportZipMenuItem_Click" Style="{StaticResource DarkMenuItemStyle}"/>
                                 <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                                 <MenuItem Header="Delete / Uninstall..." Tag="&#xE74D;" Click="HeroDeleteGameMenuItem_Click" Foreground="#FCA5A5" Style="{StaticResource DarkMenuItemStyle}"/>
                             </ContextMenu>

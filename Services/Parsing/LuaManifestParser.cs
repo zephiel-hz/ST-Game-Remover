@@ -10,6 +10,8 @@ namespace SteamPluginManager.Services.Parsing
         private static readonly Regex DlcSectionHeaderRegex = new(@"^\s*--\s*DLCS\s+(WITHOUT|WITH)\s+DEDICATED\s+DEPOTS", RegexOptions.IgnoreCase | RegexOptions.Multiline);
         private static readonly Regex AddAppIdWithNameRegex = new(@"addappid\s*\(\s*(\d+)(?:\s*,[^)]*)*\)\s*(?:--\s*(.+))?", RegexOptions.IgnoreCase);
         private static readonly Regex SetManifestIdRegex = new(@"setManifestid\s*\(\s*(\d+)", RegexOptions.IgnoreCase);
+        private static readonly Regex SetManifestIdPairRegex = new(@"setManifestid\s*\(\s*(\d+)\s*,\s*[""'](\d+)[""']", RegexOptions.IgnoreCase);
+        private static readonly Regex SetManifestIdLineRegex = new(@"^setManifestid\s*\(", RegexOptions.IgnoreCase);
         private static readonly Regex DepotWithKeyRegex = new(@"addappid\s*\(\s*(\d+)\s*,\s*\d+\s*,\s*[""'][^""']+[""']\s*\)", RegexOptions.IgnoreCase);
 
         private static readonly Regex PlaceholderNameRegex = new(
@@ -45,6 +47,55 @@ namespace SteamPluginManager.Services.Parsing
             RegexOptions.IgnoreCase);
 
         public sealed record DlcEntry(int AppId, string Name);
+        public sealed record ManifestRef(string DepotId, string ManifestId);
+
+        public static List<ManifestRef> ExtractManifestRefs(string luaContent)
+        {
+            var refs = new List<ManifestRef>();
+            if (string.IsNullOrWhiteSpace(luaContent))
+                return refs;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rawLine in luaContent.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+            {
+                var line = rawLine.Trim();
+                if (line.StartsWith("--", StringComparison.Ordinal))
+                    continue;
+
+                foreach (Match match in SetManifestIdPairRegex.Matches(line))
+                {
+                    if (match.Groups.Count < 3)
+                        continue;
+
+                    string depotId = match.Groups[1].Value;
+                    string manifestId = match.Groups[2].Value;
+                    if (seen.Add($"{depotId}_{manifestId}"))
+                        refs.Add(new ManifestRef(depotId, manifestId));
+                }
+            }
+
+            return refs;
+        }
+
+        public static string StripSetManifestIdLines(string luaContent)
+        {
+            if (string.IsNullOrEmpty(luaContent))
+                return luaContent ?? string.Empty;
+
+            string newline = luaContent.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var lines = luaContent.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+            var kept = new List<string>(lines.Length);
+
+            foreach (var line in lines)
+            {
+                if (SetManifestIdLineRegex.IsMatch(line.TrimStart()))
+                    continue;
+
+                kept.Add(line);
+            }
+
+            return string.Join(newline, kept);
+        }
 
         public static bool IsRedistAppId(int appId) => appId is >= 228980 and <= 229099;
 

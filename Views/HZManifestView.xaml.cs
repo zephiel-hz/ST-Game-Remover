@@ -91,6 +91,9 @@ namespace SteamPluginManager.Views
         [JsonIgnore]
         public bool IsAdult { get; set; } = false;
 
+        [JsonPropertyName("is_version_locked")]
+        public bool IsVersionLocked { get; set; } = false;
+
         [JsonPropertyName("is_adult")]
         public object? IsAdultValue
         {

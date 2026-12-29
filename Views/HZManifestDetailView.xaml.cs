@@ -452,6 +452,12 @@ namespace SteamPluginManager.Views
                     Directory.CreateDirectory(depotCachePath);
                     Directory.CreateDirectory(depotCachePathOld);
 
+                    bool hasManifestFiles = payloadFiles.Any(file =>
+                        file.EndsWith(".manifest", StringComparison.OrdinalIgnoreCase));
+                    bool isVersionLocked = await SupabaseConfig.GetVersionLockedAsync(appId)
+                        ?? (_currentFile?.IsVersionLocked == true);
+                    bool stripSetManifestId = !hasManifestFiles && !isVersionLocked;
+
                     int totalFiles = payloadFiles.Count;
                     int downloadedCount = 0;
                     foreach (var objectName in payloadFiles)
@@ -502,6 +508,18 @@ namespace SteamPluginManager.Views
                         var contentBytes = await response.Content.ReadAsByteArrayAsync();
                         if (contentBytes.Length == 0)
                             throw new Exception($"Downloaded file is empty: {fileUrl}");
+
+                        if (extension == ".lua" && stripSetManifestId)
+                        {
+                            string luaText = System.Text.Encoding.UTF8.GetString(contentBytes);
+                            string cleanedLua = LuaManifestParser.StripSetManifestIdLines(luaText);
+                            contentBytes = new System.Text.UTF8Encoding(false).GetBytes(cleanedLua);
+                            Logger.Log($"[HZManifestDetailView] Stripped setManifestid() lines for AppID {appId} (no manifest & not version-locked).");
+                        }
+                        else if (extension == ".lua")
+                        {
+                            Logger.Log($"[HZManifestDetailView] Preserved setManifestid() lines for AppID {appId} (hasManifest={hasManifestFiles}, versionLocked={isVersionLocked}).");
+                        }
 
                         foreach (var destinationPath in targetPaths)
                         {
@@ -2606,6 +2624,10 @@ namespace SteamPluginManager.Views
                 Logger.Log($"[HZManifestDetailView] Target plugin path: {pluginPath}");
                 Logger.Log($"[HZManifestDetailView] Target depot cache paths: {depotCachePath} and {depotCachePathOld}");
 
+                // Resolve latest lock status before deploying so recent admin toggles apply immediately.
+                bool isVersionLocked = await SupabaseConfig.GetVersionLockedAsync(appId)
+                    ?? (_currentFile?.IsVersionLocked == true);
+
                 // Copy files to library
                 await Task.Run(() =>
                 {
@@ -2613,6 +2635,10 @@ namespace SteamPluginManager.Views
                     {
                         bool luaFileCopied = false;
                         bool manifestFileCopied = false;
+
+                        var manifestFiles = Directory.GetFiles(extractedFolderPath, "*.manifest", SearchOption.AllDirectories);
+                        bool hasManifestFiles = manifestFiles.Length > 0;
+                        bool stripSetManifestId = !hasManifestFiles && !isVersionLocked;
 
                         // Find and copy lua files to st-plugin folder
                         var luaFiles = Directory.GetFiles(extractedFolderPath, "*.lua", SearchOption.AllDirectories);
@@ -2625,18 +2651,30 @@ namespace SteamPluginManager.Views
 
                             Logger.Log($"[HZManifestDetailView] Copying lua file: {sourceLuaFile} -> {targetLuaFile} and {targetLuaFileOld}");
 
-                            // Copy file with explicit flush to ensure it's written to disk
-                            using (var sourceStream = File.OpenRead(sourceLuaFile))
+                            byte[] luaBytes;
+                            if (stripSetManifestId)
+                            {
+                                string luaText = File.ReadAllText(sourceLuaFile, System.Text.Encoding.UTF8);
+                                string cleanedLua = LuaManifestParser.StripSetManifestIdLines(luaText);
+                                luaBytes = new System.Text.UTF8Encoding(false).GetBytes(cleanedLua);
+                                Logger.Log($"[HZManifestDetailView] Stripped setManifestid() lines for AppID {appId} (no manifest & not version-locked).");
+                            }
+                            else
+                            {
+                                luaBytes = File.ReadAllBytes(sourceLuaFile);
+                                Logger.Log($"[HZManifestDetailView] Preserved setManifestid() lines for AppID {appId} (hasManifest={hasManifestFiles}, versionLocked={isVersionLocked}).");
+                            }
+
+                            // Write file with explicit flush to ensure it's written to disk
                             using (var targetStream = File.Create(targetLuaFile))
                             {
-                                sourceStream.CopyTo(targetStream);
+                                targetStream.Write(luaBytes, 0, luaBytes.Length);
                                 targetStream.Flush();
                                 targetStream.Flush(flushToDisk: true);
                             }
-                            using (var sourceStream = File.OpenRead(sourceLuaFile))
                             using (var targetStream = File.Create(targetLuaFileOld))
                             {
-                                sourceStream.CopyTo(targetStream);
+                                targetStream.Write(luaBytes, 0, luaBytes.Length);
                                 targetStream.Flush();
                                 targetStream.Flush(flushToDisk: true);
                             }
@@ -2660,7 +2698,6 @@ namespace SteamPluginManager.Views
                         }
 
                         // Find and copy manifest files to both depotcache paths
-                        var manifestFiles = Directory.GetFiles(extractedFolderPath, "*.manifest", SearchOption.AllDirectories);
                         if (manifestFiles.Length > 0)
                         {
                             // Copy all manifest files found to both paths

@@ -17,6 +17,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SteamPluginManager.Helpers;
 using SteamPluginManager.Services.API;
+using SteamPluginManager.Services.Parsing;
 using SteamPluginManager.Services.Security;
 using SteamPluginManager.Services.Steam;
 using SteamPluginManager.UI.Dialogs;
@@ -29,6 +30,7 @@ namespace SteamPluginManager.Views
         private string _lastSearchTerm = "";
         private ScrollViewer? _cardsScrollViewer;
         private bool _isInitialized = false;
+        private bool _isAdmin = false;
         private bool _isUpdatingSearchBox = false;
         private bool _isUpdatingSelectionBatch = false;
         private string _selectedCategory = "All";
@@ -137,6 +139,19 @@ namespace SteamPluginManager.Views
         public void Refresh()
         {
             _ = RefreshAsync();
+        }
+
+        public void SetAdminVisibility(bool isAdmin)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _isAdmin = isAdmin;
+                if (ExportZipMenuItem != null)
+                    ExportZipMenuItem.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
+
+                int selectedCount = _mainWindow?.Games.Count(g => g.IsSelected) ?? 0;
+                UpdateActionButtons(selectedCount);
+            });
         }
 
         private long _installStatusGeneration;
@@ -736,6 +751,7 @@ namespace SteamPluginManager.Views
             if (BrowseFilesMenuItem != null) BrowseFilesMenuItem.IsEnabled = game.IsInstalled;
             if (VerifyFilesMenuItem != null) VerifyFilesMenuItem.IsEnabled = game.IsInstalled;
             if (CreateShortcutMenuItem != null) CreateShortcutMenuItem.IsEnabled = game.IsInstalled;
+            if (ExportZipMenuItem != null) ExportZipMenuItem.Visibility = _isAdmin ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void SetHeroPrimaryButton(string bgHex, string fgHex, string iconGlyph, string label, string tooltip)
@@ -878,6 +894,12 @@ namespace SteamPluginManager.Views
             if (_selectedHeroGame == null) return;
             var (success, msg) = GameProcessService.CreateDesktopShortcut(_selectedHeroGame.AppId, _selectedHeroGame.Name);
             ModernMessageBox.Show(msg, success ? "Shortcut Created" : "Error", MessageBoxButton.OK, success ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+
+        private async void HeroExportZipMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_isAdmin || _selectedHeroGame == null) return;
+            await ExportGamesToZipAsync(new[] { _selectedHeroGame });
         }
 
         private async void HeroDeleteGameMenuItem_Click(object sender, RoutedEventArgs e)
@@ -1042,7 +1064,7 @@ namespace SteamPluginManager.Views
                             if (File.Exists(game.FilePath))
                                 archive.CreateEntryFromFile(game.FilePath, Path.GetFileName(game.FilePath));
 
-                            foreach (var manifest in GetManifestsForLuaFile(game.FilePath))
+                            foreach (var manifest in GetManifestsForLuaFile(game.FilePath, game.AppId))
                             {
                                 if (File.Exists(manifest))
                                     archive.CreateEntryFromFile(manifest, Path.GetFileName(manifest));
@@ -1062,6 +1084,162 @@ namespace SteamPluginManager.Views
             catch (Exception ex)
             {
                 ModernMessageBox.Show($"Backup failed: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void ExportZipSelected_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_isAdmin || _mainWindow == null) return;
+
+            var selected = _mainWindow.Games.Where(g => g.IsSelected).ToList();
+            if (selected.Count == 0)
+            {
+                ModernMessageBox.Show("Please select games to export", "No Selection", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            await ExportGamesToZipAsync(selected);
+        }
+
+        private async Task ExportGamesToZipAsync(IReadOnlyList<GameEntry> games)
+        {
+            if (!_isAdmin || games.Count == 0) return;
+
+            try
+            {
+                string defaultFileName = games.Count == 1
+                    ? $"{games[0].AppId}.zip"
+                    : $"HZExport_{games.Count}games_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+
+                var saveFileDialog = new SaveFileDialog
+                {
+                    Filter = "Zip Archive (*.zip)|*.zip|All Files (*.*)|*.*",
+                    Title = "Export Lua & Manifest as ZIP",
+                    FileName = defaultFileName
+                };
+
+                if (saveFileDialog.ShowDialog() != true) return;
+
+                string targetPath = saveFileDialog.FileName;
+                string tempPath = targetPath + $".{Guid.NewGuid():N}.tmp";
+
+                if (ExportZipBtn != null) ExportZipBtn.IsEnabled = false;
+                try
+                {
+                    var (luaCount, manifestCount, missingGames) = await Task.Run(() =>
+                    {
+                        int exportedLua = 0;
+                        int exportedManifest = 0;
+                        int missing = 0;
+                        var addedEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                        string steamPath = SteamHelper.GetSteamPath();
+                        string pluginPath = string.IsNullOrEmpty(steamPath) ? "" : Path.Combine(steamPath, "config", "stplug-in");
+                        string luaFolderPath = string.IsNullOrEmpty(steamPath) ? "" : Path.Combine(steamPath, "config", "lua");
+
+                        try
+                        {
+                            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                            using (var archive = new ZipArchive(fs, ZipArchiveMode.Create))
+                            {
+                                foreach (var game in games)
+                                {
+                                    string? resolvedLua = File.Exists(game.FilePath) ? game.FilePath : null;
+                                    if (resolvedLua == null && game.AppId > 0 && !string.IsNullOrEmpty(steamPath))
+                                    {
+                                        string p1 = Path.Combine(pluginPath, $"{game.AppId}.lua");
+                                        string p2 = Path.Combine(luaFolderPath, $"{game.AppId}.lua");
+                                        if (File.Exists(p1)) resolvedLua = p1;
+                                        else if (File.Exists(p2)) resolvedLua = p2;
+                                    }
+
+                                    bool foundAny = false;
+                                    if (resolvedLua != null)
+                                    {
+                                        string luaEntry = Path.GetFileName(resolvedLua);
+                                        if (addedEntries.Add(luaEntry))
+                                        {
+                                            archive.CreateEntryFromFile(resolvedLua, luaEntry);
+                                            exportedLua++;
+                                        }
+                                        foundAny = true;
+
+                                        foreach (var manifest in GetManifestsForLuaFile(resolvedLua, game.AppId))
+                                        {
+                                            string manifestEntry = Path.GetFileName(manifest);
+                                            if (File.Exists(manifest) && addedEntries.Add(manifestEntry))
+                                            {
+                                                archive.CreateEntryFromFile(manifest, manifestEntry);
+                                                exportedManifest++;
+                                            }
+                                        }
+                                    }
+                                    else if (game.AppId > 0)
+                                    {
+                                        foreach (var manifest in GetManifestsForLuaFile("", game.AppId))
+                                        {
+                                            string manifestEntry = Path.GetFileName(manifest);
+                                            if (File.Exists(manifest) && addedEntries.Add(manifestEntry))
+                                            {
+                                                archive.CreateEntryFromFile(manifest, manifestEntry);
+                                                exportedManifest++;
+                                                foundAny = true;
+                                            }
+                                        }
+                                    }
+
+                                    if (!foundAny) missing++;
+                                }
+                            }
+
+                            if (exportedLua == 0 && exportedManifest == 0)
+                            {
+                                File.Delete(tempPath);
+                                return (0, 0, missing);
+                            }
+
+                            File.Move(tempPath, targetPath, overwrite: true);
+                            return (exportedLua, exportedManifest, missing);
+                        }
+                        catch
+                        {
+                            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                            throw;
+                        }
+                    });
+
+                    if (luaCount == 0 && manifestCount == 0)
+                    {
+                        ModernMessageBox.Show(
+                            "No .lua or .manifest files were found for the selected game(s).",
+                            "Export Empty",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+
+                    string summary =
+                        $"ZIP exported successfully!\n\n" +
+                        $"Games: {games.Count}\n" +
+                        $"Lua files: {luaCount}\n" +
+                        $"Manifest files: {manifestCount}\n" +
+                        $"File: {Path.GetFileName(targetPath)}";
+
+                    if (missingGames > 0)
+                        summary += $"\n\nNote: {missingGames} game(s) had no files found.";
+
+                    ModernMessageBox.Show(summary, "Export Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+                    UpdateActivityLog($"Exported ZIP: {Path.GetFileName(targetPath)}");
+                }
+                finally
+                {
+                    if (ExportZipBtn != null) ExportZipBtn.IsEnabled = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameLibraryView] Export ZIP failed: {ex.Message}");
+                ModernMessageBox.Show($"Export failed: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1103,44 +1281,60 @@ namespace SteamPluginManager.Views
             }
         }
 
-        private IEnumerable<string> GetManifestsForLuaFile(string luaFilePath)
+        private IEnumerable<string> GetManifestsForLuaFile(string luaFilePath, int appId = 0)
         {
             var manifests = new List<string>();
+            var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            static void TryAdd(string path, List<string> target, HashSet<string> seen)
+            {
+                string fileName = Path.GetFileName(path);
+                if (!seen.Contains(fileName) && File.Exists(path))
+                {
+                    seen.Add(fileName);
+                    target.Add(path);
+                }
+            }
+
             try
             {
-                string content = File.ReadAllText(luaFilePath);
-                var matches = System.Text.RegularExpressions.Regex.Matches(content, @"setManifestid\((\d+),""(\d+)""\)");
-
-
                 string steamPath = SteamHelper.GetSteamPath();
-                if (!string.IsNullOrEmpty(steamPath))
+                if (string.IsNullOrEmpty(steamPath))
+                    return manifests;
+
+                string depotCachePath = Path.Combine(steamPath, "depotcache");
+                string depotCachePathOld = Path.Combine(steamPath, "config", "depotcache");
+
+                if (!string.IsNullOrEmpty(luaFilePath) && File.Exists(luaFilePath))
                 {
-                    string depotCachePath = Path.Combine(steamPath, "depotcache");
-                    string depotCachePathOld = Path.Combine(steamPath, "config", "depotcache");
-
-
-                    foreach (System.Text.RegularExpressions.Match match in matches)
+                    string content = File.ReadAllText(luaFilePath);
+                    foreach (var mRef in LuaManifestParser.ExtractManifestRefs(content))
                     {
-                        if (match.Groups.Count > 2)
+                        string steamFormatName = $"{mRef.DepotId}_{mRef.ManifestId}.manifest";
+                        string legacyName = $"{mRef.ManifestId}.manifest";
+
+                        TryAdd(Path.Combine(depotCachePath, steamFormatName), manifests, seenNames);
+                        TryAdd(Path.Combine(depotCachePathOld, steamFormatName), manifests, seenNames);
+
+                        if (!seenNames.Contains(steamFormatName))
                         {
-                            string manifestId = match.Groups[2].Value;
-                            string manifestPath = Path.Combine(depotCachePath, $"{manifestId}.manifest");
-                            if (File.Exists(manifestPath))
-                            {
-                                manifests.Add(manifestPath);
-                            }
-                            else
-                            {
-                                string manifestPathOld = Path.Combine(depotCachePathOld, $"{manifestId}.manifest");
-                                if (File.Exists(manifestPathOld))
-                                    manifests.Add(manifestPathOld);
-                            }
+                            TryAdd(Path.Combine(depotCachePath, legacyName), manifests, seenNames);
+                            TryAdd(Path.Combine(depotCachePathOld, legacyName), manifests, seenNames);
                         }
                     }
                 }
-            }
-            catch { }
 
+                if (appId > 0)
+                {
+                    string directName = $"{appId}.manifest";
+                    TryAdd(Path.Combine(depotCachePath, directName), manifests, seenNames);
+                    TryAdd(Path.Combine(depotCachePathOld, directName), manifests, seenNames);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[GameLibraryView] Error resolving manifests for {luaFilePath}: {ex.Message}");
+            }
 
             return manifests;
         }
@@ -1469,6 +1663,7 @@ namespace SteamPluginManager.Views
             bool hasSelection = selectedCount > 0;
 
             if (BackupBtn != null) BackupBtn.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+            if (ExportZipBtn != null) ExportZipBtn.Visibility = (_isAdmin && hasSelection) ? Visibility.Visible : Visibility.Collapsed;
             if (DeleteBtn != null) DeleteBtn.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
             if (ClearAllBtn != null) ClearAllBtn.Visibility = IsSelectionMode ? Visibility.Visible : Visibility.Collapsed;
             if (SelectAllBtn != null) SelectAllBtn.Visibility = IsSelectionMode ? Visibility.Visible : Visibility.Collapsed;

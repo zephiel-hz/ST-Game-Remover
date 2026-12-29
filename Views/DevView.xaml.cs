@@ -642,6 +642,7 @@ namespace SteamPluginManager.Views
                         Genre = m.Genre,
                         StorageType = m.StorageType,
                         FolderPath = m.FolderPath,
+                        IsVersionLocked = m.IsVersionLocked,
                         UploadDate = m.CreatedAt?.ToString("yyyy-MM-dd HH:mm") ?? "-",
                         RawManifest = m
                     });
@@ -765,6 +766,98 @@ namespace SteamPluginManager.Views
         private async void GameRowLuaManifestActions_Click(object sender, RoutedEventArgs e)
         {
             await ShowLuaManifestDialogAsync(GetContextGameAppId(sender));
+        }
+
+        private async void GameRowToggleVersionLock_Click(object sender, RoutedEventArgs e)
+        {
+            int? appId = GetContextGameAppId(sender);
+            var game = appId.HasValue ? _allGames.FirstOrDefault(g => g.AppId == appId.Value) : null;
+            if (game != null)
+            {
+                await ToggleVersionLockAsync(game);
+            }
+        }
+
+        private async void GameVersionLockButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is Button btn && btn.DataContext is DevManifestGame game)
+            {
+                // Fire immediately on first click so DataGridCell focus stealing cannot swallow Release-mode Button.Click.
+                e.Handled = true;
+                await ToggleVersionLockAsync(game);
+            }
+        }
+
+        private async void GameVersionLockButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.DataContext is DevManifestGame game)
+            {
+                await ToggleVersionLockAsync(game);
+            }
+        }
+
+        private async Task ToggleVersionLockAsync(DevManifestGame game)
+        {
+            if (game.IsVersionLockBusy)
+                return;
+
+            if (_currentAdminProfile?.IsAdmin != true)
+            {
+                ModernMessageBox.Show("Only an administrator can change version lock status.", "Unauthorized", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            game.IsVersionLockBusy = true;
+            bool targetLock = !game.IsVersionLocked;
+            try
+            {
+                await EdgeFunctionClient.PostJsonAsync(
+                    "admin-ops",
+                    new
+                    {
+                        action = "set-version-lock",
+                        deviceId = DeviceIdentifier.GetDeviceId(),
+                        appId = game.AppId,
+                        bucketName = SupabaseConfig.StorageBucketName,
+                        isVersionLocked = targetLock
+                    },
+                    requireAdminSecret: true);
+
+                game.IsVersionLocked = targetLock;
+                if (game.RawManifest != null)
+                    game.RawManifest.IsVersionLocked = targetLock;
+
+                DashboardView.InvalidateCache();
+                HZManifestView.InvalidateCache();
+
+                LogConsole($"[Catalog] AppID {game.AppId} ({game.Name}) version lock set to {(targetLock ? "LOCKED" : "AUTO/UNLOCKED")}.");
+            }
+            catch (HttpRequestException httpEx) when (httpEx.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                game.IsVersionLocked = true;
+                if (game.RawManifest != null)
+                    game.RawManifest.IsVersionLocked = true;
+
+                LogConsole($"[Catalog] Blocked unlock for AppID {game.AppId}: {httpEx.Message}");
+                ModernMessageBox.Show(
+                    httpEx.Message,
+                    "Cannot Unlock Version",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                LogConsole($"[Catalog] Failed to update version lock for AppID {game.AppId}: {ex.Message}");
+                ModernMessageBox.Show(
+                    $"Failed to update version lock for AppID {game.AppId}:\n{ex.Message}",
+                    "Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            finally
+            {
+                game.IsVersionLockBusy = false;
+            }
         }
 
         private void SelectAllGames_Click(object sender, RoutedEventArgs e)
@@ -3006,6 +3099,42 @@ namespace SteamPluginManager.Views
         public string FolderPath { get; set; } = string.Empty;
         public string UploadDate { get; set; } = string.Empty;
         public ManifestFile? RawManifest { get; set; }
+
+        private bool _isVersionLocked;
+        public bool IsVersionLocked
+        {
+            get => _isVersionLocked;
+            set
+            {
+                if (_isVersionLocked != value)
+                {
+                    _isVersionLocked = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVersionLocked)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VersionLockLabel)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VersionLockGlyph)));
+                }
+            }
+        }
+
+        private bool _isVersionLockBusy;
+        public bool IsVersionLockBusy
+        {
+            get => _isVersionLockBusy;
+            set
+            {
+                if (_isVersionLockBusy != value)
+                {
+                    _isVersionLockBusy = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVersionLockBusy)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanToggleVersionLock)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VersionLockLabel)));
+                }
+            }
+        }
+
+        public bool CanToggleVersionLock => !IsVersionLockBusy;
+        public string VersionLockLabel => IsVersionLockBusy ? "..." : (IsVersionLocked ? "Locked" : "Auto");
+        public string VersionLockGlyph => IsVersionLocked ? "\uE72E" : "\uE785";
     }
 
     public class DevTokenRevokeItem

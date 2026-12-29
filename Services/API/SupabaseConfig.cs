@@ -88,6 +88,40 @@ namespace SteamPluginManager
             }
         }
 
+        public static async Task<bool?> GetVersionLockedAsync(int appId)
+        {
+            if (appId <= 0)
+                return null;
+
+            try
+            {
+                var client = SharedHttpClient.Instance;
+                var url = $"{SupabaseUrl}/rest/v1/hzmanifest_files?select=is_version_locked&app_id=eq.{appId}&limit=1";
+                using var request = CreateAuthenticatedRequest(HttpMethod.Get, url);
+                request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+
+                var response = await client.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                    return null;
+
+                var content = await response.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(content);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+                    return null;
+
+                var row = doc.RootElement[0];
+                if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty("is_version_locked", out var lockEl))
+                    return TryParseBooleanLike(lockEl);
+
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SupabaseConfig] GetVersionLockedAsync error: {ex.Message}");
+                return null;
+            }
+        }
+
         public static async Task<bool> IncrementDownloadCountAsync(int? recordId, int? appId, string? fileName)
         {
             try
@@ -383,6 +417,11 @@ namespace SteamPluginManager
                     if (item.TryGetProperty("is_adult", out var adultElement))
                     {
                         manifest.IsAdult = TryParseBooleanLike(adultElement);
+                    }
+
+                    if (item.TryGetProperty("is_version_locked", out var lockElement))
+                    {
+                        manifest.IsVersionLocked = TryParseBooleanLike(lockElement);
                     }
 
                     if (item.TryGetProperty("created_at", out var createdAtElement) && createdAtElement.ValueKind == JsonValueKind.String)

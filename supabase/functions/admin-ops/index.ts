@@ -45,6 +45,15 @@ async function listFolderPaths(
   return results;
 }
 
+async function folderHasManifest(
+  admin: ReturnType<typeof createServiceAdminClient>,
+  bucket: string,
+  appId: number,
+): Promise<boolean> {
+  const paths = await listFolderPaths(admin, bucket, `${appId}/`);
+  return paths.some((p) => p.toLowerCase().endsWith(".manifest"));
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -332,7 +341,42 @@ Deno.serve(async (request: Request) => {
           .from(bucket)
           .upload(storagePath, bytes, { upsert: true, contentType: "application/octet-stream" });
         if (upErr) return jsonResponse(500, { error: upErr.message });
+
+        // Any game containing .manifest files must remain version-locked.
+        if (fileName.toLowerCase().endsWith(".manifest")) {
+          await admin
+            .from("hzmanifest_files")
+            .update({ is_version_locked: true })
+            .eq("app_id", appId);
+        }
         return jsonResponse(200, { success: true, path: storagePath, size: bytes.length });
+      }
+
+      case "set-version-lock": {
+        const appId = Number(body.appId);
+        if (!Number.isInteger(appId) || appId <= 0 || typeof body.isVersionLocked !== "boolean") {
+          return jsonResponse(400, { error: "Valid appId and boolean isVersionLocked are required." });
+        }
+
+        const hasManifest = await folderHasManifest(admin, bucket, appId);
+        if (!body.isVersionLocked && hasManifest) {
+          return jsonResponse(409, {
+            error: "Cannot unlock version while .manifest file(s) exist in storage. Delete the .manifest file(s) first.",
+            hasManifest: true,
+          });
+        }
+
+        const { error: lockErr } = await admin
+          .from("hzmanifest_files")
+          .update({ is_version_locked: body.isVersionLocked })
+          .eq("app_id", appId);
+        if (lockErr) return jsonResponse(500, { error: lockErr.message });
+
+        return jsonResponse(200, {
+          success: true,
+          isVersionLocked: body.isVersionLocked,
+          hasManifest,
+        });
       }
 
       case "update-catalog-metadata": {
@@ -341,8 +385,9 @@ Deno.serve(async (request: Request) => {
         if (!Number.isInteger(appId) || appId <= 0 || !Number.isFinite(totalBytes) || totalBytes < 0) {
           return jsonResponse(400, { error: "Valid appId and totalBytes are required." });
         }
+        const hasManifest = await folderHasManifest(admin, bucket, appId);
         const mainFileUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${appId}/${appId}.lua`;
-        const payload = {
+        const payload: Record<string, unknown> = {
           file_size: formatFileSize(totalBytes),
           storage_type: "folder",
           folder_path: `${appId}/`,
@@ -350,12 +395,15 @@ Deno.serve(async (request: Request) => {
           url: mainFileUrl,
           created_at: new Date().toISOString(),
         };
+        if (hasManifest) {
+          payload.is_version_locked = true;
+        }
         const { error: patchErr } = await admin
           .from("hzmanifest_files")
           .update(payload)
           .eq("app_id", appId);
         if (patchErr) return jsonResponse(500, { error: patchErr.message });
-        return jsonResponse(200, { success: true });
+        return jsonResponse(200, { success: true, isVersionLocked: hasManifest ? true : undefined });
       }
 
       case "register-manifest-folder": {
@@ -367,8 +415,9 @@ Deno.serve(async (request: Request) => {
         if (!Number.isInteger(appId) || appId <= 0 || !Number.isFinite(totalBytes) || totalBytes < 0) {
           return jsonResponse(400, { error: "Valid appId and totalBytes are required." });
         }
+        const hasManifest = await folderHasManifest(admin, bucket, appId);
         const mainFileUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${appId}/${appId}.lua`;
-        const dbRecord = {
+        const dbRecord: Record<string, unknown> = {
           app_id: appId,
           file_name: `${appId}.lua`,
           name: gameName,
@@ -393,9 +442,11 @@ Deno.serve(async (request: Request) => {
           .maybeSingle();
 
         if (existing) {
+          if (hasManifest) dbRecord.is_version_locked = true;
           const { error: patchErr } = await admin.from("hzmanifest_files").update(dbRecord).eq("app_id", appId);
           if (patchErr) return jsonResponse(500, { error: patchErr.message });
         } else {
+          dbRecord.is_version_locked = hasManifest;
           const { error: insertErr } = await admin.from("hzmanifest_files").insert(dbRecord);
           if (insertErr) return jsonResponse(500, { error: insertErr.message });
         }

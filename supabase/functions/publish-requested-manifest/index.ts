@@ -169,8 +169,9 @@ Deno.serve(async (request: Request) => {
 
   const steam = await fetchSteamMetadata(appId, fallbackGameName);
   const mainFileUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${appId}/${appId}.lua`;
+  const hasManifest = validatedFiles.some((f) => f.fileName.toLowerCase().endsWith(".manifest"));
 
-  const dbRecord = {
+  const dbRecord: Record<string, unknown> = {
     app_id: appId,
     file_name: `${appId}.lua`,
     name: steam.name,
@@ -195,6 +196,7 @@ Deno.serve(async (request: Request) => {
     .maybeSingle();
 
   if (existing) {
+    if (hasManifest) dbRecord.is_version_locked = true;
     const { error: patchErr } = await admin
       .from("hzmanifest_files")
       .update(dbRecord)
@@ -203,6 +205,7 @@ Deno.serve(async (request: Request) => {
       return jsonResponse(500, { error: `Failed to update catalog record: ${patchErr.message}` });
     }
   } else {
+    dbRecord.is_version_locked = hasManifest;
     const { error: insertErr } = await admin
       .from("hzmanifest_files")
       .insert(dbRecord);
