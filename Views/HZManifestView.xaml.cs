@@ -1728,201 +1728,13 @@ namespace SteamPluginManager.Views
                 if (!file.AppId.HasValue || file.AppId.Value <= 0)
                     return false;
 
-                string cacheFileName = $"{file.AppId}_portrait.jpg";
-                string cachedPath = Path.Combine(_thumbnailCacheFolder, cacheFileName);
+                string? resolvedUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder)
+                    ?? await SharedHttpClient.EnsurePortraitCoverCachedAsync(file.AppId.Value, _thumbnailCacheFolder);
 
-                // Prioritize portrait disk cache first before any network fetch
-                string? existingPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
-                if (!string.IsNullOrEmpty(existingPortraitUri))
+                if (!string.IsNullOrEmpty(resolvedUri))
                 {
-                    file.ThumbnailPath = existingPortraitUri;
+                    file.ThumbnailPath = resolvedUri;
                     success = true;
-                    return true;
-                }
-
-                if (!string.IsNullOrEmpty(file.ThumbnailPath) &&
-                    file.ThumbnailPath.EndsWith("_portrait.jpg", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-
-                // Prefer Steam 600x900 vertical library cover art for portrait cards
-                success = await SharedHttpClient.RunThrottledThumbnailFetchAsync(cacheFileName, async () =>
-                {
-                    if (File.Exists(cachedPath))
-                    {
-                        return true;
-                    }
-
-                    string[] imageFormats = new[]
-                    {
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{file.AppId}/library_600x900_2x.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900_2x.jpg",
-                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/library_600x900.jpg",
-                        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{file.AppId}/library_capsule.jpg"
-                    };
-
-                    byte[]? downloadedData = null;
-
-                    // Try each portrait format
-                    foreach (var steamImageUrl in imageFormats)
-                    {
-                        try
-                        {
-                            using var request = new HttpRequestMessage(HttpMethod.Get, steamImageUrl);
-                            request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
-                            using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5)))
-                            using (var response = await _httpClient.SendAsync(request, cts.Token))
-                            {
-                                if (response.IsSuccessStatusCode)
-                                {
-                                    downloadedData = await response.Content.ReadAsByteArrayAsync();
-                                    if (downloadedData != null && downloadedData.Length > 0)
-                                    {
-                                        LogDebug($"Downloaded portrait cover for {file.Name} (AppID: {file.AppId}) from {steamImageUrl.Split('/').Last()}");
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        catch
-                        {
-                            continue;
-                        }
-                    }
-
-                    // Fallback to Steam IStoreBrowseService hashed asset URLs (library_capsule_2x / library_capsule / hero_capsule / header)
-                    if (downloadedData == null || downloadedData.Length == 0)
-                    {
-                        try
-                        {
-                            string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{file.AppId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
-                            using var apiCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
-                            using var apiResp = await _httpClient.GetAsync(apiUrl, apiCts.Token);
-                            if (apiResp.IsSuccessStatusCode)
-                            {
-                                string json = await apiResp.Content.ReadAsStringAsync(apiCts.Token);
-                                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
-                                    respEl.TryGetProperty("store_items", out var itemsEl) &&
-                                    itemsEl.GetArrayLength() > 0 &&
-                                    itemsEl[0].TryGetProperty("assets", out var assetsEl))
-                                {
-                                    string? format = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
-                                    if (!string.IsNullOrWhiteSpace(format))
-                                    {
-                                        foreach (var key in new[] { "library_capsule_2x", "library_capsule", "hero_capsule_2x", "hero_capsule", "header_2x", "header" })
-                                        {
-                                            if (assetsEl.TryGetProperty(key, out var valEl))
-                                            {
-                                                string? assetFile = valEl.GetString();
-                                                if (!string.IsNullOrWhiteSpace(assetFile))
-                                                {
-                                                    string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", assetFile);
-                                                    using var imgCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
-                                                    using var imgResp = await _httpClient.GetAsync(resolvedUrl, imgCts.Token);
-                                                    if (imgResp.IsSuccessStatusCode)
-                                                    {
-                                                        downloadedData = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token);
-                                                        if (downloadedData != null && downloadedData.Length > 0)
-                                                            break;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        catch { }
-                    }
-
-                    // Fallback to standard header.jpg
-                    if (downloadedData == null || downloadedData.Length == 0)
-                    {
-                        try
-                        {
-                            using var fbCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
-                            using var fbResp = await _httpClient.GetAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{file.AppId}/header.jpg", fbCts.Token);
-                            if (fbResp.IsSuccessStatusCode)
-                                downloadedData = await fbResp.Content.ReadAsByteArrayAsync(fbCts.Token);
-                        }
-                        catch { }
-                    }
-
-                    // If we got image data, save and return true
-                    if (downloadedData != null && downloadedData.Length > 0)
-                    {
-                        await File.WriteAllBytesAsync(cachedPath, downloadedData);
-                        return true;
-                    }
-
-                    LogDebug($"Failed to download thumbnail for AppID {file.AppId}: All formats returned 404. Trying store page scrape...");
-                    // Try to scrape the Steam store page for the asset URL (og:image)
-                    try
-                    {
-                        string storeUrl = $"https://store.steampowered.com/app/{file.AppId}";
-                        using var resp = await _httpClient.GetAsync(storeUrl);
-                        if (resp.IsSuccessStatusCode)
-                        {
-                            var html = await resp.Content.ReadAsStringAsync();
-                            // look for og:image meta
-                            var m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                            if (!m.Success)
-                            {
-                                // alternate attribute order
-                                m = System.Text.RegularExpressions.Regex.Match(html, "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                            }
-
-                            if (m.Success && Uri.IsWellFormedUriString(m.Groups[1].Value, UriKind.Absolute))
-                            {
-                                var assetUrl = m.Groups[1].Value;
-                                LogDebug($"Found store asset URL: {assetUrl}");
-                                try
-                                {
-                                    using var cts2 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
-                                    using var assetResp = await _httpClient.GetAsync(assetUrl, cts2.Token);
-                                    if (assetResp.IsSuccessStatusCode)
-                                    {
-                                        var bytes = await assetResp.Content.ReadAsByteArrayAsync();
-                                        if (bytes != null && bytes.Length > 0)
-                                        {
-                                            await File.WriteAllBytesAsync(cachedPath, bytes);
-                                            LogDebug($"Downloaded thumbnail from store asset for {file.Name} (AppID: {file.AppId})");
-                                            return true;
-                                        }
-                                    }
-                                    else
-                                    {
-                                        LogDebug($"Failed to download store asset URL: HTTP {(int)assetResp.StatusCode}");
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    LogDebug($"Error downloading store asset URL for AppID {file.AppId}: {ex.Message}");
-                                }
-                            }
-                            else
-                            {
-                                LogDebug($"No og:image found on store page for AppID {file.AppId}");
-                            }
-                        }
-                        else
-                        {
-                            LogDebug($"Failed to fetch store page for AppID {file.AppId}: HTTP {(int)resp.StatusCode}");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LogDebug($"Error scraping store page for AppID {file.AppId}: {ex.Message}");
-                    }
-
-                    return false;
-                });
-
-                if (success && File.Exists(cachedPath))
-                {
-                    file.ThumbnailPath = new Uri(cachedPath, UriKind.Absolute).ToString();
                     return true;
                 }
 
@@ -2384,9 +2196,10 @@ namespace SteamPluginManager.Views
                         thumbnailImage.Tag = Tuple.Create(file, thumbnailChangedHandler);
 
                         // Prioritize local portrait disk cache first (even if stale non-portrait path was set)
+                        string? cachedPortraitUri = null;
                         if (file.AppId.HasValue && file.AppId.Value > 0)
                         {
-                            string? cachedPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
+                            cachedPortraitUri = SharedHttpClient.TryGetCachedPortraitUri(file.AppId.Value, _thumbnailCacheFolder);
                             if (!string.IsNullOrEmpty(cachedPortraitUri) &&
                                 !string.Equals(file.ThumbnailPath, cachedPortraitUri, StringComparison.OrdinalIgnoreCase))
                             {
@@ -2397,9 +2210,8 @@ namespace SteamPluginManager.Views
                         // Load image jika sudah ada path
                         LoadThumbnailImage(file, thumbnailImage);
 
-                        // If portrait thumbnail path is still not populated, fetch and cache it
-                        if ((string.IsNullOrEmpty(file.ThumbnailPath) ||
-                             !file.ThumbnailPath.EndsWith("_portrait.jpg", StringComparison.OrdinalIgnoreCase)) &&
+                        // If no valid cached portrait exists (missing or poisoned landscape), fetch and cache it
+                        if (string.IsNullOrEmpty(cachedPortraitUri) &&
                             file.AppId.HasValue && file.AppId.Value > 0)
                         {
                             string thumbnailKey = GetThumbnailKey(file);

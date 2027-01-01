@@ -62,6 +62,7 @@ namespace SteamPluginManager
         private static readonly object _thumbnailLock = new();
         private static readonly ConcurrentDictionary<int, byte> _missingLogoAppIds = new();
         private static readonly ConcurrentDictionary<int, byte> _missingPortraitAppIds = new();
+        private static readonly ConcurrentDictionary<string, (long Length, long LastWriteTicks, bool IsLandscape)> _imageOrientationCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<int, Task<string?>> _inFlightHeroTasks = new();
         private static readonly ConcurrentDictionary<int, Task<string?>> _inFlightLogoTasks = new();
 
@@ -147,9 +148,128 @@ namespace SteamPluginManager
             return await tcs.Task.ConfigureAwait(false);
         }
 
+        private static bool TryGetImageDimensions(Stream stream, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            Span<byte> header = stackalloc byte[24];
+            int read = stream.Read(header);
+            if (read < 10)
+                return false;
+
+            // PNG signature + IHDR chunk
+            if (read >= 24 &&
+                header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47 &&
+                header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A)
+            {
+                width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header.Slice(16, 4));
+                height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header.Slice(20, 4));
+                return width > 0 && height > 0;
+            }
+
+            // JPEG SOI + SOF marker scan
+            if (header[0] != 0xFF || header[1] != 0xD8)
+                return false;
+
+            stream.Position = 2;
+            Span<byte> seg = stackalloc byte[7];
+            while (true)
+            {
+                int b = stream.ReadByte();
+                if (b < 0) return false;
+                if (b != 0xFF) continue;
+
+                int marker;
+                do
+                {
+                    marker = stream.ReadByte();
+                    if (marker < 0) return false;
+                } while (marker == 0xFF);
+
+                // EOI / SOS reached before any SOF marker
+                if (marker == 0xD9 || marker == 0xDA)
+                    return false;
+
+                // Standalone markers without payload length
+                if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7))
+                    continue;
+
+                int lenHi = stream.ReadByte();
+                int lenLo = stream.ReadByte();
+                if (lenHi < 0 || lenLo < 0) return false;
+                int segLen = (lenHi << 8) | lenLo;
+                if (segLen < 2) return false;
+
+                if ((marker >= 0xC0 && marker <= 0xC3) ||
+                    (marker >= 0xC5 && marker <= 0xC7) ||
+                    (marker >= 0xC9 && marker <= 0xCB) ||
+                    (marker >= 0xCD && marker <= 0xCF))
+                {
+                    if (segLen < 7) return false;
+                    int segRead = stream.Read(seg.Slice(0, 5));
+                    if (segRead < 5) return false;
+                    height = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(seg.Slice(1, 2));
+                    width = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(seg.Slice(3, 2));
+                    return width > 0 && height > 0;
+                }
+
+                stream.Seek(segLen - 2, SeekOrigin.Current);
+            }
+        }
+
+        public static bool IsLandscapeImage(byte[]? data)
+        {
+            if (data == null || data.Length < 10)
+                return false;
+
+            try
+            {
+                using var ms = new MemoryStream(data, writable: false);
+                return TryGetImageDimensions(ms, out int width, out int height) && width > height;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsLandscapeImageFile(string path, FileInfo info)
+        {
+            long length = info.Length;
+            long ticks = info.LastWriteTimeUtc.Ticks;
+            if (_imageOrientationCache.TryGetValue(path, out var cached) &&
+                cached.Length == length &&
+                cached.LastWriteTicks == ticks)
+            {
+                return cached.IsLandscape;
+            }
+
+            bool isLandscape = false;
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                isLandscape = TryGetImageDimensions(fs, out int width, out int height) && width > height;
+            }
+            catch
+            {
+                return false;
+            }
+
+            _imageOrientationCache[path] = (length, ticks, isLandscape);
+            return isLandscape;
+        }
+
+        private static string? TryGetCachedHeaderFallbackUri(int appId, string cacheFolder)
+        {
+            string? path = FirstExistingNonEmptyPath(
+                Path.Combine(cacheFolder, $"{appId}_header.jpg"),
+                Path.Combine(cacheFolder, $"{appId}.jpg"));
+            return path != null ? new Uri(path, UriKind.Absolute).ToString() : null;
+        }
+
         /// <summary>
         /// Returns the file:// URI for the cached vertical portrait cover ({appId}_portrait.jpg)
-        /// if it exists on disk and is non-empty; otherwise null.
+        /// if it exists on disk, is non-empty, and is not a landscape fallback image; otherwise null.
         /// </summary>
         public static string? TryGetCachedPortraitUri(int appId, string cacheFolder)
         {
@@ -160,7 +280,7 @@ namespace SteamPluginManager
             try
             {
                 var info = new FileInfo(cachedPath);
-                if (info.Exists && info.Length > 0)
+                if (info.Exists && info.Length > 0 && !IsLandscapeImageFile(cachedPath, info))
                     return new Uri(cachedPath, UriKind.Absolute).ToString();
             }
             catch { }
@@ -170,7 +290,8 @@ namespace SteamPluginManager
 
         /// <summary>
         /// Always checks the local portrait cache ({appId}_portrait.jpg) first before downloading
-        /// vertical Steam cover art (with IStoreBrowseService and header.jpg fallbacks).
+        /// vertical Steam cover art (preferring 600x900 2x and IStoreBrowseService hashed assets).
+        /// Landscape fallbacks are cached separately as {appId}_header.jpg so they never poison the portrait cache.
         /// </summary>
         public static async Task<string?> EnsurePortraitCoverCachedAsync(int appId, string cacheFolder)
         {
@@ -182,28 +303,31 @@ namespace SteamPluginManager
                 return existingUri;
 
             if (_missingPortraitAppIds.ContainsKey(appId))
-                return null;
+                return TryGetCachedHeaderFallbackUri(appId, cacheFolder);
 
             string cacheFileName = $"{appId}_portrait.jpg";
             string cachedPath = Path.Combine(cacheFolder, cacheFileName);
+            string headerFallbackPath = Path.Combine(cacheFolder, $"{appId}_header.jpg");
 
-            bool success = await RunThrottledThumbnailFetchAsync(cacheFileName, async () =>
+            await RunThrottledThumbnailFetchAsync(cacheFileName, async () =>
             {
                 if (!string.IsNullOrEmpty(TryGetCachedPortraitUri(appId, cacheFolder)))
                     return true;
                 if (_missingPortraitAppIds.ContainsKey(appId))
-                    return false;
+                    return File.Exists(headerFallbackPath);
 
                 string[] portraitUrls =
                 {
+                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900_2x.jpg",
+                    $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900_2x.jpg",
                     $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900.jpg",
                     $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
-                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_capsule.jpg",
-                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900_2x.jpg"
+                    $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_capsule.jpg"
                 };
 
                 bool hadNetworkError = false;
-                byte[]? downloadedData = null;
+                byte[]? portraitData = null;
+                byte[]? landscapeFallbackData = null;
                 foreach (var url in portraitUrls)
                 {
                     try
@@ -214,20 +338,28 @@ namespace SteamPluginManager
                         using var resp = await Instance.SendAsync(req, cts.Token).ConfigureAwait(false);
                         if (resp.IsSuccessStatusCode)
                         {
-                            downloadedData = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
-                            if (downloadedData != null && downloadedData.Length > 0)
-                                break;
+                            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
+                            if (bytes != null && bytes.Length > 0)
+                            {
+                                if (!IsLandscapeImage(bytes))
+                                {
+                                    portraitData = bytes;
+                                    break;
+                                }
+                                landscapeFallbackData ??= bytes;
+                            }
                         }
                     }
                     catch { hadNetworkError = true; }
                 }
 
-                if (downloadedData == null || downloadedData.Length == 0)
+                if (portraitData == null)
                 {
                     try
                     {
-                        string apiUrl = $"https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
-                        using var apiCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        string inputJson = $"{{\"ids\":[{{\"appid\":{appId}}}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}";
+                        string apiUrl = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + Uri.EscapeDataString(inputJson);
+                        using var apiCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                         using var apiResp = await Instance.GetAsync(apiUrl, apiCts.Token).ConfigureAwait(false);
                         if (apiResp.IsSuccessStatusCode)
                         {
@@ -241,23 +373,62 @@ namespace SteamPluginManager
                                 string? format = assetsEl.TryGetProperty("asset_url_format", out var fmtEl) ? fmtEl.GetString() : null;
                                 if (!string.IsNullOrWhiteSpace(format))
                                 {
-                                    foreach (var key in new[] { "library_capsule", "library_capsule_2x", "hero_capsule", "hero_capsule_2x", "header", "header_2x" })
+                                    foreach (var key in new[] { "library_capsule_2x", "library_capsule", "hero_capsule_2x", "hero_capsule" })
                                     {
-                                        if (assetsEl.TryGetProperty(key, out var valEl))
+                                        if (!assetsEl.TryGetProperty(key, out var valEl))
+                                            continue;
+                                        string? assetFile = valEl.GetString();
+                                        if (string.IsNullOrWhiteSpace(assetFile))
+                                            continue;
+
+                                        string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", assetFile);
+                                        try
                                         {
-                                            string? assetFile = valEl.GetString();
-                                            if (!string.IsNullOrWhiteSpace(assetFile))
+                                            using var imgCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                                            using var imgResp = await Instance.GetAsync(resolvedUrl, imgCts.Token).ConfigureAwait(false);
+                                            if (imgResp.IsSuccessStatusCode)
                                             {
-                                                string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", assetFile);
-                                                using var imgCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                                                var bytes = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token).ConfigureAwait(false);
+                                                if (bytes != null && bytes.Length > 0)
+                                                {
+                                                    if (!IsLandscapeImage(bytes))
+                                                    {
+                                                        portraitData = bytes;
+                                                        break;
+                                                    }
+                                                    landscapeFallbackData ??= bytes;
+                                                }
+                                            }
+                                        }
+                                        catch { hadNetworkError = true; }
+                                    }
+
+                                    if (portraitData == null && landscapeFallbackData == null)
+                                    {
+                                        foreach (var key in new[] { "header_2x", "header" })
+                                        {
+                                            if (!assetsEl.TryGetProperty(key, out var valEl))
+                                                continue;
+                                            string? assetFile = valEl.GetString();
+                                            if (string.IsNullOrWhiteSpace(assetFile))
+                                                continue;
+
+                                            string resolvedUrl = "https://shared.fastly.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", assetFile);
+                                            try
+                                            {
+                                                using var imgCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
                                                 using var imgResp = await Instance.GetAsync(resolvedUrl, imgCts.Token).ConfigureAwait(false);
                                                 if (imgResp.IsSuccessStatusCode)
                                                 {
-                                                    downloadedData = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token).ConfigureAwait(false);
-                                                    if (downloadedData != null && downloadedData.Length > 0)
+                                                    var bytes = await imgResp.Content.ReadAsByteArrayAsync(imgCts.Token).ConfigureAwait(false);
+                                                    if (bytes != null && bytes.Length > 0)
+                                                    {
+                                                        landscapeFallbackData = bytes;
                                                         break;
+                                                    }
                                                 }
                                             }
+                                            catch { hadNetworkError = true; }
                                         }
                                     }
                                 }
@@ -267,7 +438,15 @@ namespace SteamPluginManager
                     catch { hadNetworkError = true; }
                 }
 
-                if (downloadedData == null || downloadedData.Length == 0)
+                if (portraitData != null && portraitData.Length > 0)
+                {
+                    Directory.CreateDirectory(cacheFolder);
+                    await File.WriteAllBytesAsync(cachedPath, portraitData).ConfigureAwait(false);
+                    _imageOrientationCache.TryRemove(cachedPath, out _);
+                    return true;
+                }
+
+                if (landscapeFallbackData == null || landscapeFallbackData.Length == 0)
                 {
                     string[] headerFallbacks =
                     {
@@ -286,7 +465,7 @@ namespace SteamPluginManager
                                 var bytes = await fbResp.Content.ReadAsByteArrayAsync(fbCts.Token).ConfigureAwait(false);
                                 if (bytes != null && bytes.Length > 0)
                                 {
-                                    downloadedData = bytes;
+                                    landscapeFallbackData = bytes;
                                     break;
                                 }
                             }
@@ -295,20 +474,32 @@ namespace SteamPluginManager
                     }
                 }
 
-                if (downloadedData != null && downloadedData.Length > 0)
+                if (landscapeFallbackData != null && landscapeFallbackData.Length > 0)
                 {
                     Directory.CreateDirectory(cacheFolder);
-                    await File.WriteAllBytesAsync(cachedPath, downloadedData).ConfigureAwait(false);
-                    return true;
+                    await File.WriteAllBytesAsync(headerFallbackPath, landscapeFallbackData).ConfigureAwait(false);
                 }
 
                 if (!hadNetworkError)
+                {
                     _missingPortraitAppIds[appId] = 1;
+                    // Remove any previously poisoned landscape file saved under _portrait.jpg
+                    try
+                    {
+                        var info = new FileInfo(cachedPath);
+                        if (info.Exists && IsLandscapeImageFile(cachedPath, info))
+                        {
+                            info.Delete();
+                            _imageOrientationCache.TryRemove(cachedPath, out _);
+                        }
+                    }
+                    catch { }
+                }
 
-                return false;
+                return landscapeFallbackData != null && landscapeFallbackData.Length > 0;
             }).ConfigureAwait(false);
 
-            return success ? TryGetCachedPortraitUri(appId, cacheFolder) : null;
+            return TryGetCachedPortraitUri(appId, cacheFolder) ?? TryGetCachedHeaderFallbackUri(appId, cacheFolder);
         }
 
         private static string? FirstExistingNonEmptyPath(params string?[] candidates)
