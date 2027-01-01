@@ -9,7 +9,7 @@
 ## [3.3.6] - 2027-01-01
 
 ### Fixed
-* **Blurry Landscape Cover Art on Portrait Game Cards:** Fixed portrait cover fetching for newer Steam games using hashed CDN asset URLs where a transient timeout/error on `IStoreBrowseService` could fall back to a landscape cover (`capsule_616x353.jpg` / `header.jpg`) and permanently cache it as `_portrait.jpg`. Portrait covers now prioritize `library_600x900_2x` (`600×900`), retry each hashed asset candidate independently, store landscape fallbacks separately as `_header.jpg`, and automatically detect and replace poisoned landscape `_portrait.jpg` cache files.
+* **Blurry Game Covers on Portrait Cards:** Fixed an issue where some newer Steam games could show a blurry, zoomed-in landscape image instead of their vertical cover art. Existing affected covers are now automatically replaced with the sharp portrait version when available.
 
 ---
 
